@@ -166,7 +166,7 @@ class CustomerManagementIT {
     insert("محمد العلي", PHONE);
     long stopped = insert("محمد حداد", "0790000102");
     insert("سارة حداد", "0790000103");
-    jdbc.update("UPDATE customers SET is_active = false WHERE id = ?", stopped);
+    setActive(stopped, false).andExpect(status().isNoContent());
 
     // The phone part must not let a stopped one through
     filtered("0790000", "true", "سارة حداد", "محمد العلي");
@@ -174,6 +174,9 @@ class CustomerManagementIT {
     filtered("محمد", "false", "محمد حداد");
     filtered("", "false", "محمد حداد");
     filtered("محمد", "", "محمد العلي", "محمد حداد");
+
+    setActive(stopped, true).andExpect(status().isNoContent());
+    filtered("محمد", "true", "محمد العلي", "محمد حداد");
   }
 
   private void filtered(String q, String active, String... names) throws Exception {

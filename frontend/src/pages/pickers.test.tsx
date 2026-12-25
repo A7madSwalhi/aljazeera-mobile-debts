@@ -132,7 +132,7 @@ const type = (text: string) => userEvent.type(field(), text)
 const press = (keys: string) => userEvent.keyboard(keys)
 async function find(text: string, count: number) {
   await type(text)
-  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/النتائج|نتائج|لا توجد/))
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/نتائج|لا توجد|لا يوجد/))
   expect(options()).toHaveLength(count)
 }
 
@@ -398,7 +398,7 @@ it('hands the choice to the newest handler', async () => {
     return (
       <>
         <ProductPicker onSelect={({ name }) => setItems([...items, name])} />
-        <output>{items.join(' + ')}</output>
+        <p id="chosen">{items.join(' + ')}</p>
       </>
     )
   }
@@ -408,7 +408,9 @@ it('hands the choice to the newest handler', async () => {
   await press('6251001{Enter}62510011{Enter}')
   await release(0)
   await release(1)
-  expect(document.querySelector('output')).toHaveTextContent('Samsung Galaxy A17 + غطاء Galaxy A17')
+  expect(document.querySelector('#chosen')).toHaveTextContent(
+    'Samsung Galaxy A17 + غطاء Galaxy A17',
+  )
 })
 
 // ---- no connection
@@ -460,7 +462,7 @@ function showCustomers(initial: Customer | null = null) {
           onChange={setCustomer}
           error={!customer && 'اختر الزبون'}
         />
-        <output>{customer?.id ?? 'لا أحد'}</output>
+        <p id="chosen">{customer?.id ?? 'لا أحد'}</p>
       </>
     )
   }
@@ -477,13 +479,13 @@ it('keeps the chosen customer in the field, until the user types another', async
   expect(within(option).getByText('078 000 0102')).toBeInTheDocument()
   await press('{ArrowDown}{Enter}')
   expect(field()).toHaveValue('سارة حداد، 0780000102')
-  expect(document.querySelector('output')).toHaveTextContent('2')
+  expect(document.querySelector('#chosen')).toHaveTextContent('2')
   expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
 
   // The whole name is marked, so the next key replaces it
   await press('خ')
   expect(field()).toHaveValue('خ')
-  expect(document.querySelector('output')).toHaveTextContent('لا أحد')
+  expect(document.querySelector('#chosen')).toHaveTextContent('لا أحد')
 })
 
 it('never offers a stopped customer', async () => {
