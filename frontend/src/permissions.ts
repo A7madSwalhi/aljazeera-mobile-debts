@@ -2,6 +2,12 @@ import { useCurrentUser, type CurrentUser } from './session.ts'
 
 type EditedResource = 'CUSTOMERS' | 'PRODUCTS' | 'INVOICES' | 'PAYMENTS'
 
+export const roleNames: Record<CurrentUser['role'], string> = {
+  ADMIN: 'صلاحية كاملة',
+  VIEWER: 'مشاهدة فقط',
+  CUSTOM: 'صلاحيات مخصصة',
+}
+
 /** What an endpoint, a page or a button needs (docs/02-requirements/permissions.md). */
 export type Access =
   | 'ADMIN'
