@@ -2,6 +2,11 @@
 spring:
   application:
     name: aljazeera-debts
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema. Hibernate only checks that the entities match it
+      ddl-auto: validate
 
 management:
   endpoints:
