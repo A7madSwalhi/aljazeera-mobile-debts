@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router'
@@ -297,7 +297,8 @@ describe('sections', () => {
   it.each(sections)('$path opens the page $title', async ({ path, title }) => {
     await open(path)
     expect(heading()).toHaveTextContent(title)
-    expect(document.title).toBe(`${title} | الجزيرة موبيل`)
+    // An effect sets it, which may run just after the heading appears
+    await waitFor(() => expect(document.title).toBe(`${title} | الجزيرة موبيل`))
     // Exactly one: the home address must not match every page
     const current = screen.getAllByRole('link').filter((link) => link.hasAttribute('aria-current'))
     expect(current.map((link) => link.textContent)).toEqual([title])
