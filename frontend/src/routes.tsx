@@ -12,6 +12,7 @@ import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx'
 import { CustomersPage } from './pages/CustomersPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
+import { ProductsPage } from './pages/ProductsPage.tsx'
 import { SetupPage } from './pages/SetupPage.tsx'
 import { UsersPage } from './pages/UsersPage.tsx'
 import type { SectionGroup } from './sections.ts'
@@ -31,6 +32,7 @@ const SETUP_PATH = '/setup'
 const pages: Record<string, ComponentType<{ title: string }>> = {
   '/customers': CustomersPage,
   '/categories': CategoriesPage,
+  '/products': ProductsPage,
   '/users': UsersPage,
 }
 

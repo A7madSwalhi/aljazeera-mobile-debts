@@ -148,7 +148,7 @@
 | `POST /api/categories` | إضافة | PRODUCTS إضافة | S-15 |
 | `PUT /api/categories/{id}` | تعديل الاسم، وخيار بطاقات الشحن لتصنيف فارغ | PRODUCTS تعديل | S-15 |
 | `DELETE /api/categories/{id}` | حذف الفارغ | PRODUCTS تعديل | S-15 |
-| `GET /api/products?q=&categoryId=&brand=&active=&page=` | بحث وقائمة | PRODUCTS مشاهدة | S-16 |
+| `GET /api/products?q=&categoryId=&brand=&active=&page=&size=` | بحث وقائمة | PRODUCTS مشاهدة | S-16 |
 | `POST /api/products` | إضافة | PRODUCTS إضافة | S-16 |
 | `PUT /api/products/{id}` | تعديل | PRODUCTS تعديل | S-16 |
 | `POST /api/products/{id}/status` | إيقاف أو تفعيل | PRODUCTS تعديل | S-16 |
@@ -167,6 +167,25 @@
   - 409 `CATEGORY_NAME_TAKEN` مع `errors.name`. المقارنة بعد حذف الفراغ من الطرفين، وتميّز حالة الأحرف الإنجليزية.
   - 422 `CATEGORY_NOT_EMPTY`: حذف تصنيف فيه سلع أو تغيير `card` فيه. عدد السلع مكتوب في `detail`.
   - 404 `CATEGORY_NOT_FOUND`.
+
+`GET /api/products` يعيد صفحة من السلع، الفعالة والموقوفة، بترتيب إضافتها:
+
+```json
+{ "items": [{ "id": 226, "name": "زين ميكس 3.25+3.25", "categoryId": 3, "categoryName": "بطاقات صوت وإنترنت", "brand": "Zain", "barcode": null, "faceValue": "6.500", "defaultPrice": "8.520", "active": true }], "page": 0, "size": 20, "total": 1, "brands": ["Apple", "Zain"] }
+```
+
+- `q` كلمات بأي ترتيب، وكل كلمة جزء من الاسم أو الشركة أو الباركود، دون تمييز حالة الأحرف. الأرقام العربية مقبولة، والرمزان `%` و`_` حرفان عاديان.
+- `categoryId` و`brand` (مطابق تمامًا) و`active` اختيارية، وتعمل معًا. الفارغ يعني الكل.
+- `brands` كل الشركات المستخدمة، مهما كان البحث، لقائمة الفلترة.
+- `POST` و`PUT` يستقبلان `{ "name", "categoryId", "brand", "barcode", "faceValue", "defaultPrice" }` ويعيدان 204. `PUT` يستبدل كل القيم. الشركة والباركود اختياريان، والفارغ يُحفظ `null`. المسافات داخل الباركود تُحذف وأرقامه العربية تُحوّل.
+- `defaultPrice` أكبر من صفر وبثلاث منازل على الأكثر، ولا يُقرّب شيء.
+- `faceValue` إلزامي وأكبر من صفر في تصنيف بطاقات شحن (BR-24). في غيره يُهمل ويُحفظ `null`، ومنه نقل بطاقة إلى تصنيف عادي، وتبقى القيمة القديمة في سجل العمليات.
+- تصنيف غير موجود، أو حُذف للتو، يعيد 422 `VALIDATION_FAILED` مع `errors.categoryId`.
+- `POST /api/products/{id}/status` يستقبل `{ "active": false }` ويعيد 204. طلب الحالة الموجودة أصلًا لا يغيّر شيئًا ولا يُسجل.
+- القواعد في `products/ProductRules`، وتكررها الواجهة في `product-rules.ts`. الرفض، عدا `VALIDATION_FAILED`:
+  - 409 `PRODUCT_NAME_TAKEN` مع `errors.name`، وتُميّز حالة الأحرف الإنجليزية.
+  - 409 `BARCODE_TAKEN` مع `errors.barcode`.
+  - 404 `PRODUCT_NOT_FOUND`.
 
 ## الفواتير والدفعات
 
