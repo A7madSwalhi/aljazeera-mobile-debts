@@ -1,0 +1,15 @@
+# Database settings come from the environment: SPRING_DATASOURCE_URL, _USERNAME, _PASSWORD (see compose.yaml)
+spring:
+  application:
+    name: aljazeera-debts
+
+management:
+  endpoints:
+    web:
+      discovery:
+        enabled: false
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
