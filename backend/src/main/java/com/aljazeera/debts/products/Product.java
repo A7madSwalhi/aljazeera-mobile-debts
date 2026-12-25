@@ -88,6 +88,11 @@ public class Product {
     this.active = active;
   }
 
+  /** The file name from {@link ImageStore}, or null for no photo. */
+  void setImagePath(String imagePath) {
+    this.imagePath = imagePath;
+  }
+
   public Long getId() {
     return id;
   }

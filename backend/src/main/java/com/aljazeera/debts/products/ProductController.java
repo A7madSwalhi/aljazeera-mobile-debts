@@ -40,11 +40,12 @@ class ProductController {
     return products.search(q, categoryId, brand, barcode, active, page, size);
   }
 
+  /** The answer has the number, to send the photo of the new product after it. */
   @PostMapping
   @Access(Permission.PRODUCTS_CREATE)
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  void create(@RequestBody ProductRequest request, @AuthenticationPrincipal CurrentUser actor) {
-    products.create(actor.id(), request);
+  @ResponseStatus(HttpStatus.CREATED)
+  Created create(@RequestBody ProductRequest request, @AuthenticationPrincipal CurrentUser actor) {
+    return new Created(products.create(actor.id(), request));
   }
 
   @PutMapping("/{id}")
@@ -74,6 +75,8 @@ class ProductController {
    */
   record ProductPage(
       List<ProductView> items, int page, int size, long total, List<String> brands) {}
+
+  record Created(Long id) {}
 
   record StatusRequest(boolean active) {}
 }

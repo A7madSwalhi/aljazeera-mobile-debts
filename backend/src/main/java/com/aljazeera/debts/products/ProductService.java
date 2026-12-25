@@ -44,16 +44,19 @@ class ProductService {
 
   private final ProductRepository products;
   private final CategoryRepository categories;
+  private final ImageStore images;
   private final AuditService auditService;
   private final Clock clock;
 
   ProductService(
       ProductRepository products,
       CategoryRepository categories,
+      ImageStore images,
       AuditService auditService,
       Clock clock) {
     this.products = products;
     this.categories = categories;
+    this.images = images;
     this.auditService = auditService;
     this.clock = clock;
   }
@@ -79,8 +82,9 @@ class ProductService {
         found.items(), found.page(), found.size(), found.total(), products.findBrands());
   }
 
+  /** Returns the number of the new product. */
   @Transactional
-  void create(Long actorId, ProductRequest request) {
+  Long create(Long actorId, ProductRequest request) {
     products.lockTable();
     Details details = check(request, NOT_SAVED_YET);
     Product product =
@@ -99,6 +103,7 @@ class ProductService {
         product,
         AuditValues.none(),
         describe(product).with("active", product.isActive()));
+    return product.getId();
   }
 
   @Transactional
@@ -132,8 +137,44 @@ class ProductService {
         AuditValues.of("active", active));
   }
 
+  /** The file name of the photo, for {@link ImageStore}. Empty when there is none. */
+  @Transactional(readOnly = true)
+  Optional<String> findImage(Long id) {
+    return Optional.ofNullable(find(id).getImagePath());
+  }
+
+  @Transactional
+  void saveImage(Long actorId, Long id, ProductImage image) {
+    Product product = lock(id);
+    changeImage(actorId, product, images.save(image));
+  }
+
+  /** Removing the photo of a product without one changes nothing. */
+  @Transactional
+  void removeImage(Long actorId, Long id) {
+    changeImage(actorId, lock(id), null);
+  }
+
+  private void changeImage(Long actorId, Product product, String image) {
+    String old = product.getImagePath();
+    if (old != null) {
+      images.deleteAfterCommit(old);
+    }
+    product.setImagePath(image);
+    record(
+        actorId,
+        AuditAction.UPDATE,
+        product,
+        AuditValues.of("image", old),
+        AuditValues.of("image", image));
+  }
+
   private Product lock(Long id) {
     products.lockTable();
+    return find(id);
+  }
+
+  private Product find(Long id) {
     return products
         .findById(id)
         .orElseThrow(

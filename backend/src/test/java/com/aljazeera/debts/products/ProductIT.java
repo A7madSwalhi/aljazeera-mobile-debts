@@ -111,7 +111,7 @@ class ProductIT {
 
     search("categoryId", "" + cards)
         .andExpect(jsonPath("$.total").value(1))
-        .andExpect(jsonPath("$.items[0]").value(aMapWithSize(9)))
+        .andExpect(jsonPath("$.items[0]").value(aMapWithSize(10)))
         .andExpect(jsonPath("$.items[0].id").value(card))
         .andExpect(jsonPath("$.items[0].name").value("بطاقة ٥"))
         .andExpect(jsonPath("$.items[0].categoryId").value(cards))
@@ -120,7 +120,8 @@ class ProductIT {
         .andExpect(jsonPath("$.items[0].barcode").value("6251"))
         .andExpect(jsonPath("$.items[0].faceValue").value("5.000"))
         .andExpect(jsonPath("$.items[0].defaultPrice").value("7.310"))
-        .andExpect(jsonPath("$.items[0].active").value(true));
+        .andExpect(jsonPath("$.items[0].active").value(true))
+        .andExpect(jsonPath("$.items[0].image").value(nullValue()));
     search("categoryId", "" + chargers)
         .andExpect(jsonPath("$.items[0].id").value(plain))
         .andExpect(jsonPath("$.items[0].brand").value(nullValue()))
@@ -275,8 +276,9 @@ class ProductIT {
   @Test
   void aNewProductIsSavedAndLogged() throws Exception {
     create(request("  شاحن   سريع ", chargers, " Anker ", "٦٢٥١ ٠٠١", null, "٩٫٥"))
-        .andExpect(status().isNoContent())
-        .andExpect(content().string(""));
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$").value(aMapWithSize(1)))
+        .andExpect(jsonPath("$.id").value(idOf("شاحن سريع")));
 
     long id = idOf("شاحن سريع");
     assertThat(row(id)).isEqualTo("شاحن سريع|" + chargers + "|Anker|6251001|null|9.500|true");
@@ -307,7 +309,7 @@ class ProductIT {
   /** The price is separate, and may be less than the credit. */
   @Test
   void aCardKeepsItsFaceValueBesideThePrice() throws Exception {
-    create(request("بطاقة", cards, null, null, "٦٫٥", "6")).andExpect(status().isNoContent());
+    create(request("بطاقة", cards, null, null, "٦٫٥", "6")).andExpect(status().isCreated());
     assertThat(row(idOf("بطاقة"))).isEqualTo("بطاقة|" + cards + "|null|null|6.500|6.000|true");
   }
 
@@ -340,7 +342,7 @@ class ProductIT {
                 "1".repeat(50),
                 "999999999.999",
                 "999999999.999"))
-        .andExpect(status().isNoContent());
+        .andExpect(status().isCreated());
   }
 
   // ---- the name and the barcode are unique
@@ -359,9 +361,9 @@ class ProductIT {
 
   @Test
   void manyProductsHaveNoBarcode() throws Exception {
-    create(request("شاحن 1", chargers, "", "", null, "5")).andExpect(status().isNoContent());
-    create(request("شاحن 2", chargers, " ", "  ", null, "5")).andExpect(status().isNoContent());
-    create(request("شاحن 3", chargers, null, null, null, "5")).andExpect(status().isNoContent());
+    create(request("شاحن 1", chargers, "", "", null, "5")).andExpect(status().isCreated());
+    create(request("شاحن 2", chargers, " ", "  ", null, "5")).andExpect(status().isCreated());
+    create(request("شاحن 3", chargers, null, null, null, "5")).andExpect(status().isCreated());
     for (int i = 1; i <= 3; i++) {
       assertThat(row(idOf("شاحن " + i))).contains("|null|null|null|");
     }
@@ -388,7 +390,7 @@ class ProductIT {
                 List.of(
                     () -> code(create(request(name1, chargers, null, barcode1, null, "5"))),
                     () -> code(create(request(name2, chargers, null, barcode2, null, "5"))))))
-        .containsExactlyInAnyOrder(204, 409);
+        .containsExactlyInAnyOrder(201, 409);
     assertThat(
             jdbc.queryForObject(
                 "SELECT count(*) FROM products WHERE category_id = ?", Long.class, chargers))
@@ -559,7 +561,7 @@ class ProductIT {
     }
     try (ExecutorService threads = Executors.newFixedThreadPool(8)) {
       for (Future<Integer> answer : threads.invokeAll(work, 60, TimeUnit.SECONDS)) {
-        assertThat(answer.get()).isIn(204, 404, 422);
+        assertThat(answer.get()).isIn(201, 204, 404, 422);
       }
     }
   }

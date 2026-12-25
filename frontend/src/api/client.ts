@@ -87,10 +87,10 @@ async function send<T>(
       signal,
       headers: {
         Accept: 'application/json, application/problem+json',
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(body === undefined ? {} : { 'Content-Type': contentType(body) }),
         ...headers,
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
     })
     text = await response.text()
   } catch (error) {
@@ -113,6 +113,10 @@ async function send<T>(
     throw new ApiError(response.status, UNEXPECTED)
   }
 }
+
+/** A file is sent as it is. The server reads its type from its content. */
+const contentType = (body: unknown) =>
+  body instanceof Blob ? 'application/octet-stream' : 'application/json'
 
 function toApiError(status: number, text: string): ApiError {
   const fallback = statusMessages[status] ?? UNEXPECTED
