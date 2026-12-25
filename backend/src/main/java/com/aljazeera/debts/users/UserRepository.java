@@ -1,13 +1,20 @@
 package com.aljazeera.debts.users;
 
 import com.aljazeera.debts.common.BaseRepository;
+import jakarta.persistence.LockModeType;
 import java.util.Optional;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface UserRepository extends BaseRepository<User, Long> {
 
   Optional<User> findByUsername(String username);
+
+  /** Until the transaction ends, everyone else who asks for this user the same way waits. */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("SELECT u FROM User u WHERE u.id = :id")
+  Optional<User> findByIdForUpdate(Long id);
 
   long count();
 
