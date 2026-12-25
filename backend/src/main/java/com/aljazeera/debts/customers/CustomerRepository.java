@@ -1,6 +1,7 @@
 package com.aljazeera.debts.customers;
 
 import com.aljazeera.debts.common.BaseRepository;
+import com.aljazeera.debts.common.TypedText;
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
@@ -15,15 +16,21 @@ public interface CustomerRepository extends BaseRepository<Customer, Long> {
   String MATCHES =
       """
       where locate(:name,
-          lower(function('translate', c.fullName, '٠١٢٣٤٥٦٧٨٩', '0123456789'))) > 0
-        or locate(:phone, c.phone) > 0
-      """;
+          lower(function('translate', c.fullName, '\
+      """
+          + TypedText.SEARCH_FROM
+          + "', '"
+          + TypedText.SEARCH_TO
+          + """
+              '))) > 0
+            or locate(:phone, c.phone) > 0
+          """;
 
   /**
    * The customers with the number of their invoices and what they owe, the largest debt first. The
    * view leaves out voided invoices. An opening balance is a debt but not an invoice (BR-25).
    *
-   * @param name part of the name, in lower case and with the digits 0-9
+   * @param name part of the name, from {@link TypedText#toSearchText}
    * @param phone part of the phone, without spaces
    */
   @Query(

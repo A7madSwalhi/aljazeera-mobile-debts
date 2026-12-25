@@ -12,7 +12,6 @@ import com.aljazeera.debts.common.PageView;
 import com.aljazeera.debts.common.TypedText;
 import com.aljazeera.debts.common.Warning;
 import java.time.Clock;
-import java.util.Locale;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,9 +41,9 @@ class CustomerService {
    */
   @Transactional(readOnly = true)
   PageView<CustomerView> search(String q, int page, int size) {
-    String name = TypedText.toLatinDigits(TypedText.clean(q)).toLowerCase(Locale.ROOT);
     return PageView.of(
-        customers.search(name, TypedText.toNumberText(q), PageView.request(page, size)));
+        customers.search(
+            TypedText.toSearchText(q), TypedText.toNumberText(q), PageView.request(page, size)));
   }
 
   @Transactional
