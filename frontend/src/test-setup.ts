@@ -12,3 +12,7 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
   this.open = false
   this.dispatchEvent(new Event('close'))
 }
+
+// Nor these two, which the page layout uses
+window.scrollTo = () => {}
+window.matchMedia ??= () => new EventTarget() as MediaQueryList

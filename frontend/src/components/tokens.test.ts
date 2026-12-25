@@ -13,11 +13,10 @@ const sources = Object.entries(
   import.meta.glob<string>(
     [
       './*.{ts,tsx,css}',
-      '../dev/*.tsx',
-      '../*.{tsx,css}',
+      '../{api,dev,layout,pages}/*.{ts,tsx}',
+      '../*.{ts,tsx,css}',
       '!../tokens.css',
-      '!./*.test.*',
-      '!../*.test.*',
+      '!../**/*.test.*',
     ],
     { query: '?raw', import: 'default', eager: true },
   ),
@@ -66,6 +65,7 @@ describe('text contrast is at least 4.5:1', () => {
     ['gold-text', 'row-hover'],
     ['paper', 'green'],
     ['paper', 'green-hover'],
+    ['gold-light', 'green'],
     ['paper', 'danger'],
     ['danger', 'sheet'],
     ['ok', 'ok-bg'],
