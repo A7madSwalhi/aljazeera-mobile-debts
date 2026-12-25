@@ -52,6 +52,21 @@
 - `POST /api/setup` يستقبل `{ "fullName", "username", "password" }` ويعيد 204 دون محتوى. إذا وُجد أي مستخدم يعيد 409 مع `SETUP_DONE`.
 - طلبان معًا: الثاني ينتظر قفل جدول `users` ثم يُرفض، فلا يُنشأ إلا حساب واحد.
 
+الدخول والخروج:
+
+- `POST /api/auth/login` يستقبل `{ "username", "password" }` ويعيد 204 مع cookie اسمها `SESSION`. الرفض 422 وليس 401، لأن 401 يعني "لا توجد جلسة":
+  - `BAD_CREDENTIALS`: اسم غير موجود أو كلمة سر خاطئة أو مستخدم موقوف، بالرد نفسه.
+  - `ACCOUNT_LOCKED`: الحساب مقفل، ومنها المحاولة الخاطئة الخامسة نفسها.
+  - `VALIDATION_FAILED`: حقل فارغ، ولا يُحسب محاولة.
+- `POST /api/auth/logout` يعيد 204 ويحذف الجلسة من الخادم. دون جلسة يعيد 401.
+- `GET /api/auth/me` يعيد المستخدم كما هو الآن في قاعدة البيانات:
+
+```json
+{ "id": 2, "username": "sara", "fullName": "سارة", "role": "CUSTOM", "mustChangePassword": false, "permissions": ["CUSTOMERS:view", "CUSTOMERS:create"] }
+```
+
+`permissions` لدور CUSTOM فقط، بصيغة `القسم:view` أو `create` أو `edit`، وفارغة لغيره لأن الدور يحدد. الواجهة تطلب `/me` عند كل انتقال بين الصفحات، وتتعامل مع 401 منه بنفسها.
+
 ## المستخدمون
 
 | الطلب | الوصف | الصلاحية | Story |

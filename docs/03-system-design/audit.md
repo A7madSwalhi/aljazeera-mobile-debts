@@ -43,7 +43,11 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 | مستخدم داخل، أو دخول ناجح أو فاشل أو قفل لحساب موجود | `AuditActor.user(id)` |
 | دخول باسم غير موجود، والإعداد الأول، وأمر `reset-admin`، والنسخ التلقائي، والاستعادة | `AuditActor.none()` |
 
-الخدمة لا تعرف Spring Security. في S-07 يؤخذ الـ id من المستخدم الداخل ويُمرَّر. تسجيل الدخول الفاشل يحتاج أن تنتهي الـ transaction بـ commit، فلا يُرمى خطأ الدخول من داخلها.
+الخدمة لا تعرف Spring Security. خذ الـ id في الـ controller من `@AuthenticationPrincipal CurrentUser user` ومرّره. الدخول الفاشل يُسجل ثم تنتهي الـ transaction بـ commit، ويُرمى الخطأ بعدها.
+
+- `LOGIN` و`LOGIN_FAILED` دون قيم. المحاولة أثناء القفل أو لمستخدم موقوف تُسجل `LOGIN_FAILED` أيضًا.
+- المحاولة الخامسة تُسجل `LOGIN_FAILED` ثم `LOCK` مع `lockedUntil`.
+- الدخول باسم غير موجود يُسجل دون الاسم المكتوب ودون `entity_id`، لأن البعض يكتب كلمة سره في خانة الاسم بالخطأ.
 
 ## العمليات (`AuditAction`)
 
