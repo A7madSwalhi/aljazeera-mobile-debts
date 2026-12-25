@@ -26,4 +26,4 @@ WORKDIR /app
 COPY --from=backend /app.jar app.jar
 USER app
 EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "app.jar"]
+ENTRYPOINT ["java", "-jar", "missing.jar"]
