@@ -1,0 +1,29 @@
+@import "tailwindcss";
+@import "./theme-reset.css";
+@import "@fontsource/noto-naskh-arabic/400.css";
+@import "@fontsource/noto-naskh-arabic/500.css";
+@import "@fontsource/noto-naskh-arabic/600.css";
+@import "@fontsource/noto-naskh-arabic/700.css";
+/* Arabic subset only: Latin digits in headings then fall back to Noto Naskh Arabic */
+@import "@fontsource/aref-ruqaa/arabic-700.css";
+@import "./tokens.css";
+@import "./components/ledger-table.css";
+
+@layer base {
+  a {
+    color: var(--color-green);
+    text-decoration: underline;
+    text-underline-offset: 5px;
+  }
+  a:hover {
+    color: var(--color-gold-text);
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-gold);
+    outline-offset: 2px;
+  }
+  ::placeholder {
+    color: var(--color-muted);
+    opacity: 1;
+  }
+}
