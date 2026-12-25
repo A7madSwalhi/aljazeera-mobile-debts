@@ -68,12 +68,13 @@ class AccessIT {
    */
   private static final String ENDPOINTS =
       """
-      GET  /api/setup       PUBLIC
-      POST /api/setup       PUBLIC
-      GET  /api/auth/csrf   PUBLIC
-      POST /api/auth/login  PUBLIC
-      POST /api/auth/logout ANY_USER
-      GET  /api/auth/me     ANY_USER
+      GET  /api/setup         PUBLIC
+      POST /api/setup         PUBLIC
+      GET  /api/auth/csrf     PUBLIC
+      POST /api/auth/login    PUBLIC
+      POST /api/auth/logout   ANY_USER
+      GET  /api/auth/me       ANY_USER
+      POST /api/auth/password ANY_USER
       """;
 
   /** The endpoints of {@link Examples}, one for each kind of permission. */
@@ -144,6 +145,31 @@ class AccessIT {
     check(parts, Role.CUSTOM, choices, anyUser);
     if (choice) {
       check(parts, Role.CUSTOM, Set.of(permission), true);
+    }
+  }
+
+  /** Before every other check, so the answer is the same for whoever may not use the endpoint. */
+  @ParameterizedTest
+  @MethodSource("endpoints")
+  void aTemporaryPasswordOpensOnlyItsChangeAndTheWayOut(String line) throws Exception {
+    String[] parts = line.split(" +");
+    boolean open =
+        Set.of(
+                "GET /api/auth/csrf",
+                "GET /api/auth/me",
+                "POST /api/auth/password",
+                "POST /api/auth/logout")
+            .contains(parts[0] + " " + parts[1]);
+    for (Role role : Role.values()) {
+      CurrentUser user = new CurrentUser(1L, "sara", "سارة", role, true, List.of());
+      ResultActions answer = perform(call(parts), user);
+      if (open) {
+        answer.andExpect(status().isAccepted());
+      } else {
+        answer
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
+      }
     }
   }
 

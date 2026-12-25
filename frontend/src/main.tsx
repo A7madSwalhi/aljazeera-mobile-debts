@@ -5,7 +5,7 @@ import { RouterProvider } from 'react-router/dom'
 import './index.css'
 import { createRoutes } from './routes.tsx'
 import { sectionGroups } from './sections.ts'
-import { openLoginWithoutSession } from './session.ts'
+import { openLoginWithoutSession, openPasswordChangeWhenRequired } from './session.ts'
 
 // `DEV` is false in the production build, which removes the page and its code
 const Showcase =
@@ -15,6 +15,7 @@ const Showcase =
 
 const router = createBrowserRouter(createRoutes(sectionGroups))
 openLoginWithoutSession(router)
+openPasswordChangeWhenRequired(router)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>{Showcase ? <Showcase /> : <RouterProvider router={router} />}</StrictMode>,

@@ -1,5 +1,5 @@
 import { useRouteLoaderData, type createBrowserRouter } from 'react-router'
-import { api, ApiError, onUnauthorized } from './api/client.ts'
+import { api, ApiError, onPasswordChangeRequired, onUnauthorized } from './api/client.ts'
 
 /** The answer of GET /api/auth/me. */
 export type CurrentUser = {
@@ -7,13 +7,14 @@ export type CurrentUser = {
   username: string
   fullName: string
   role: 'ADMIN' | 'VIEWER' | 'CUSTOM'
-  /** The password is temporary, and must be changed before anything else (S-08). */
+  /** The password is temporary, and must be changed before anything else. */
   mustChangePassword: boolean
   /** Only for CUSTOM, such as CUSTOMERS:view. The role decides for the others. */
   permissions: string[]
 }
 
 export const LOGIN_PATH = '/login'
+export const PASSWORD_PATH = '/password'
 
 /** The route around every page that needs a user. Its loader reads the user on each navigation. */
 export const APP_ROUTE = 'app'
@@ -44,13 +45,20 @@ export async function signOut() {
 /** On the login page: the user was signed in and did not sign out, so say why they are here. */
 export const hasSessionEnded = () => sessionStorage.getItem(SIGNED_IN) !== null
 
-/** The login page, remembering the page to return to. */
-export function loginPathFrom({ pathname, search }: { pathname: string; search: string }) {
+type Address = { pathname: string; search: string }
+
+function pathFrom(path: string, { pathname, search }: Address) {
   const page = pathname + search
-  return page === '/' ? LOGIN_PATH : `${LOGIN_PATH}?${new URLSearchParams({ from: page })}`
+  return page === '/' ? path : `${path}?${new URLSearchParams({ from: page })}`
 }
 
-/** The page asked for before the login. Anyone can write the address, so only our own pages. */
+/** The login page, remembering the page to return to. */
+export const loginPathFrom = (page: Address) => pathFrom(LOGIN_PATH, page)
+
+/** The page that changes the password, remembering the page to return to. */
+export const passwordPathFrom = (page: Address) => pathFrom(PASSWORD_PATH, page)
+
+/** The page asked for before the login or the change of the password. Anyone can write the address, so only our own pages. */
 export function requestedPage(search: string): string {
   const from = new URLSearchParams(search).get('from') ?? '/'
   const url = URL.parse(from, window.location.origin)
@@ -65,5 +73,14 @@ export function openLoginWithoutSession(router: ReturnType<typeof createBrowserR
     const { location } = router.state
     if (location.pathname !== LOGIN_PATH)
       void router.navigate(loginPathFrom(location), { replace: true })
+  })
+}
+
+/** When any request is refused for a temporary password, the page that changes it opens. */
+export function openPasswordChangeWhenRequired(router: ReturnType<typeof createBrowserRouter>) {
+  onPasswordChangeRequired(() => {
+    const { location } = router.state
+    if (location.pathname !== PASSWORD_PATH)
+      void router.navigate(passwordPathFrom(location), { replace: true })
   })
 }

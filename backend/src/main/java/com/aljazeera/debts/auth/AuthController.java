@@ -19,12 +19,17 @@ import org.springframework.web.bind.annotation.RestController;
 class AuthController {
 
   private final LoginService loginService;
+  private final PasswordService passwordService;
   private final SessionUsers sessionUsers;
   private final CsrfTokenRepository csrfTokens;
 
   AuthController(
-      LoginService loginService, SessionUsers sessionUsers, CsrfTokenRepository csrfTokens) {
+      LoginService loginService,
+      PasswordService passwordService,
+      SessionUsers sessionUsers,
+      CsrfTokenRepository csrfTokens) {
     this.loginService = loginService;
+    this.passwordService = passwordService;
     this.sessionUsers = sessionUsers;
     this.csrfTokens = csrfTokens;
   }
@@ -50,6 +55,18 @@ class AuthController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void logout(HttpSession session) {
     session.invalidate();
+  }
+
+  @PostMapping("/password")
+  @Access(Permission.ANY_USER)
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void changePassword(
+      @AuthenticationPrincipal CurrentUser user,
+      @RequestBody PasswordChangeRequest change,
+      HttpServletRequest request) {
+    passwordService.change(user.id(), request.getSession().getId(), change);
+    // Someone who knew the old id is out too. The CSRF token stays with the session
+    request.changeSessionId();
   }
 
   @GetMapping("/me")

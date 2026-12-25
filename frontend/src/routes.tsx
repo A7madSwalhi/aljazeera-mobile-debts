@@ -5,11 +5,20 @@ import { Layout } from './layout/Layout.tsx'
 import { Page } from './layout/Page.tsx'
 import { RequireAccess } from './layout/RequireAccess.tsx'
 import { RouteError } from './layout/RouteError.tsx'
+import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
 import { SetupPage } from './pages/SetupPage.tsx'
 import type { SectionGroup } from './sections.ts'
-import { APP_ROUTE, loadUser, LOGIN_PATH, loginPathFrom, requestedPage } from './session.ts'
+import {
+  APP_ROUTE,
+  loadUser,
+  LOGIN_PATH,
+  loginPathFrom,
+  PASSWORD_PATH,
+  passwordPathFrom,
+  requestedPage,
+} from './session.ts'
 
 const SETUP_PATH = '/setup'
 
@@ -17,20 +26,28 @@ async function isSetupRequired(signal: AbortSignal) {
   return (await api.get<{ required: boolean }>('/api/setup', signal)).required
 }
 
-/** Without a session, every page leads to the login. */
+/** Without a session every page leads to the login, and with a temporary password to its change. */
 async function openWithUser({ request }: { request: Request }) {
+  const user = await loadUser(request.signal)
+  if (!user) return redirect(loginPathFrom(new URL(request.url)))
+  return user.mustChangePassword ? redirect(passwordPathFrom(new URL(request.url))) : user
+}
+
+/** Open to every user, a temporary password or not. */
+async function openPassword({ request }: { request: Request }) {
   return (await loadUser(request.signal)) ?? redirect(loginPathFrom(new URL(request.url)))
 }
 
 /** Without any account the login leads to the setup, and so does every other page. */
 async function openWithoutUser({ request }: { request: Request }) {
-  if (await isSetupRequired(request.signal)) return redirect(SETUP_PATH)
-  const user = await loadUser(request.signal)
-  return user ? redirect(requestedPage(new URL(request.url).search)) : null
+  // First, because the server answers nothing else to a user with a temporary password
+  if (await loadUser(request.signal)) return redirect(requestedPage(new URL(request.url).search))
+  return (await isSetupRequired(request.signal)) ? redirect(SETUP_PATH) : null
 }
 
 /** With an account, the setup is closed for good. */
 async function openBeforeSetup({ request }: { request: Request }) {
+  if (await loadUser(request.signal)) return redirect('/')
   return (await isSetupRequired(request.signal)) ? null : redirect(LOGIN_PATH)
 }
 
@@ -66,6 +83,7 @@ export function createRoutes(groups: SectionGroup[]): RouteObject[] {
           loader: openBeforeSetup,
           element: <SetupPage loginPath={LOGIN_PATH} />,
         },
+        { path: PASSWORD_PATH, loader: openPassword, element: <ChangePasswordPage /> },
         { path: LOGIN_PATH, loader: openWithoutUser, element: <LoginPage /> },
       ],
     },
