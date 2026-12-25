@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from 'react'
 import { NavLink } from 'react-router'
 import type { SectionGroup } from '../sections.ts'
 import { Logo } from './Logo.tsx'
+import { UserArea } from './UserArea.tsx'
 
 type SidebarProps = {
   groups: SectionGroup[]
@@ -52,7 +53,9 @@ export function Sidebar({ groups, open, onToggle, onClose, onChoose }: SidebarPr
             <Group key={group.title} group={group} onChoose={onChoose} />
           ))}
         </nav>
-        {/* The user, password and logout area of the design comes with the login (S-07) */}
+        <UserArea
+          className={`${open ? 'block' : 'hidden'} basis-full desktop:mt-auto desktop:block desktop:basis-auto`}
+        />
       </div>
     </header>
   )

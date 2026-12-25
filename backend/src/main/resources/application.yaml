@@ -7,11 +7,19 @@ spring:
     hibernate:
       # Flyway owns the schema. Hibernate only checks that the entities match it
       ddl-auto: validate
+  session:
+    jdbc:
+      # V2__spring_session.sql creates the tables
+      initialize-schema: never
 
 server:
   servlet:
     session:
+      # Without activity
+      timeout: 30m
       cookie:
+        # Secure is added by itself over HTTPS. Behind a proxy that ends HTTPS, set
+        # SERVER_SERVLET_SESSION_COOKIE_SECURE=true
         http-only: true
         same-site: lax
 

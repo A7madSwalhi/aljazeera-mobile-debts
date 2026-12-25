@@ -8,12 +8,18 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.time.Duration;
 import java.time.Instant;
 
 /** An account. It is deactivated, never deleted. */
 @Entity
 @Table(name = "users")
 public class User {
+
+  /** Wrong passwords in a row before the account locks (docs/03-system-design/security.md). */
+  public static final int MAX_FAILED_ATTEMPTS = 5;
+
+  public static final Duration LOCK_DURATION = Duration.ofMinutes(15);
 
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -64,6 +70,28 @@ public class User {
     User user = new User(username, passwordHash, fullName, Role.ADMIN, createdAt);
     user.mustChangePassword = false;
     return user;
+  }
+
+  /** The lock opens by itself: nothing changes in the row when its time passes. */
+  public boolean isLockedAt(Instant now) {
+    return lockedUntil != null && now.isBefore(lockedUntil);
+  }
+
+  /** Counts a wrong password. The last allowed one locks the account. Lock the row first. */
+  public void loginFailed(Instant now) {
+    if (lockedUntil != null && !isLockedAt(now)) {
+      // The attempts before a lock that has ended do not count again
+      loginSucceeded();
+    }
+    failedAttempts++;
+    if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
+      lockedUntil = now.plus(LOCK_DURATION);
+    }
+  }
+
+  public void loginSucceeded() {
+    failedAttempts = 0;
+    lockedUntil = null;
   }
 
   public Long getId() {

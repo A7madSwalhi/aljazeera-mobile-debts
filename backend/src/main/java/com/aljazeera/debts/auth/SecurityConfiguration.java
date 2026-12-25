@@ -12,11 +12,13 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.csrf.CsrfTokenRepository;
+import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
- * Every /api address needs a signed-in user unless it is listed here. Nobody can sign in yet: S-07
- * adds the login, the logout and the sessions in the database.
+ * Every /api address needs a signed-in user unless it is listed here. The sessions are in
+ * PostgreSQL (Spring Session), and {@link SessionUsers} finds the user of each one.
  */
 @Configuration(proxyBeanMethods = false)
 class SecurityConfiguration {
@@ -28,22 +30,31 @@ class SecurityConfiguration {
     return new BCryptPasswordEncoder(BCRYPT_STRENGTH);
   }
 
-  /** The CSRF token is on by default and kept in the session. Its header is X-CSRF-TOKEN. */
+  /** The token is kept in the session. Its header is X-CSRF-TOKEN. */
+  @Bean
+  CsrfTokenRepository csrfTokenRepository() {
+    return new HttpSessionCsrfTokenRepository();
+  }
+
   @Bean
   SecurityFilterChain securityFilterChain(
       HttpSecurity http,
+      SessionUsers sessionUsers,
+      CsrfTokenRepository csrfTokenRepository,
       @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver) {
     return http.authorizeHttpRequests(requests ->
             requests
                 .requestMatchers(HttpMethod.GET, "/api/setup", "/api/auth/csrf")
                 .permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/setup")
+                .requestMatchers(HttpMethod.POST, "/api/setup", "/api/auth/login")
                 .permitAll()
                 .requestMatchers("/api/**")
                 .authenticated()
                 // The pages and their files, and the health check. They hold no data
                 .anyRequest()
                 .permitAll())
+        .securityContext(context -> context.securityContextRepository(sessionUsers))
+        .csrf(csrf -> csrf.csrfTokenRepository(csrfTokenRepository))
         // The same error format as the controllers, from ApiExceptionHandler
         .exceptionHandling(errors ->
             errors
@@ -57,7 +68,7 @@ class SecurityConfiguration {
                         exception instanceof CsrfException ? invalidCsrf() : forbidden())))
         // Would open a session for every refused request, to return to it after a login form
         .requestCache(AbstractHttpConfigurer::disable)
-        // Its default address is /logout. S-07 adds /api/auth/logout
+        // AuthController has the logout, under /api like every other address
         .logout(AbstractHttpConfigurer::disable)
         .build();
   }

@@ -5,20 +5,28 @@ import { Layout } from './layout/Layout.tsx'
 import { Page } from './layout/Page.tsx'
 import { RouteError } from './layout/RouteError.tsx'
 import { ForbiddenPage } from './pages/ForbiddenPage.tsx'
+import { LoginPage } from './pages/LoginPage.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
 import { SetupPage } from './pages/SetupPage.tsx'
 import type { SectionGroup } from './sections.ts'
+import { APP_ROUTE, loadUser, LOGIN_PATH, loginPathFrom, requestedPage } from './session.ts'
 
-export const LOGIN_PATH = '/login'
 const SETUP_PATH = '/setup'
 
 async function isSetupRequired(signal: AbortSignal) {
   return (await api.get<{ required: boolean }>('/api/setup', signal)).required
 }
 
-/** Without any account, every address leads to the setup. */
-async function openAfterSetup({ request }: { request: Request }) {
-  return (await isSetupRequired(request.signal)) ? redirect(SETUP_PATH) : null
+/** Without a session, every page leads to the login. */
+async function openWithUser({ request }: { request: Request }) {
+  return (await loadUser(request.signal)) ?? redirect(loginPathFrom(new URL(request.url)))
+}
+
+/** Without any account the login leads to the setup, and so does every other page. */
+async function openWithoutUser({ request }: { request: Request }) {
+  if (await isSetupRequired(request.signal)) return redirect(SETUP_PATH)
+  const user = await loadUser(request.signal)
+  return user ? redirect(requestedPage(new URL(request.url).search)) : null
 }
 
 /** With an account, the setup is closed for good. */
@@ -33,9 +41,10 @@ export function createRoutes(groups: SectionGroup[]): RouteObject[] {
       hydrateFallbackElement: <LoadingState />,
       children: [
         {
-          loader: openAfterSetup,
-          // Asked once: an account is never deleted, so the answer cannot change back
-          shouldRevalidate: () => false,
+          id: APP_ROUTE,
+          loader: openWithUser,
+          // On every navigation: the session may have ended, or an ADMIN may have changed the user
+          shouldRevalidate: () => true,
           element: <Layout groups={groups} />,
           children: [
             // Empty pages: each section's own story fills its page
@@ -52,16 +61,7 @@ export function createRoutes(groups: SectionGroup[]): RouteObject[] {
           loader: openBeforeSetup,
           element: <SetupPage loginPath={LOGIN_PATH} />,
         },
-        // Placeholder until S-07
-        {
-          path: LOGIN_PATH,
-          loader: openAfterSetup,
-          element: (
-            <main className="p-8">
-              <Page title="تسجيل الدخول" />
-            </main>
-          ),
-        },
+        { path: LOGIN_PATH, loader: openWithoutUser, element: <LoginPage /> },
       ],
     },
   ]

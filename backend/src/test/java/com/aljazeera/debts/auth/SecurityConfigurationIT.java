@@ -56,7 +56,7 @@ class SecurityConfigurationIT {
       assertThat(answer.statusCode()).isEqualTo(200);
       assertThat(answer.headers().firstValue("Cache-Control").orElseThrow()).contains("no-store");
       assertThat(answer.headers().firstValue("Set-Cookie").orElseThrow())
-          .startsWith("JSESSIONID=")
+          .startsWith("SESSION=")
           .contains("HttpOnly", "SameSite=Lax");
       JsonNode csrf = new JsonMapper().readTree(answer.body());
       assertThat(csrf.propertyNames()).containsExactlyInAnyOrder("headerName", "token");
@@ -97,7 +97,8 @@ class SecurityConfigurationIT {
     "GET, /api/no-such-endpoint",
     "GET, /api/setup/more",
     "GET, /api/auth/me",
-    "POST, /api/auth/login",
+    "GET, /api/auth/login",
+    "POST, /api/auth/logout",
     "POST, /api/auth/csrf",
     "PUT, /api/setup",
     "DELETE, /api/setup"

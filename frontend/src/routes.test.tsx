@@ -2,15 +2,42 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router'
+import { api } from './api/client.ts'
 import { createRoutes } from './routes.tsx'
 import { sectionGroups, type SectionGroup } from './sections.ts'
+import { openLoginWithoutSession, type CurrentUser } from './session.ts'
 
 const fetchMock = vi.fn<typeof fetch>()
-const setupRequired = (required: boolean) =>
-  fetchMock.mockImplementation(async () => Response.json({ required }))
+const owner: CurrentUser = {
+  id: 1,
+  username: 'owner',
+  fullName: 'صاحب المحل',
+  role: 'ADMIN',
+  mustChangePassword: false,
+  permissions: [],
+}
+/** What the server knows. The tests change it as an ADMIN, a timeout or another tab would. */
+const server = { setupRequired: false, user: owner as CurrentUser | null, logout: 204 }
+
+async function answer(path: string): Promise<Response> {
+  switch (path) {
+    case '/api/setup':
+      return Response.json({ required: server.setupRequired })
+    case '/api/auth/csrf':
+      return Response.json({ headerName: 'X-CSRF-TOKEN', token: 't' })
+    case '/api/auth/logout':
+      if (server.logout === 204) server.user = null
+      return new Response(null, { status: server.logout })
+    default:
+      return server.user
+        ? Response.json(server.user)
+        : Response.json({ code: 'UNAUTHENTICATED', detail: 'سجّل الدخول.' }, { status: 401 })
+  }
+}
 
 async function open(path: string, groups = sectionGroups) {
   const router = createMemoryRouter(createRoutes(groups), { initialEntries: [path] })
+  openLoginWithoutSession(router)
   render(<RouterProvider router={router} />)
   await screen.findByRole('heading', { level: 1 })
   return router
@@ -21,9 +48,11 @@ const heading = () => screen.getByRole('heading', { level: 1 })
 
 beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
-  setupRequired(false)
+  fetchMock.mockImplementation((path) => answer(String(path)))
+  Object.assign(server, { setupRequired: false, user: owner, logout: 204 })
 })
 afterEach(() => {
+  sessionStorage.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   fetchMock.mockReset()
@@ -33,8 +62,8 @@ describe('first setup', () => {
   it.each(['/', '/customers', '/no-such-page', '/login', '/setup'])(
     'opens from %s while there is no account',
     async (path) => {
-      setupRequired(true)
-      const router = await await open(path)
+      Object.assign(server, { setupRequired: true, user: null })
+      const router = await open(path)
       expect(router.state.location.pathname).toBe('/setup')
       expect(heading()).toHaveTextContent('إعداد النظام لأول مرة')
       expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
@@ -42,16 +71,10 @@ describe('first setup', () => {
   )
 
   it('is closed and leads to the login once there is an account', async () => {
-    const router = await await open('/setup')
+    server.user = null
+    const router = await open('/setup')
     expect(router.state.location.pathname).toBe('/login')
     expect(heading()).toHaveTextContent('تسجيل الدخول')
-  })
-
-  it('is not asked about again on every page', async () => {
-    const router = await await open('/')
-    await act(() => router.navigate('/customers?q=1'))
-    await act(() => router.navigate('/customers?q=2'))
-    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('shows why when the server does not answer', async () => {
@@ -60,6 +83,115 @@ describe('first setup', () => {
     render(<RouterProvider router={createMemoryRouter(createRoutes(sectionGroups))} />)
     expect(await screen.findByRole('alert')).toHaveTextContent('تعذر الاتصال بالنظام')
     expect(screen.getByRole('button', { name: 'إعادة المحاولة' })).toBeInTheDocument()
+  })
+})
+
+describe('page protection', () => {
+  const ENDED = 'انتهت الجلسة. سجّل الدخول مرة أخرى.'
+  const address = (router: { state: { location: { pathname: string; search: string } } }) =>
+    router.state.location.pathname + router.state.location.search
+
+  // TC-01
+  it.each([
+    ['/', '/login'],
+    ['/customers', '/login?from=%2Fcustomers'],
+    ['/customers?q=1', '/login?from=%2Fcustomers%3Fq%3D1'],
+    ['/users', '/login?from=%2Fusers'],
+    ['/forbidden', '/login?from=%2Fforbidden'],
+    ['/no-such-page', '/login?from=%2Fno-such-page'],
+  ])('%s leads to %s without a session', async (path, login) => {
+    server.user = null
+    const router = await open(path)
+    expect(address(router)).toBe(login)
+    expect(heading()).toHaveTextContent('تسجيل الدخول')
+    expect(screen.queryByText(ENDED)).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['/login', '/'],
+    ['/login?from=%2Fcustomers', '/customers'],
+    ['/login?from=https%3A%2F%2Fevil.example', '/'],
+  ])('%s opens %s for a signed-in user', async (login, page) => {
+    expect(address(await open(login))).toBe(page)
+  })
+
+  it('checks the session again on every navigation, and says that it ended', async () => {
+    const router = await open('/')
+    server.user = null
+    await userEvent.click(screen.getByRole('link', { name: 'الزبائن' }))
+    expect(await screen.findByText(ENDED)).toBeInTheDocument()
+    expect(address(router)).toBe('/login?from=%2Fcustomers')
+  })
+
+  it('opens the login when a request of a page finds no session', async () => {
+    const router = await open('/customers?q=1')
+    server.user = null
+    // Two at once, as a page that loads two lists
+    await act(() => Promise.allSettled([api.get('/api/customers'), api.get('/api/products')]))
+    expect(await screen.findByText(ENDED)).toBeInTheDocument()
+    expect(address(router)).toBe('/login?from=%2Fcustomers%3Fq%3D1')
+  })
+
+  it('asks nothing while the page is idle', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await open('/')
+    const requests = fetchMock.mock.calls.length
+    await act(() => vi.advanceTimersByTimeAsync(60 * 60 * 1000))
+    vi.useRealTimers()
+    expect(fetchMock).toHaveBeenCalledTimes(requests)
+  })
+})
+
+describe('user area', () => {
+  const logout = () => screen.getByRole('button', { name: 'خروج' })
+
+  it.each([
+    ['ADMIN', 'صاحب المحل، صلاحية كاملة'],
+    ['VIEWER', 'صاحب المحل، مشاهدة فقط'],
+    ['CUSTOM', 'صاحب المحل، صلاحيات مخصصة'],
+  ] as const)('shows the name and the role of %s', async (role, text) => {
+    server.user = { ...owner, role }
+    await open('/')
+    expect(logout().parentElement).toHaveTextContent(text)
+  })
+
+  it('follows a change of the user on the next navigation', async () => {
+    await open('/')
+    server.user = { ...owner, role: 'VIEWER' }
+    await userEvent.click(screen.getByRole('link', { name: 'الزبائن' }))
+    expect(logout().parentElement).toHaveTextContent('مشاهدة فقط')
+  })
+
+  it('signs out, and the back button does not open the page again', async () => {
+    const router = await open('/')
+    await act(() => router.navigate('/customers'))
+    await userEvent.click(logout())
+    expect(await screen.findByRole('heading', { name: 'تسجيل الدخول' })).toBeInTheDocument()
+    expect(router.state.location.search).toBe('')
+    expect(screen.queryByText(/انتهت الجلسة/)).not.toBeInTheDocument()
+
+    await act(() => router.navigate(-1))
+    expect(router.state.location.pathname).toBe('/login')
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+  })
+
+  it('stays, and says so, when the logout did not reach the server', async () => {
+    const router = await open('/')
+    server.logout = 500
+    await userEvent.click(logout())
+    expect(await screen.findByRole('alert')).toHaveTextContent('حدث خطأ في النظام')
+    expect(router.state.location.pathname).toBe('/')
+    server.logout = 204
+    await userEvent.click(logout())
+    expect(await screen.findByRole('heading', { name: 'تسجيل الدخول' })).toBeInTheDocument()
+  })
+
+  it('opens the login when the session ended before the logout', async () => {
+    await open('/')
+    server.logout = 401
+    server.user = null
+    await userEvent.click(logout())
+    expect(await screen.findByText(/انتهت الجلسة/)).toBeInTheDocument()
   })
 })
 
@@ -130,6 +262,7 @@ describe('other pages', () => {
   })
 
   it('shows the login page without the menu', async () => {
+    server.user = null
     await open('/login')
     expect(heading()).toHaveTextContent('تسجيل الدخول')
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
