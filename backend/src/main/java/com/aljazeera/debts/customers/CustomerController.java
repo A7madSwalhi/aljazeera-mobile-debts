@@ -53,4 +53,16 @@ class CustomerController {
       @AuthenticationPrincipal CurrentUser actor) {
     customers.update(actor.id(), id, request);
   }
+
+  @PostMapping("/{id}/status")
+  @Access(Permission.CUSTOMERS_EDIT)
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void changeStatus(
+      @PathVariable Long id,
+      @RequestBody StatusRequest request,
+      @AuthenticationPrincipal CurrentUser actor) {
+    customers.changeStatus(actor.id(), id, request.active());
+  }
+
+  record StatusRequest(boolean active) {}
 }

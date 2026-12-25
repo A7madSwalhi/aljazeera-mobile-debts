@@ -55,6 +55,10 @@ public class Customer {
     this.address = address;
   }
 
+  void setActive(boolean active) {
+    this.active = active;
+  }
+
   public Long getId() {
     return id;
   }
