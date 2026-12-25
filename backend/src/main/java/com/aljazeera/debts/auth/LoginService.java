@@ -140,7 +140,7 @@ class LoginService {
   }
 
   /** Clear on purpose, although it shows that the account exists: a decision of the owner. */
-  private static ApiException locked() {
+  static ApiException locked() {
     return new ApiException(
         HttpStatus.UNPROCESSABLE_CONTENT,
         "ACCOUNT_LOCKED",

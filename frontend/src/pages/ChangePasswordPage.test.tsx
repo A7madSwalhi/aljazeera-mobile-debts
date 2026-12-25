@@ -139,6 +139,21 @@ describe('a refusal by the server', () => {
     expect(changes()).toHaveLength(2)
   })
 
+  it('shows that the account is locked, and can be repeated at once', async () => {
+    const LOCKED = 'الحساب مقفل مؤقتًا بعد 5 محاولات. حاول بعد 15 دقيقة.'
+    answerChange(() => Response.json({ code: 'ACCOUNT_LOCKED', detail: LOCKED }, { status: 422 }))
+    await open()
+    await fill([CURRENT, NEW, NEW])
+    expect(await screen.findByRole('alert')).toHaveTextContent(LOCKED)
+    expect(current()).not.toHaveAttribute('aria-invalid')
+    expect(button()).toBeEnabled()
+    expect(button()).not.toHaveAttribute('aria-disabled')
+
+    answerChange(accepted)
+    await userEvent.click(button())
+    expect(await screen.findByRole('status')).toHaveTextContent('تم تغيير كلمة السر')
+  })
+
   it('shows a lost connection', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
     await open()

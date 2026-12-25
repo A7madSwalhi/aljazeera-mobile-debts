@@ -16,7 +16,10 @@ import java.time.Instant;
 @Table(name = "users")
 public class User {
 
-  /** Wrong passwords in a row before the account locks (docs/03-system-design/security.md). */
+  /**
+   * Wrong passwords in a row, at login or on changing it, before the account locks
+   * (docs/03-system-design/security.md).
+   */
   public static final int MAX_FAILED_ATTEMPTS = 5;
 
   public static final Duration LOCK_DURATION = Duration.ofMinutes(15);
