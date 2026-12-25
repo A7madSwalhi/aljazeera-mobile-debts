@@ -75,7 +75,7 @@ class ResetAdminService {
     if (!user.isActive()) {
       throw new RefusedException("هذا الحساب موقوف، ولا يفتحه هذا الأمر. لم يتغير شيء.");
     }
-    AuditValues before = values(user);
+    AuditValues before = AuditValues.of("mustChangePassword", user.isMustChangePassword());
     user.setTemporaryPassword(hash);
     auditService.record(
         AuditActor.none(),
@@ -83,13 +83,8 @@ class ResetAdminService {
         AuditEntityType.USER,
         userId,
         before,
-        values(user));
+        AuditValues.of("mustChangePassword", user.isMustChangePassword()));
     sessions.endAll(user.getUsername());
-  }
-
-  private static AuditValues values(User user) {
-    return AuditValues.of("mustChangePassword", user.isMustChangePassword())
-        .with("lockedUntil", user.getLockedUntil());
   }
 
   /** Such as k7mw-p3xd-9hta-re4n: about 79 random bits, in groups that are easy to type. */

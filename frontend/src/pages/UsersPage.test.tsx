@@ -1,0 +1,249 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { User } from './UserForm.tsx'
+import { UsersPage } from './UsersPage.tsx'
+
+const owner: User = {
+  id: 1,
+  username: 'owner',
+  fullName: 'صاحب المحل',
+  role: 'ADMIN',
+  active: true,
+  permissions: [],
+}
+const sales: User = {
+  id: 2,
+  username: 'sales',
+  fullName: 'موظف المبيعات',
+  role: 'CUSTOM',
+  active: true,
+  permissions: ['CUSTOMERS:view', 'CUSTOMERS:create', 'PRODUCTS:view'],
+}
+const former: User = {
+  id: 3,
+  username: 'old.staff',
+  fullName: 'موظف سابق',
+  role: 'VIEWER',
+  active: false,
+  permissions: [],
+}
+
+const fetchMock = vi.fn<typeof fetch>()
+/** The answer to a change, and what was sent. */
+let changeAnswer: () => Response | Promise<Response>
+let sent: { method?: string; path: string; body: unknown }[]
+let listed: number
+
+beforeEach(() => {
+  sent = []
+  listed = 0
+  changeAnswer = () => new Response(null, { status: 204 })
+  vi.stubGlobal('fetch', fetchMock)
+  fetchMock.mockImplementation(async (input, init) => {
+    const path = String(input)
+    if (path === '/api/auth/csrf') return Response.json({ headerName: 'X-CSRF-TOKEN', token: 't' })
+    if (init?.method === 'GET') {
+      listed++
+      return Response.json([owner, sales, former])
+    }
+    sent.push({ method: init?.method, path, body: JSON.parse(String(init?.body)) })
+    return changeAnswer()
+  })
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  fetchMock.mockReset()
+})
+
+function show() {
+  const router = createMemoryRouter([{ path: '/', element: <UsersPage title="المستخدمون" /> }])
+  render(<RouterProvider router={router} />)
+}
+async function open() {
+  show()
+  await screen.findByRole('row', { name: /owner/ })
+}
+
+const button = (name: string) => screen.getByRole('button', { name })
+const click = (name: string) => userEvent.click(button(name))
+const field = (label: string) => screen.getByLabelText(label)
+const box = (name: string) => screen.getByRole('checkbox', { name })
+const save = () => click('حفظ المستخدم')
+const refuse = (status: number, code: string, detail: string, errors = {}) => {
+  changeAnswer = () => Response.json({ code, detail, errors }, { status })
+}
+
+it('lists every user with the role, the permissions and the status', async () => {
+  await open()
+  const cells = (name: RegExp) =>
+    within(screen.getByRole('row', { name }))
+      .getAllByRole('cell')
+      .slice(0, 3)
+      .map((cell) => cell.textContent)
+  expect(cells(/owner/)).toEqual(['صلاحية كاملة', 'كل الأقسام', 'فعال'])
+  expect(cells(/sales/)).toEqual(['صلاحيات مخصصة', '2 من 6 أقسام', 'فعال'])
+  expect(cells(/old\.staff/)).toEqual(['مشاهدة فقط', 'مشاهدة كل الأقسام', 'موقوف'])
+})
+
+it('adds a user, then says so and loads the list again', async () => {
+  await open()
+  await click('إضافة مستخدم')
+  expect(screen.getByRole('heading', { name: 'مستخدم جديد' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'إضافة مستخدم' })).not.toBeInTheDocument()
+  expect(field('الاسم')).toHaveFocus()
+  expect(screen.getByRole('radio', { name: 'مشاهدة فقط' })).toBeChecked()
+
+  await userEvent.type(field('الاسم'), ' سارة ')
+  await userEvent.type(field('اسم المستخدم'), 'Sara')
+  await userEvent.type(field('كلمة السر'), 'Temporary-2026')
+  await save()
+
+  const message = await screen.findByText('أُضيف حساب سارة')
+  expect(message.closest('[tabindex]')).toHaveFocus()
+  expect(sent).toEqual([
+    {
+      method: 'POST',
+      path: '/api/users',
+      body: {
+        fullName: 'سارة',
+        username: 'sara',
+        password: 'Temporary-2026',
+        role: 'VIEWER',
+        permissions: [],
+      },
+    },
+  ])
+  await waitFor(() => expect(listed).toBe(2))
+  expect(screen.queryByRole('heading', { name: 'مستخدم جديد' })).not.toBeInTheDocument()
+})
+
+it('edits a user and their permissions without a new password', async () => {
+  await open()
+  await click('تعديل موظف المبيعات')
+  expect(screen.getByRole('heading', { name: 'تعديل حساب موظف المبيعات' })).toBeInTheDocument()
+  expect(field('اسم المستخدم')).toHaveValue('sales')
+  expect(field('كلمة سر جديدة (اختياري)')).toHaveValue('')
+  expect(box('إضافة الزبائن')).toBeChecked()
+  expect(screen.getAllByText('غير متاح')).toHaveLength(4)
+
+  await userEvent.click(box('تعديل الدفعات'))
+  expect(box('مشاهدة الدفعات')).toBeChecked()
+  await userEvent.click(box('مشاهدة الزبائن'))
+  expect(box('إضافة الزبائن')).not.toBeChecked()
+  await save()
+
+  expect(await screen.findByText('حُفظ حساب موظف المبيعات')).toBeInTheDocument()
+  expect(sent).toEqual([
+    {
+      method: 'PUT',
+      path: '/api/users/2',
+      body: {
+        fullName: 'موظف المبيعات',
+        username: 'sales',
+        password: null,
+        role: 'CUSTOM',
+        permissions: ['PRODUCTS:view', 'PAYMENTS:view', 'PAYMENTS:edit'],
+      },
+    },
+  ])
+})
+
+it('starts again when another user is opened', async () => {
+  await open()
+  await click('تعديل موظف المبيعات')
+  await userEvent.type(field('كلمة سر جديدة (اختياري)'), 'Temporary-2026')
+  await click('تعديل موظف سابق')
+  expect(field('اسم المستخدم')).toHaveValue('old.staff')
+  expect(field('كلمة سر جديدة (اختياري)')).toHaveValue('')
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+})
+
+it('goes back to the button without saving', async () => {
+  await open()
+  await click('إضافة مستخدم')
+  await click('رجوع')
+  expect(button('إضافة مستخدم')).toHaveFocus()
+  expect(sent).toEqual([])
+})
+
+it('shows the mistakes before sending', async () => {
+  await open()
+  await click('إضافة مستخدم')
+  await userEvent.click(screen.getByRole('radio', { name: 'صلاحيات مخصصة' }))
+  await save()
+  expect(field('الاسم')).toHaveFocus()
+  for (const text of [
+    'اكتب الاسم',
+    'اسم المستخدم من 3 إلى 30 حرفًا إنجليزيًا أو رقمًا',
+    'كلمة السر 10 أحرف على الأقل',
+    'اختر صلاحية واحدة على الأقل',
+  ])
+    expect(screen.getByText(text)).toBeInTheDocument()
+  expect(sent).toEqual([])
+})
+
+it('shows a taken username once, under its field', async () => {
+  const taken = 'اسم المستخدم مستخدم لحساب آخر'
+  refuse(409, 'USERNAME_TAKEN', taken, { username: taken })
+  await open()
+  await click('تعديل موظف سابق')
+  await save()
+  expect(await screen.findByText(taken)).toBeInTheDocument()
+  expect(field('اسم المستخدم')).toHaveFocus()
+  expect(field('اسم المستخدم')).toHaveAccessibleDescription(taken)
+})
+
+it('keeps the form when the server refuses the save', async () => {
+  const last = 'هذا آخر حساب بصلاحية كاملة، ولا يمكن تغيير نوعه'
+  refuse(422, 'LAST_ADMIN', last)
+  await open()
+  await click('تعديل صاحب المحل')
+  await userEvent.click(screen.getByRole('radio', { name: 'مشاهدة فقط' }))
+  await save()
+  expect(await screen.findByRole('alert')).toHaveTextContent(last)
+  expect(field('الاسم')).toHaveValue('صاحب المحل')
+  expect(button('حفظ المستخدم')).not.toHaveAttribute('aria-busy')
+})
+
+it('saves once for two clicks', async () => {
+  let answer: (response: Response) => void = () => {}
+  changeAnswer = () => new Promise((resolve) => (answer = resolve))
+  await open()
+  await click('تعديل موظف سابق')
+  await save()
+  await save()
+  await waitFor(() => expect(sent).toHaveLength(1))
+  answer(new Response(null, { status: 204 }))
+  expect(await screen.findByText('حُفظ حساب موظف سابق')).toBeInTheDocument()
+  expect(sent).toHaveLength(1)
+})
+
+it.each([
+  ['إيقاف موظف المبيعات', 2, false, 'أُوقف حساب موظف المبيعات'],
+  ['تفعيل موظف سابق', 3, true, 'فُعّل حساب موظف سابق'],
+])('%s', async (name, id, active, message) => {
+  await open()
+  await click(name)
+  expect(await screen.findByRole('status')).toHaveTextContent(message)
+  expect(sent).toEqual([{ method: 'POST', path: `/api/users/${id}/status`, body: { active } }])
+})
+
+it('says why the last ADMIN is not deactivated', async () => {
+  const last = 'لا يمكن إيقاف آخر حساب بصلاحية كاملة'
+  refuse(422, 'LAST_ADMIN', last)
+  await open()
+  await click('إيقاف صاحب المحل')
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent(last)
+  expect(alert.parentElement).toHaveFocus()
+})
+
+it('offers to load the list again', async () => {
+  fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+  show()
+  expect(await screen.findByRole('alert')).toHaveTextContent('تعذر الاتصال بالنظام')
+  await click('إعادة المحاولة')
+  expect(await screen.findByRole('row', { name: /owner/ })).toBeInTheDocument()
+})

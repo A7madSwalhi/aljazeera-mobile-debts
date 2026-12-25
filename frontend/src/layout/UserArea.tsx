@@ -1,12 +1,7 @@
 import { Link, useLocation } from 'react-router'
-import { passwordPathFrom, useCurrentUser, type CurrentUser } from '../session.ts'
+import { roleNames } from '../permissions.ts'
+import { passwordPathFrom, useCurrentUser } from '../session.ts'
 import { useSignOut } from './use-sign-out.ts'
-
-const roleNames: Record<CurrentUser['role'], string> = {
-  ADMIN: 'صلاحية كاملة',
-  VIEWER: 'مشاهدة فقط',
-  CUSTOM: 'صلاحيات مخصصة',
-}
 
 const action = 'min-h-11 min-w-11 text-start text-paper underline underline-offset-5'
 

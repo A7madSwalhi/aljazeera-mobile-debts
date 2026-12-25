@@ -1,3 +1,4 @@
+import type { ComponentType } from 'react'
 import { redirect, type RouteObject } from 'react-router'
 import { api } from './api/client.ts'
 import { LoadingState } from './components/states.tsx'
@@ -10,6 +11,7 @@ import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
 import { SetupPage } from './pages/SetupPage.tsx'
+import { UsersPage } from './pages/UsersPage.tsx'
 import type { SectionGroup } from './sections.ts'
 import {
   APP_ROUTE,
@@ -22,6 +24,11 @@ import {
 } from './session.ts'
 
 const SETUP_PATH = '/setup'
+
+/** The pages built so far. The other sections stay empty until their own story. */
+const pages: Record<string, ComponentType<{ title: string }>> = {
+  '/users': UsersPage,
+}
 
 async function isSetupRequired(signal: AbortSignal) {
   return (await api.get<{ required: boolean }>('/api/setup', signal)).required
@@ -65,20 +72,22 @@ export function createRoutes(groups: SectionGroup[]): RouteObject[] {
           shouldRevalidate: () => true,
           element: <Layout groups={groups} />,
           children: [
-            // Empty pages: each section's own story fills its page
             ...groups
               .flatMap((group) => group.sections)
-              .map(({ path, title, access }) => ({
-                path,
-                element: (
-                  <RequireAccess
-                    access={access}
-                    otherwise={path === '/' ? <FirstSection groups={groups} /> : undefined}
-                  >
-                    <Page title={title} />
-                  </RequireAccess>
-                ),
-              })),
+              .map(({ path, title, access }) => {
+                const Content = pages[path] ?? Page
+                return {
+                  path,
+                  element: (
+                    <RequireAccess
+                      access={access}
+                      otherwise={path === '/' ? <FirstSection groups={groups} /> : undefined}
+                    >
+                      <Content title={title} />
+                    </RequireAccess>
+                  ),
+                }
+              }),
             { path: '*', element: <NotFoundPage /> },
           ],
         },

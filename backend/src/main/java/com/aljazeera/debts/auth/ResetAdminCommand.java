@@ -20,7 +20,11 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.session.jdbc.JdbcIndexedSessionRepository;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * The command {@code docker compose exec app reset-admin <username>} (S-12). The script
@@ -132,6 +136,18 @@ public final class ResetAdminCommand {
     @Bean
     PasswordEncoder passwordEncoder() {
       return SecurityConfiguration.newPasswordEncoder();
+    }
+
+    /**
+     * Spring Boot creates one for a web application only. With this template the sessions end in
+     * the transaction of the reset, and without the cleanup nothing is scheduled.
+     */
+    @Bean
+    JdbcIndexedSessionRepository sessionRepository(
+        JdbcTemplate jdbc, TransactionTemplate transaction) {
+      JdbcIndexedSessionRepository sessions = new JdbcIndexedSessionRepository(jdbc, transaction);
+      sessions.setCleanupCron(Scheduled.CRON_DISABLED);
+      return sessions;
     }
   }
 }

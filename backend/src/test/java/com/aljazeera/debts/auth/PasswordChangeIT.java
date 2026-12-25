@@ -399,7 +399,7 @@ class PasswordChangeIT {
   @CsvSource({
     "GET, /api/customers",
     "POST, /api/invoices",
-    "GET, /api/users",
+    "GET, /api/products",
     "GET, /api/no-such-endpoint",
     "GET, /api/setup",
     "POST, /api/setup",

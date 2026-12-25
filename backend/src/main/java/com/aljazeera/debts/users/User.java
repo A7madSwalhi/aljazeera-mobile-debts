@@ -103,12 +103,24 @@ public class User {
     mustChangePassword = false;
   }
 
-  /** Someone else set it, so it opens the account but must be changed. Lock the row first. */
+  /** Chosen for the user, who must change it at the next login. Lock the row first. */
   public void setTemporaryPassword(String passwordHash) {
     this.passwordHash = passwordHash;
     mustChangePassword = true;
     failedAttempts = 0;
     lockedUntil = null;
+  }
+
+  /** Lock the row first. */
+  void edit(String username, String fullName, Role role) {
+    this.username = username;
+    this.fullName = fullName;
+    this.role = role;
+  }
+
+  /** Lock the row first. */
+  void setActive(boolean active) {
+    this.active = active;
   }
 
   public Long getId() {

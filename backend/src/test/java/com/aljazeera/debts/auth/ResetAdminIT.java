@@ -1,7 +1,6 @@
 package com.aljazeera.debts.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -46,8 +45,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.transaction.IllegalTransactionStateException;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * The command in a process of its own, as in the image, on the PostgreSQL of a running application.
@@ -84,9 +81,7 @@ class ResetAdminIT {
 
   @Autowired private MockMvc mvc;
   @Autowired private UserRepository users;
-  @Autowired private UserSessions sessions;
   @Autowired private PasswordEncoder passwordEncoder;
-  @Autowired private TransactionTemplate transaction;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private JdbcConnectionDetails database;
   @Autowired private ApplicationContext context;
@@ -157,8 +152,6 @@ class ResetAdminIT {
 
   @Test
   void itIsRecordedWithoutThePassword() throws Exception {
-    jdbc.update("UPDATE users SET locked_until = '2030-01-01T00:00:00Z' WHERE id = ?", saraId);
-
     String password = command("sara").password();
 
     Map<String, Object> log =
@@ -172,9 +165,8 @@ class ResetAdminIT {
     assertThat(log)
         .containsEntry("user_id", null)
         .containsEntry("entity_type", "USER")
-        .containsEntry(
-            "before", "{\"lockedUntil\": \"2030-01-01T00:00:00Z\", \"mustChangePassword\": false}")
-        .containsEntry("after", "{\"lockedUntil\": null, \"mustChangePassword\": true}");
+        .containsEntry("before", "{\"mustChangePassword\": false}")
+        .containsEntry("after", "{\"mustChangePassword\": true}");
     assertThat(jdbc.queryForList("SELECT a::text FROM audit_logs a", String.class))
         .noneMatch(row -> row.contains(password) || row.contains("$2a$"));
   }
@@ -255,24 +247,31 @@ class ResetAdminIT {
     signIn("sara", OLD);
   }
 
-  // ---- ending the sessions
-
+  /** PostgreSQL refuses only at the commit, when everything else is done. */
   @Test
-  void theSessionsEndOnlyWithTheirTransaction() throws Exception {
+  void aFailedCommitShowsNoPasswordAndKeepsTheSessions() throws Exception {
     Cookie cookie = signIn("sara", OLD);
+    jdbc.execute(
+        """
+        CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql
+        AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$
+        """);
+    jdbc.execute(
+        """
+        CREATE CONSTRAINT TRIGGER refuse_at_commit AFTER INSERT ON audit_logs
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION refuse()
+        """);
+    try {
+      command("sara").refusedWith("لم يكتمل الأمر بسبب خطأ غير متوقع.");
+    } finally {
+      jdbc.execute("DROP TRIGGER refuse_at_commit ON audit_logs");
+      jdbc.execute("DROP FUNCTION refuse()");
+    }
 
-    transaction.executeWithoutResult(status -> {
-      sessions.endAll("sara");
-      status.setRollbackOnly();
-    });
+    assertThat(sara().isMustChangePassword()).isFalse();
+    assertThat(logs()).isZero();
     me(cookie).andExpect(status().isOk());
-    assertThatThrownBy(() -> sessions.endAll("sara"))
-        .isInstanceOf(IllegalTransactionStateException.class);
-
-    transaction.executeWithoutResult(status -> sessions.endAll("sara"));
-    me(cookie).andExpect(status().isUnauthorized());
-    assertThat(jdbc.queryForObject("SELECT count(*) FROM spring_session_attributes", Long.class))
-        .isZero();
+    signIn("sara", OLD);
   }
 
   // ---- the web
