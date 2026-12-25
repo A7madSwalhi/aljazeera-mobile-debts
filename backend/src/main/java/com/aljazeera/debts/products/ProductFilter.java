@@ -16,9 +16,10 @@ import org.springframework.data.jpa.domain.Specification;
  * @param q words as typed, each a part of the name, brand or barcode. Empty means all the products
  * @param categoryId null for every category
  * @param brand exactly, or empty for every brand
+ * @param barcode exactly as it is saved, for a scanner. Empty means every product
  * @param active null for both
  */
-record ProductFilter(String q, Long categoryId, String brand, Boolean active)
+record ProductFilter(String q, Long categoryId, String brand, String barcode, Boolean active)
     implements Specification<Product> {
 
   /** Each word is a condition of its own, and nobody types more than these. */
@@ -41,6 +42,9 @@ record ProductFilter(String q, Long categoryId, String brand, Boolean active)
     }
     if (!brand.isEmpty()) {
       conditions.add(builder.equal(product.get("brand"), brand));
+    }
+    if (!barcode.isEmpty()) {
+      conditions.add(builder.equal(product.get("barcode"), barcode));
     }
     if (active != null) {
       conditions.add(builder.equal(product.get("active"), active));
