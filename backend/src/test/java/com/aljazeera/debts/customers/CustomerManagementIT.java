@@ -142,6 +142,24 @@ class CustomerManagementIT {
     }
   }
 
+  /** The name itself stays as it was typed. */
+  @ParameterizedTest
+  @CsvSource({
+    "أحمد أبو سميرة, احمد ابو سميره",
+    "احمد ابو سميره, أحمد أبو سميرة",
+    "إيمان آدم, ايمان ادم",
+    "ايمان ادم, أيمان إدم",
+    "محل ٥ أ, محل 5 ا",
+  })
+  void theSearchIgnoresHowALetterIsSpelled(String name, String q) throws Exception {
+    insert(name, PHONE);
+    insert("خالد النمر", "0790000103");
+    list(q, 0)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(1))
+        .andExpect(jsonPath("$.items[0].fullName").value(name));
+  }
+
   @Test
   void theListComesInPages() throws Exception {
     for (int i = 0; i < 21; i++) {
