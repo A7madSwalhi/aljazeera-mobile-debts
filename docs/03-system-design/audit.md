@@ -46,6 +46,7 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 الخدمة لا تعرف Spring Security. خذ الـ id في الـ controller من `@AuthenticationPrincipal CurrentUser user` ومرّره. الدخول الفاشل يُسجل ثم تنتهي الـ transaction بـ commit، ويُرمى الخطأ بعدها.
 
 - `LOGIN` و`LOGIN_FAILED` دون قيم. المحاولة أثناء القفل أو لمستخدم موقوف تُسجل `LOGIN_FAILED` أيضًا.
+- تعديل مستخدم يُسجل `UPDATE` وفيه `username` و`fullName` و`role` و`permissions`، والمتغير منها فقط. كلمة السر المؤقتة تُسجل وحدها `PASSWORD_CHANGE`، ويظهر أن ADMIN عيّنها لأن من قام بالعملية ليس صاحب الحساب.
 - المحاولة الخامسة تُسجل `LOGIN_FAILED` ثم `LOCK` مع `lockedUntil`.
 - الدخول باسم غير موجود يُسجل دون الاسم المكتوب ودون `entity_id`، لأن البعض يكتب كلمة سره في خانة الاسم بالخطأ.
 
