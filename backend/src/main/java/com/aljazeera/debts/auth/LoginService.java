@@ -139,10 +139,7 @@ class LoginService {
         HttpStatus.UNPROCESSABLE_CONTENT, "BAD_CREDENTIALS", "اسم المستخدم أو كلمة السر غير صحيحة");
   }
 
-  /**
-   * As in design/screens/states/login-locked.png. It shows that the account exists. To hide that,
-   * return {@link #refused()} here: nothing else depends on it.
-   */
+  /** Clear on purpose, although it shows that the account exists: a decision of the owner. */
   private static ApiException locked() {
     return new ApiException(
         HttpStatus.UNPROCESSABLE_CONTENT,
