@@ -15,7 +15,7 @@ public interface CustomerRepository extends BaseRepository<Customer, Long> {
   /** Not LIKE, so that % and _ mean themselves. */
   String MATCHES =
       """
-      where locate(:name,
+      where (:active is null or c.active = :active) and (locate(:name,
           lower(function('translate', c.fullName, '\
       """
           + TypedText.SEARCH_FROM
@@ -23,7 +23,7 @@ public interface CustomerRepository extends BaseRepository<Customer, Long> {
           + TypedText.SEARCH_TO
           + """
               '))) > 0
-            or locate(:phone, c.phone) > 0
+            or locate(:phone, c.phone) > 0)
           """;
 
   /**
@@ -32,6 +32,7 @@ public interface CustomerRepository extends BaseRepository<Customer, Long> {
    *
    * @param name part of the name, from {@link TypedText#toSearchText}
    * @param phone part of the phone, without spaces
+   * @param active null for both
    */
   @Query(
       value =
@@ -48,7 +49,7 @@ public interface CustomerRepository extends BaseRepository<Customer, Long> {
               order by coalesce(sum(b.remaining), 0) desc, c.fullName, c.id
               """,
       countQuery = "select count(c) from Customer c " + MATCHES)
-  Page<CustomerView> search(String name, String phone, Pageable page);
+  Page<CustomerView> search(String name, String phone, Boolean active, Pageable page);
 
   /** The first other customer with this phone. */
   Optional<Customer> findFirstByPhoneAndIdNotOrderById(String phone, Long id);

@@ -38,12 +38,16 @@ class CustomerService {
 
   /**
    * @param q part of a name or a phone. Empty means all the customers
+   * @param active null for both
    */
   @Transactional(readOnly = true)
-  PageView<CustomerView> search(String q, int page, int size) {
+  PageView<CustomerView> search(String q, Boolean active, int page, int size) {
     return PageView.of(
         customers.search(
-            TypedText.toSearchText(q), TypedText.toNumberText(q), PageView.request(page, size)));
+            TypedText.toSearchText(q),
+            TypedText.toNumberText(q),
+            active,
+            PageView.request(page, size)));
   }
 
   @Transactional

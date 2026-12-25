@@ -31,9 +31,10 @@ class CustomerController {
   @Access(Permission.CUSTOMERS_VIEW)
   PageView<CustomerView> search(
       @RequestParam(defaultValue = "") String q,
+      @RequestParam(required = false) Boolean active,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
-    return customers.search(q, page, size);
+    return customers.search(q, active, page, size);
   }
 
   @PostMapping
