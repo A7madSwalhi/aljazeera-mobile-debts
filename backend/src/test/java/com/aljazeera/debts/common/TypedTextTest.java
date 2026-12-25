@@ -20,6 +20,15 @@ class TypedTextTest {
   }
 
   @Test
+  void aSearchTakesTheSpellingsOfALetterForOne() {
+    assertThat(TypedText.toSearchText(" أحمد  إبراهيم آل Sam ٥ "))
+        .isEqualTo("احمد ابراهيم ال sam 5");
+    assertThat(TypedText.toSearchText("سميرة")).isEqualTo("سميره");
+    assertThat(TypedText.toSearchText(null)).isEmpty();
+    assertThat(TypedText.SEARCH_FROM).hasSameSizeAs(TypedText.SEARCH_TO);
+  }
+
+  @Test
   void aNumberHasNoSpacesOrDirectionMarks() {
     assertThat(TypedText.toNumberText("\u202a٠٧٩ 000\u00a0٠١٠١\u202c")).isEqualTo("0790000101");
     assertThat(TypedText.toNumberText(null)).isEmpty();
