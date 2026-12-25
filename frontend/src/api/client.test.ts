@@ -89,6 +89,13 @@ describe('errors', () => {
     })
   })
 
+  it('names the warning that the user may accept', async () => {
+    answer(409, { code: 'CONFIRMATION_REQUIRED', detail: 'رقم مكرر', warning: 'DUPLICATE_PHONE' })
+    answer(409, { code: 'USERNAME_TAKEN', detail: 'اسم مكرر' })
+    expect((await failure(api.get('/api/customers'))).warning).toBe('DUPLICATE_PHONE')
+    expect((await failure(api.get('/api/users'))).warning).toBeNull()
+  })
+
   it.each([
     ['a framework error in English', 403, { detail: 'Access Denied' }, 'لا تملك صلاحية'],
     ['a code without a message', 409, { code: 'CONFLICT' }, 'تعارضت العملية'],
