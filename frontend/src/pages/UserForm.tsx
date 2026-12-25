@@ -132,6 +132,7 @@ export function UserForm({ user, onSaved, onClose }: UserFormProps) {
           />
           <Field
             label={user ? 'كلمة سر جديدة (اختياري)' : 'كلمة السر'}
+            hint="مؤقتة، ويغيّرها المستخدم عند أول دخول"
             type="password"
             dir="ltr"
             // Not the password of whoever is signed in

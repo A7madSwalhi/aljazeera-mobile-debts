@@ -5,6 +5,7 @@ import { api, ApiError } from '../api/client.ts'
 import { Alert } from '../components/Alert.tsx'
 import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
+import { Dialog } from '../components/Dialog.tsx'
 import { LedgerTable, type LedgerColumn } from '../components/LedgerTable.tsx'
 import { ErrorState, LoadingState } from '../components/states.tsx'
 import { Page } from '../layout/Page.tsx'
@@ -19,6 +20,7 @@ export function UsersPage({ title }: { title: string }) {
   const { users, failure, reload } = useUsers()
   const { revalidate } = useRevalidator()
   const [editing, setEditing] = useState<User | 'new' | null>(null)
+  const [stopping, setStopping] = useState<User | null>(null)
   const [message, setMessage] = useState<Message | null>(null)
   const messageBox = useRef<HTMLDivElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
@@ -63,6 +65,13 @@ export function UsersPage({ title }: { title: string }) {
     }
   }
 
+  function stop() {
+    if (!stopping) return
+    // Closed first: the dialog gives the focus back, then the message takes it
+    flushSync(() => setStopping(null))
+    void toggle(stopping)
+  }
+
   return (
     <Page
       title={title}
@@ -94,11 +103,28 @@ export function UsersPage({ title }: { title: string }) {
         {failure ? (
           <ErrorState message={failure} onRetry={reload} />
         ) : users ? (
-          <UserTable users={users} onEdit={open} onToggle={toggle} />
+          <UserTable
+            users={users}
+            onEdit={open}
+            onToggle={(user) => (user.active ? setStopping(user) : void toggle(user))}
+          />
         ) : (
           <LoadingState />
         )}
       </Card>
+      <Dialog
+        open={stopping !== null}
+        title={`متأكد من إيقاف حساب ${stopping?.fullName}؟`}
+        closeLabel="لا"
+        onClose={() => setStopping(null)}
+        actions={
+          <Button variant="danger" onClick={stop}>
+            نعم، أوقفه
+          </Button>
+        }
+      >
+        <p>يخرج من النظام فورًا، ولا يستطيع الدخول حتى تفعّل حسابه من جديد.</p>
+      </Dialog>
     </Page>
   )
 }

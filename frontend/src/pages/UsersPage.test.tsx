@@ -221,13 +221,47 @@ it('saves once for two clicks', async () => {
 })
 
 it.each([
-  ['إيقاف موظف المبيعات', 2, false, 'أُوقف حساب موظف المبيعات'],
-  ['تفعيل موظف سابق', 3, true, 'فُعّل حساب موظف سابق'],
-])('%s', async (name, id, active, message) => {
+  ['إضافة مستخدم', 'كلمة السر'],
+  ['تعديل موظف المبيعات', 'كلمة سر جديدة (اختياري)'],
+])('says that the password is temporary: %s', async (name, label) => {
+  const note = 'مؤقتة، ويغيّرها المستخدم عند أول دخول'
   await open()
   await click(name)
-  expect(await screen.findByRole('status')).toHaveTextContent(message)
-  expect(sent).toEqual([{ method: 'POST', path: `/api/users/${id}/status`, body: { active } }])
+  expect(field(label)).toHaveAccessibleDescription(note)
+  await userEvent.type(field(label), 'short')
+  await save()
+  expect(field(label)).toHaveAccessibleDescription(`${note} كلمة السر 10 أحرف على الأقل`)
+})
+
+it('activates a user with one click', async () => {
+  await open()
+  await click('تفعيل موظف سابق')
+  expect(await screen.findByRole('status')).toHaveTextContent('فُعّل حساب موظف سابق')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(sent).toEqual([{ method: 'POST', path: '/api/users/3/status', body: { active: true } }])
+})
+
+it('deactivates a user only after the confirmation', async () => {
+  await open()
+  await click('إيقاف موظف المبيعات')
+  expect(
+    screen.getByRole('dialog', { name: 'متأكد من إيقاف حساب موظف المبيعات؟' }),
+  ).toBeInTheDocument()
+  expect(sent).toEqual([])
+
+  await userEvent.dblClick(button('نعم، أوقفه'))
+  const message = await screen.findByText('أُوقف حساب موظف المبيعات')
+  expect(message.closest('[tabindex]')).toHaveFocus()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(sent).toEqual([{ method: 'POST', path: '/api/users/2/status', body: { active: false } }])
+})
+
+it('leaves the user active when the answer is no', async () => {
+  await open()
+  await click('إيقاف موظف المبيعات')
+  await click('لا')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(sent).toEqual([])
 })
 
 it('says why the last ADMIN is not deactivated', async () => {
@@ -235,6 +269,7 @@ it('says why the last ADMIN is not deactivated', async () => {
   refuse(422, 'LAST_ADMIN', last)
   await open()
   await click('إيقاف صاحب المحل')
+  await click('نعم، أوقفه')
   const alert = await screen.findByRole('alert')
   expect(alert).toHaveTextContent(last)
   expect(alert.parentElement).toHaveFocus()
