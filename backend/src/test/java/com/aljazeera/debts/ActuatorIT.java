@@ -13,7 +13,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest
+@SpringBootTest(useMainMethod = SpringBootTest.UseMainMethod.ALWAYS)
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class ActuatorIT {
@@ -31,8 +31,17 @@ class ActuatorIT {
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "", "/env", "/beans", "/configprops", "/info", "/loggers", "/metrics", "/mappings",
-        "/heapdump", "/threaddump", "/shutdown"
+        "",
+        "/env",
+        "/beans",
+        "/configprops",
+        "/info",
+        "/loggers",
+        "/metrics",
+        "/mappings",
+        "/heapdump",
+        "/threaddump",
+        "/shutdown"
       })
   void otherEndpointsAreClosed(String path) throws Exception {
     mvc.perform(get("/actuator" + path)).andExpect(status().isNotFound());

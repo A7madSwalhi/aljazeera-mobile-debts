@@ -17,7 +17,7 @@
 | قاعدة البيانات | PostgreSQL | ACID وقفل الصفوف وdecimal دقيق وJSON لسجل العمليات |
 | الواجهة | React مع TypeScript | تدعم RTL، وتخدم الويب ثم الموبايل |
 | Migrations | Flyway | ملفات SQL مرقمة |
-| التشغيل | Docker Compose | الإعداد نفسه على جهاز المحل (Windows) وعلى السيرفر |
+| التشغيل | Docker Compose | الإعداد نفسه على الجهاز المحلي وعلى السيرفر |
 
 الموبايل يأتي على مراحل: واجهة متجاوبة من البداية، ثم PWA بعد النشر مع HTTPS، ثم تغليف الواجهة نفسها بـ Capacitor إذا احتاج المحل تطبيقًا في المتاجر.
 
@@ -30,7 +30,7 @@
 ```
 backend/    Spring Boot، الحزم حسب الميزة: auth, users, customers, products, invoices, payments, reports, audit, settings, backup, common
 frontend/   React + TypeScript + Vite، المجلدات حسب الميزة، ومكونات مشتركة في src/components
-database/   الـ migrations المرجعية (تُنقل إلى backend/src/main/resources/db/migration في S-03)
+database/   checks.sql لفحص القيود. الـ migrations في backend/src/main/resources/db/migration
 compose.yaml
 ```
 
