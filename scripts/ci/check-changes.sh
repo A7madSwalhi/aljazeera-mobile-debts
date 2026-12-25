@@ -27,7 +27,7 @@ dup=$(git ls-tree --name-only "$head" "$M/" | sed -E 's#.*/(V[0-9.]+)__.*#\1#' |
 [ -z "$dup" ] || fail "رقم migration مكرر: $(echo $dup)"
 
 tests=$(git diff -U0 "$base" "$head" -- backend/src/test frontend/src frontend/e2e | grep -E '^\+[^+]' || true)
-if grep -Eq '@Disabled|\b(it|test|describe)\.(skip|only)\(' <<< "$tests"; then fail "اختبار معطّل، أو only يخفي باقي الاختبارات"; fi
+if grep -Eq '@([A-Za-z0-9_]+\.)*Disabled|\b(it|test|describe)\.(skip|only)\(' <<< "$tests"; then fail "اختبار معطّل، أو only يخفي باقي الاختبارات"; fi
 
 if [[ $title =~ ^(feat|fix|perf)[\(!:] ]]; then
   if [ -n "$(changed AM backend/src/main/java)" ] && [ -z "$(changed AM backend/src/test)" ]; then fail "كود backend جديد دون اختبار"; fi
