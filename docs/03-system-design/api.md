@@ -120,7 +120,7 @@
 | --- | --- | --- | --- |
 | `GET /api/categories` | القائمة مع عدد السلع | PRODUCTS مشاهدة | S-15 |
 | `POST /api/categories` | إضافة | PRODUCTS إضافة | S-15 |
-| `PUT /api/categories/{id}` | تعديل الاسم | PRODUCTS تعديل | S-15 |
+| `PUT /api/categories/{id}` | تعديل الاسم، وخيار بطاقات الشحن لتصنيف فارغ | PRODUCTS تعديل | S-15 |
 | `DELETE /api/categories/{id}` | حذف الفارغ | PRODUCTS تعديل | S-15 |
 | `GET /api/products?q=&categoryId=&brand=&active=&page=` | بحث وقائمة | PRODUCTS مشاهدة | S-16 |
 | `POST /api/products` | إضافة | PRODUCTS إضافة | S-16 |
@@ -129,6 +129,18 @@
 | `PUT /api/products/{id}/image` | رفع الصورة | PRODUCTS تعديل | S-17 |
 | `GET /api/products/{id}/image?size=thumb` | عرض الصورة | PRODUCTS مشاهدة | S-17 |
 | `DELETE /api/products/{id}/image` | إزالة الصورة | PRODUCTS تعديل | S-17 |
+
+`GET /api/categories` يعيد كل التصنيفات بترتيب إضافتها ودون صفحات. `productCount` يشمل السلع الفعالة والموقوفة:
+
+```json
+[{ "id": 2, "name": "بطاقات صوت", "card": true, "productCount": 9 }]
+```
+
+- `POST` و`PUT` يستقبلان `{ "name", "card" }` ويعيدان 204، وكلاهما إلزامي. `card` يعني تصنيف بطاقات شحن (BR-24). `DELETE` يعيد 204.
+- الرفض، عدا `VALIDATION_FAILED`:
+  - 409 `CATEGORY_NAME_TAKEN` مع `errors.name`. المقارنة بعد حذف الفراغ من الطرفين، وتميّز حالة الأحرف الإنجليزية.
+  - 422 `CATEGORY_NOT_EMPTY`: حذف تصنيف فيه سلع أو تغيير `card` فيه. عدد السلع مكتوب في `detail`.
+  - 404 `CATEGORY_NOT_FOUND`.
 
 ## الفواتير والدفعات
 
