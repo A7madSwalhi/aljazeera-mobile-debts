@@ -140,7 +140,7 @@ export function ProductsPage({ title }: { title: string }) {
       <Card flush>
         <div className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-4">
           <Field
-            className="flex-[1_1_260px]"
+            className="flex-[3_1_260px]"
             label="بحث في السلع"
             hideLabel
             type="search"
@@ -149,6 +149,7 @@ export function ProductsPage({ title }: { title: string }) {
             onChange={(q) => filter({ q }, SEARCH_DELAY)}
           />
           <Select
+            className="flex-[1_1_130px]"
             label="فلترة حسب التصنيف"
             hideLabel
             options={[
@@ -159,6 +160,7 @@ export function ProductsPage({ title }: { title: string }) {
             onChange={(categoryId) => filter({ categoryId })}
           />
           <Select
+            className="flex-[1_1_130px]"
             label="فلترة حسب الشركة"
             hideLabel
             options={[
@@ -169,6 +171,7 @@ export function ProductsPage({ title }: { title: string }) {
             onChange={(brand) => filter({ brand })}
           />
           <Select
+            className="flex-[1_1_130px]"
             label="فلترة حسب الحالة"
             hideLabel
             options={[
@@ -274,7 +277,12 @@ const columns: LedgerColumn<Product>[] = [
     className: 'tablet:w-[36%]',
     cell: ({ name }) => <bdi className="min-w-0 text-start wrap-anywhere">{name}</bdi>,
   },
-  { key: 'category', header: 'التصنيف', cell: ({ categoryName }) => categoryName },
+  {
+    key: 'category',
+    header: 'التصنيف',
+    className: 'tablet:w-[18%]',
+    cell: ({ categoryName }) => categoryName,
+  },
   {
     key: 'price',
     header: 'السعر (د.أ)',
