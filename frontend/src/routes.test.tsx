@@ -5,7 +5,11 @@ import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-rout
 import { api } from './api/client.ts'
 import { createRoutes } from './routes.tsx'
 import { sectionGroups, type SectionGroup } from './sections.ts'
-import { openLoginWithoutSession, type CurrentUser } from './session.ts'
+import {
+  openLoginWithoutSession,
+  openPasswordChangeWhenRequired,
+  type CurrentUser,
+} from './session.ts'
 
 const fetchMock = vi.fn<typeof fetch>()
 const owner: CurrentUser = {
@@ -19,8 +23,17 @@ const owner: CurrentUser = {
 /** What the server knows. The tests change it as an ADMIN, a timeout or another tab would. */
 const server = { setupRequired: false, user: owner as CurrentUser | null, logout: 204 }
 
+const NEEDS_CHANGE = { code: 'PASSWORD_CHANGE_REQUIRED', detail: 'غيّر كلمة السر المؤقتة للمتابعة.' }
+/** All that a temporary password reaches. */
+const openWithTemporary = ['csrf', 'me', 'password', 'logout'].map((name) => `/api/auth/${name}`)
+
 async function answer(path: string): Promise<Response> {
+  if (server.user?.mustChangePassword && !openWithTemporary.includes(path))
+    return Response.json(NEEDS_CHANGE, { status: 403 })
   switch (path) {
+    case '/api/auth/password':
+      server.user = { ...server.user!, mustChangePassword: false }
+      return new Response(null, { status: 204 })
     case '/api/setup':
       return Response.json({ required: server.setupRequired })
     case '/api/auth/csrf':
@@ -38,6 +51,7 @@ async function answer(path: string): Promise<Response> {
 async function open(path: string, groups = sectionGroups) {
   const router = createMemoryRouter(createRoutes(groups), { initialEntries: [path] })
   openLoginWithoutSession(router)
+  openPasswordChangeWhenRequired(router)
   render(<RouterProvider router={router} />)
   await screen.findByRole('heading', { level: 1 })
   return router
@@ -99,6 +113,7 @@ describe('page protection', () => {
     ['/users', '/login?from=%2Fusers'],
     ['/forbidden', '/login?from=%2Fforbidden'],
     ['/no-such-page', '/login?from=%2Fno-such-page'],
+    ['/password', '/login?from=%2Fpassword'],
   ])('%s leads to %s without a session', async (path, login) => {
     server.user = null
     const router = await open(path)
@@ -142,7 +157,65 @@ describe('page protection', () => {
   })
 })
 
+describe('a temporary password', () => {
+  const temporary: CurrentUser = { ...owner, mustChangePassword: true }
+  const address = (router: { state: { location: { pathname: string; search: string } } }) =>
+    router.state.location.pathname + router.state.location.search
+
+  async function changePassword() {
+    await userEvent.type(screen.getByLabelText('كلمة السر الحالية'), 'Temporary-2026')
+    await userEvent.type(screen.getByLabelText('كلمة السر الجديدة'), 'My-own-2026')
+    await userEvent.type(screen.getByLabelText('تأكيد كلمة السر'), 'My-own-2026{Enter}')
+    await userEvent.click(await screen.findByRole('link', { name: 'متابعة إلى النظام' }))
+  }
+
+  it.each([
+    ['/', '/password', '/'],
+    ['/customers?q=1', '/password?from=%2Fcustomers%3Fq%3D1', '/customers?q=1'],
+    ['/login?from=%2Freports', '/password?from=%2Freports', '/reports'],
+    ['/setup', '/password', '/'],
+    ['/forbidden', '/password?from=%2Fforbidden', '/forbidden'],
+  ])('leads from %s to its change, then to the page', async (path, change, page) => {
+    server.user = temporary
+    const router = await open(path)
+    expect(address(router)).toBe(change)
+    expect(heading()).toHaveTextContent('تغيير كلمة السر')
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument()
+    await changePassword()
+    await screen.findByRole('navigation', { name: 'الأقسام' })
+    expect(address(router)).toBe(page)
+  })
+
+  it('has no way back, but can leave', async () => {
+    server.user = temporary
+    const router = await open('/customers')
+    expect(screen.queryByRole('link', { name: 'رجوع دون تغيير' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'خروج' }))
+    expect(await screen.findByRole('heading', { name: 'تسجيل الدخول' })).toBeInTheDocument()
+    expect(address(router)).toBe('/login')
+  })
+
+  it('leads to its change when a request of an open page is refused', async () => {
+    const router = await open('/customers')
+    server.user = temporary
+    await act(() => Promise.allSettled([api.get('/api/customers'), api.get('/api/products')]))
+    expect(await screen.findByRole('heading', { name: 'تغيير كلمة السر' })).toBeInTheDocument()
+    expect(address(router)).toBe('/password?from=%2Fcustomers')
+  })
+})
+
 describe('user area', () => {
+  it('opens the change of the password, and returns to the same page', async () => {
+    const router = await open('/customers?q=1')
+    await userEvent.click(screen.getByRole('link', { name: 'كلمة السر' }))
+    expect(await screen.findByRole('heading', { name: 'تغيير كلمة السر' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'خروج' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('link', { name: 'رجوع دون تغيير' }))
+    expect(await screen.findByRole('heading', { name: 'الزبائن' })).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?q=1')
+  })
+
+  const userArea = () => logout().closest('header')
   const logout = () => screen.getByRole('button', { name: 'خروج' })
 
   it.each([
@@ -152,14 +225,14 @@ describe('user area', () => {
   ] as const)('shows the name and the role of %s', async (role, text) => {
     server.user = { ...owner, role }
     await open('/')
-    expect(logout().parentElement).toHaveTextContent(text)
+    expect(userArea()).toHaveTextContent(text)
   })
 
   it('follows a change of the user on the next navigation', async () => {
     await open('/')
     server.user = { ...owner, role: 'VIEWER' }
     await userEvent.click(screen.getByRole('link', { name: 'الزبائن' }))
-    expect(logout().parentElement).toHaveTextContent('مشاهدة فقط')
+    expect(userArea()).toHaveTextContent('مشاهدة فقط')
   })
 
   it('signs out, and the back button does not open the page again', async () => {

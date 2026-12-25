@@ -45,6 +45,13 @@ export function onUnauthorized(handler: () => void) {
   unauthorizedHandler = handler
 }
 
+let passwordChangeHandler = () => {}
+
+/** Called when the server refuses a request until the user changes a temporary password. */
+export function onPasswordChangeRequired(handler: () => void) {
+  passwordChangeHandler = handler
+}
+
 export const api = {
   get: <T>(path: Path, signal?: AbortSignal) => send<T>('GET', path, undefined, signal),
   post: <T>(path: Path, body?: unknown) => change<T>('POST', path, body),
@@ -88,7 +95,9 @@ async function send<T>(
   if (!response.ok) {
     // The pages ask for the user before they open, and go to the login themselves
     if (response.status === 401 && path !== '/api/auth/me') unauthorizedHandler()
-    throw toApiError(response.status, text)
+    const error = toApiError(response.status, text)
+    if (error.code === 'PASSWORD_CHANGE_REQUIRED') passwordChangeHandler()
+    throw error
   }
   if (text === '') return undefined as T
   try {
