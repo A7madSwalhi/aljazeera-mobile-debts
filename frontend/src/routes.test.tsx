@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router'
@@ -350,11 +350,79 @@ describe('permissions', () => {
     // No title of a group without sections
     expect(screen.queryByText('الإدارة')).not.toBeInTheDocument()
 
-    for (const { path, title } of sectionGroups.flatMap((group) => group.sections)) {
+    // `/` leads to the first of them, which its own tests cover
+    const [, ...others] = sectionGroups.flatMap((group) => group.sections)
+    for (const { path, title } of others) {
       await act(() => router.navigate(path))
       expect(heading()).toHaveTextContent(titles.includes(title) ? title : 'لا تملك صلاحية')
       expect(router.state.location.pathname).toBe(path)
     }
+  })
+
+  describe('the first page', () => {
+    const currentLinks = () =>
+      screen
+        .getAllByRole('link')
+        .filter((link) => link.hasAttribute('aria-current'))
+        .map((link) => link.textContent)
+
+    it.each([
+      ['ADMIN', owner, '/', 'المدينون'],
+      ['VIEWER', viewer, '/', 'المدينون'],
+      ['customers', custom('CUSTOMERS:view', 'REPORTS:view'), '/', 'المدينون'],
+      ['invoices', custom('INVOICES:view', 'INVOICES:create'), '/invoices/new', 'فاتورة جديدة'],
+      ['the log and products', custom('AUDIT_LOGS:view', 'PRODUCTS:view'), '/products', 'السلع'],
+      ['the log', custom('AUDIT_LOGS:view'), '/audit-log', 'سجل العمليات'],
+    ])('of %s is the first allowed section', async (_, user, path, title) => {
+      server.user = user
+      for (const start of ['/', '/login', '/setup']) {
+        const router = await open(start)
+        expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(title)
+        expect(router.state.location.pathname).toBe(path)
+        expect(currentLinks()).toEqual([title])
+        cleanup()
+      }
+    })
+
+    it.each([
+      ['nothing', custom()],
+      ['invoices to view only', custom('INVOICES:view')],
+    ])('says why with %s', async (_, user) => {
+      server.user = user
+      const router = await open('/')
+      expect(heading()).toHaveTextContent('لا تملك صلاحية')
+      expect(router.state.location.pathname).toBe('/')
+    })
+
+    it('is not used for the address of another section', async () => {
+      server.user = custom('REPORTS:view')
+      const router = await open('/login?from=%2Fcustomers')
+      expect(heading()).toHaveTextContent('لا تملك صلاحية')
+      expect(router.state.location.pathname).toBe('/customers')
+    })
+
+    it('takes one place in the history', async () => {
+      server.user = custom('REPORTS:view')
+      const router = await open('/no-such-page')
+      await userEvent.click(screen.getByRole('link', { name: 'الصفحة الرئيسية' }))
+      expect(await screen.findByRole('heading', { name: 'التقارير' })).toBeInTheDocument()
+      await act(() => router.navigate(-1))
+      expect(heading()).toHaveTextContent('الصفحة غير موجودة')
+    })
+
+    it('does not hold the back button after a permission is removed', async () => {
+      server.user = custom('CUSTOMERS:view', 'PRODUCTS:view')
+      const router = await open('/customers')
+      await userEvent.click(screen.getByRole('link', { name: 'المدينون' }))
+      await userEvent.click(screen.getByRole('link', { name: 'السلع' }))
+      server.user = custom('REPORTS:view')
+      await act(() => router.navigate(-1))
+      expect(await screen.findByRole('heading', { name: 'التقارير' })).toBeInTheDocument()
+      expect(router.state.location.pathname).toBe('/reports')
+      await act(() => router.navigate(-1))
+      expect(router.state.location.pathname).toBe('/customers')
+      expect(heading()).toHaveTextContent('لا تملك صلاحية')
+    })
   })
 
   it('follows a change by an ADMIN on the next navigation', async () => {

@@ -2,6 +2,7 @@ import type { ComponentType } from 'react'
 import { redirect, type RouteObject } from 'react-router'
 import { api } from './api/client.ts'
 import { LoadingState } from './components/states.tsx'
+import { FirstSection } from './layout/FirstSection.tsx'
 import { Layout } from './layout/Layout.tsx'
 import { Page } from './layout/Page.tsx'
 import { RequireAccess } from './layout/RequireAccess.tsx'
@@ -78,7 +79,10 @@ export function createRoutes(groups: SectionGroup[]): RouteObject[] {
                 return {
                   path,
                   element: (
-                    <RequireAccess access={access}>
+                    <RequireAccess
+                      access={access}
+                      otherwise={path === '/' ? <FirstSection groups={groups} /> : undefined}
+                    >
                       <Content title={title} />
                     </RequireAccess>
                   ),
