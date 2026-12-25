@@ -40,6 +40,7 @@ async function answer(path: string): Promise<Response> {
     case '/api/auth/csrf':
       return Response.json({ headerName: 'X-CSRF-TOKEN', token: 't' })
     case '/api/users':
+    case '/api/categories':
       return Response.json([])
     case '/api/auth/logout':
       if (server.logout === 204) server.user = null

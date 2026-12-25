@@ -7,6 +7,7 @@ import { Layout } from './layout/Layout.tsx'
 import { Page } from './layout/Page.tsx'
 import { RequireAccess } from './layout/RequireAccess.tsx'
 import { RouteError } from './layout/RouteError.tsx'
+import { CategoriesPage } from './pages/CategoriesPage.tsx'
 import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
@@ -27,6 +28,7 @@ const SETUP_PATH = '/setup'
 
 /** The pages built so far. The other sections stay empty until their own story. */
 const pages: Record<string, ComponentType<{ title: string }>> = {
+  '/categories': CategoriesPage,
   '/users': UsersPage,
 }
 
