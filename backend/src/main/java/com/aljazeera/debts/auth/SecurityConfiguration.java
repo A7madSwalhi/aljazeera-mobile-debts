@@ -1,0 +1,77 @@
+package com.aljazeera.debts.auth;
+
+import com.aljazeera.debts.common.ApiException;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.web.servlet.HandlerExceptionResolver;
+
+/**
+ * Every /api address needs a signed-in user unless it is listed here. Nobody can sign in yet: S-07
+ * adds the login, the logout and the sessions in the database.
+ */
+@Configuration(proxyBeanMethods = false)
+class SecurityConfiguration {
+
+  private static final int BCRYPT_STRENGTH = 12;
+
+  @Bean
+  PasswordEncoder passwordEncoder() {
+    return new BCryptPasswordEncoder(BCRYPT_STRENGTH);
+  }
+
+  /** The CSRF token is on by default and kept in the session. Its header is X-CSRF-TOKEN. */
+  @Bean
+  SecurityFilterChain securityFilterChain(
+      HttpSecurity http,
+      @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver) {
+    return http.authorizeHttpRequests(requests ->
+            requests
+                .requestMatchers(HttpMethod.GET, "/api/setup", "/api/auth/csrf")
+                .permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/setup")
+                .permitAll()
+                .requestMatchers("/api/**")
+                .authenticated()
+                // The pages and their files, and the health check. They hold no data
+                .anyRequest()
+                .permitAll())
+        // The same error format as the controllers, from ApiExceptionHandler
+        .exceptionHandling(errors ->
+            errors
+                .authenticationEntryPoint((request, response, exception) ->
+                    exceptionResolver.resolveException(request, response, null, unauthenticated()))
+                .accessDeniedHandler((request, response, exception) ->
+                    exceptionResolver.resolveException(
+                        request,
+                        response,
+                        null,
+                        exception instanceof CsrfException ? invalidCsrf() : forbidden())))
+        // Would open a session for every refused request, to return to it after a login form
+        .requestCache(AbstractHttpConfigurer::disable)
+        // Its default address is /logout. S-07 adds /api/auth/logout
+        .logout(AbstractHttpConfigurer::disable)
+        .build();
+  }
+
+  private static ApiException unauthenticated() {
+    return new ApiException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "سجّل الدخول للمتابعة.");
+  }
+
+  private static ApiException invalidCsrf() {
+    return new ApiException(
+        HttpStatus.FORBIDDEN, "CSRF_INVALID", "انتهت صلاحية الطلب. حاول مرة أخرى.");
+  }
+
+  private static ApiException forbidden() {
+    return new ApiException(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "لا تملك صلاحية لهذه العملية.");
+  }
+}

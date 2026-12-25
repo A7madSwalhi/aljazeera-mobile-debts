@@ -8,6 +8,13 @@ spring:
       # Flyway owns the schema. Hibernate only checks that the entities match it
       ddl-auto: validate
 
+server:
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+
 management:
   endpoints:
     web:

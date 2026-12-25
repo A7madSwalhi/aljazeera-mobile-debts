@@ -27,6 +27,7 @@ export function Field({
   ...rest
 }: FieldProps) {
   const digits = kind === 'text' ? undefined : kinds[kind]
+  const ltr = digits !== undefined || rest.dir === 'ltr'
 
   function handleChange(event: ChangeEvent<HTMLInputElement>) {
     const input = event.target
@@ -52,7 +53,7 @@ export function Field({
           {...rest}
           {...control}
           // In an LTR input "end" is the right side, where Arabic readers expect the value
-          className={`${control.className} ${digits ? 'text-end tabular-nums' : ''}`}
+          className={`${control.className} ${ltr ? 'text-end' : ''} ${digits ? 'tabular-nums' : ''}`}
           onChange={handleChange}
         />
       )}
