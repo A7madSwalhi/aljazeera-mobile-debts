@@ -99,13 +99,13 @@ class CustomerRepositoryIT extends AbstractRepositoryIT {
     }
     flushAndClear();
 
-    assertThat(customers.search("", "", PageRequest.of(0, 2)))
+    assertThat(customers.search("", "", null, PageRequest.of(0, 2)))
         .extracting(CustomerView::fullName)
         .containsExactly("زبون 5", "زبون 7");
-    assertThat(customers.search("", "", PageRequest.of(1, 2)))
+    assertThat(customers.search("", "", null, PageRequest.of(1, 2)))
         .extracting(CustomerView::fullName)
         .containsExactly("زبون 6", "زبون 8");
-    Page<CustomerView> last = customers.search("", "", PageRequest.of(2, 2));
+    Page<CustomerView> last = customers.search("", "", null, PageRequest.of(2, 2));
     assertThat(last).extracting(CustomerView::fullName).containsExactly("زبون 9");
     assertThat(last.getTotalElements()).isEqualTo(5);
   }
@@ -122,7 +122,7 @@ class CustomerRepositoryIT extends AbstractRepositoryIT {
     statistics.setStatisticsEnabled(true);
     try {
       statistics.clear();
-      assertThat(customers.search("", "", PageRequest.of(0, 5))).hasSize(5);
+      assertThat(customers.search("", "", null, PageRequest.of(0, 5))).hasSize(5);
       assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
     } finally {
       statistics.setStatisticsEnabled(false);
@@ -130,7 +130,7 @@ class CustomerRepositoryIT extends AbstractRepositoryIT {
   }
 
   private Page<CustomerView> search(String text) {
-    return customers.search(text, text, PageRequest.of(0, 20));
+    return customers.search(text, text, null, PageRequest.of(0, 20));
   }
 
   private Payment savedPayment(Customer customer, User user, String amount) {

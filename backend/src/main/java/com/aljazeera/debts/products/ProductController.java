@@ -33,10 +33,11 @@ class ProductController {
       @RequestParam(defaultValue = "") String q,
       @RequestParam(required = false) Long categoryId,
       @RequestParam(defaultValue = "") String brand,
+      @RequestParam(defaultValue = "") String barcode,
       @RequestParam(required = false) Boolean active,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
-    return products.search(q, categoryId, brand, active, page, size);
+    return products.search(q, categoryId, brand, barcode, active, page, size);
   }
 
   @PostMapping
