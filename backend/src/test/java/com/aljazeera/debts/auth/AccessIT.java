@@ -82,6 +82,10 @@ class AccessIT {
       GET  /api/customers         CUSTOMERS_VIEW
       POST /api/customers         CUSTOMERS_CREATE
       PUT  /api/customers/{id}    CUSTOMERS_EDIT
+      GET  /api/categories        PRODUCTS_VIEW
+      POST /api/categories        PRODUCTS_CREATE
+      PUT  /api/categories/{id}   PRODUCTS_EDIT
+      DELETE /api/categories/{id} PRODUCTS_EDIT
       """;
 
   /** The endpoints of {@link Examples}, one for each kind of permission. */
