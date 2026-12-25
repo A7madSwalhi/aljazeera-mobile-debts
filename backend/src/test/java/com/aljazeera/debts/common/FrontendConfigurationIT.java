@@ -2,10 +2,13 @@ package com.aljazeera.debts.common;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.aljazeera.debts.TestcontainersConfiguration;
@@ -52,18 +55,12 @@ class FrontendConfigurationIT {
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "/api",
-        "/api/",
-        "/api/no-such-endpoint",
-        "/api/customers/12",
         "/actuator",
         "/actuator/env",
         "/assets/old-build.js",
         "/assets/old-build",
         "/favicon.ico",
-        "/customers/photo.png",
-        "/../application.yaml",
-        "/%2e%2e/application.yaml"
+        "/customers/photo.png"
       })
   void everythingElseMissingStaysNotFound(String path) throws Exception {
     mvc.perform(get(java.net.URI.create(path)).accept(MediaType.TEXT_HTML))
@@ -71,8 +68,31 @@ class FrontendConfigurationIT {
         .andExpect(content().string(not(containsString("test index"))));
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"/api", "/api/", "/api/no-such-endpoint", "/api/customers/12"})
+  void aMissingApiAddressIsNeverThePage(String path) throws Exception {
+    mvc.perform(get(path).with(user("owner")).accept(MediaType.TEXT_HTML))
+        .andExpect(status().isNotFound())
+        .andExpect(content().string(not(containsString("test index"))));
+  }
+
+  /** Spring Security refuses the address itself, before any file is looked up. */
+  @ParameterizedTest
+  @ValueSource(strings = {"/../application.yaml", "/%2e%2e/application.yaml"})
+  void leavingTheFolderIsRefused(String path) throws Exception {
+    mvc.perform(get(java.net.URI.create(path)).accept(MediaType.TEXT_HTML))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().string(""));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"/assets/app.js", "/customers"})
+  void theBrowserKeepsFilesButChecksThem(String path) throws Exception {
+    mvc.perform(get(path)).andExpect(header().string("Cache-Control", "no-cache"));
+  }
+
   @Test
   void postingToAPageAddressIsRefused() throws Exception {
-    mvc.perform(post("/customers")).andExpect(status().isMethodNotAllowed());
+    mvc.perform(post("/customers").with(csrf())).andExpect(status().isMethodNotAllowed());
   }
 }
