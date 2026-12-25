@@ -20,11 +20,13 @@ class SetupController {
   }
 
   @GetMapping
+  @Access(Permission.PUBLIC)
   SetupStatus status() {
     return new SetupStatus(setup.isRequired());
   }
 
   @PostMapping
+  @Access(Permission.PUBLIC)
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void create(@RequestBody SetupRequest request) {
     setup.createFirstAdmin(request);
