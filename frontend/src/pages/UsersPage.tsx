@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useRevalidator } from 'react-router'
 import { api, ApiError } from '../api/client.ts'
+import { ActiveStatus } from '../components/ActiveStatus.tsx'
 import { Alert } from '../components/Alert.tsx'
+import { rowButton } from '../components/button-class.ts'
 import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
 import { Dialog } from '../components/Dialog.tsx'
@@ -164,8 +166,6 @@ function describePermissions({ role, permissions }: User) {
   }
 }
 
-const rowButton = 'min-h-11! px-3.5! text-[15px]! font-normal! whitespace-nowrap'
-
 const columns: LedgerColumn<User>[] = [
   {
     key: 'user',
@@ -181,18 +181,7 @@ const columns: LedgerColumn<User>[] = [
   },
   { key: 'role', header: 'نوع الحساب', cell: ({ role }) => roleNames[role] },
   { key: 'permissions', header: 'الصلاحيات', cell: describePermissions },
-  {
-    key: 'status',
-    header: 'الحالة',
-    cell: ({ active }) => (
-      <span
-        className={`inline-flex items-center gap-2 font-semibold whitespace-nowrap ${active ? 'text-ok' : 'text-warn'}`}
-      >
-        <span aria-hidden="true" className="size-2 rounded-full bg-current" />
-        {active ? 'فعال' : 'موقوف'}
-      </span>
-    ),
-  },
+  { key: 'status', header: 'الحالة', cell: ({ active }) => <ActiveStatus active={active} /> },
 ]
 
 type UserTableProps = {

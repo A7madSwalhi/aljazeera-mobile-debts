@@ -69,7 +69,7 @@ class FrontendConfigurationIT {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"/api", "/api/", "/api/no-such-endpoint", "/api/customers/12"})
+  @ValueSource(strings = {"/api", "/api/", "/api/no-such-endpoint", "/api/no-such-endpoint/12"})
   void aMissingApiAddressIsNeverThePage(String path) throws Exception {
     mvc.perform(get(path).with(user("owner")).accept(MediaType.TEXT_HTML))
         .andExpect(status().isNotFound())
