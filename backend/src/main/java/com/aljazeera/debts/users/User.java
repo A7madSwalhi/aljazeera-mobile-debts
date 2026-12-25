@@ -100,6 +100,14 @@ public class User {
     mustChangePassword = false;
   }
 
+  /** Someone else set it, so it opens the account but must be changed. Lock the row first. */
+  public void setTemporaryPassword(String passwordHash) {
+    this.passwordHash = passwordHash;
+    mustChangePassword = true;
+    failedAttempts = 0;
+    lockedUntil = null;
+  }
+
   public Long getId() {
     return id;
   }
