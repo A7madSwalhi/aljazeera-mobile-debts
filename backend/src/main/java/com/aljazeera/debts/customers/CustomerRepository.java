@@ -1,5 +1,61 @@
 package com.aljazeera.debts.customers;
 
 import com.aljazeera.debts.common.BaseRepository;
+import jakarta.persistence.LockModeType;
+import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
 
-public interface CustomerRepository extends BaseRepository<Customer, Long> {}
+public interface CustomerRepository extends BaseRepository<Customer, Long> {
+
+  /** Not LIKE, so that % and _ mean themselves. */
+  String MATCHES =
+      """
+      where locate(:name,
+          lower(function('translate', c.fullName, '٠١٢٣٤٥٦٧٨٩', '0123456789'))) > 0
+        or locate(:phone, c.phone) > 0
+      """;
+
+  /**
+   * The customers with the number of their invoices and what they owe, the largest debt first. The
+   * view leaves out voided invoices. An opening balance is a debt but not an invoice (BR-25).
+   *
+   * @param name part of the name, in lower case and with the digits 0-9
+   * @param phone part of the phone, without spaces
+   */
+  @Query(
+      value =
+          """
+          select new com.aljazeera.debts.customers.CustomerView(
+            c.id, c.fullName, c.phone, c.address, c.active,
+            count(b.invoiceId) filter (where b.type = SALE),
+            coalesce(sum(b.remaining), 0))
+          from Customer c left join InvoiceBalance b on b.customerId = c.id
+          """
+              + MATCHES
+              + """
+              group by c.id, c.fullName, c.phone, c.address, c.active
+              order by coalesce(sum(b.remaining), 0) desc, c.fullName, c.id
+              """,
+      countQuery = "select count(c) from Customer c " + MATCHES)
+  Page<CustomerView> search(String name, String phone, Pageable page);
+
+  /** The first other customer with this phone. */
+  Optional<Customer> findFirstByPhoneAndIdNotOrderById(String phone, Long id);
+
+  /** Until the transaction ends, everyone else who asks for this customer the same way waits. */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("SELECT c FROM Customer c WHERE c.id = :id")
+  Optional<Customer> findByIdForUpdate(Long id);
+
+  /**
+   * Until the transaction ends, nobody else can add or change a customer, or take this lock.
+   * Reading and locking a row are still possible. For a decision that depends on all the customers.
+   */
+  @Modifying
+  @Query(value = "LOCK TABLE customers IN SHARE ROW EXCLUSIVE MODE", nativeQuery = true)
+  void lockTable();
+}

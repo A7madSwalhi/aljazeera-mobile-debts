@@ -31,6 +31,8 @@ const openWithTemporary = ['csrf', 'me', 'password', 'logout'].map((name) => `/a
 async function answer(path: string): Promise<Response> {
   if (server.user && !server.user.mustChangePassword && path.startsWith('/api/products?'))
     return Response.json({ items: [], page: 0, size: 20, total: 0, brands: [] })
+  if (server.user && !server.user.mustChangePassword && path.startsWith('/api/customers?'))
+    return Response.json({ items: [], page: 0, size: 20, total: 0 })
   if (server.user?.mustChangePassword && !openWithTemporary.includes(path))
     return Response.json(NEEDS_CHANGE, { status: 403 })
   switch (path) {
