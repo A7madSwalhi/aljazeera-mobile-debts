@@ -58,6 +58,14 @@ public class User {
     this.createdAt = createdAt;
   }
 
+  /** The account of the first setup. Its owner chose the password, so it is not temporary. */
+  public static User firstAdmin(
+      String username, String passwordHash, String fullName, Instant createdAt) {
+    User user = new User(username, passwordHash, fullName, Role.ADMIN, createdAt);
+    user.mustChangePassword = false;
+    return user;
+  }
+
   public Long getId() {
     return id;
   }
