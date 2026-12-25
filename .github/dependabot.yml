@@ -1,5 +1,5 @@
 version: 2
-# شهريًا ومجمّعة، حتى لا تستهلك دقائق الحساب المجاني. يُضاف maven وnpm في S-02
+# شهريًا ومجمّعة، حتى لا تستهلك دقائق الحساب المجاني.
 updates:
   - package-ecosystem: github-actions
     directory: /
@@ -10,4 +10,14 @@ updates:
     directory: /
     schedule: { interval: monthly }
     groups: { docker: { patterns: ['*'] } }
+    commit-message: { prefix: 'chore(deps)' }
+  - package-ecosystem: maven
+    directory: /backend
+    schedule: { interval: monthly }
+    groups: { maven: { patterns: ['*'] } }
+    commit-message: { prefix: 'chore(deps)' }
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: monthly }
+    groups: { npm: { patterns: ['*'] } }
     commit-message: { prefix: 'chore(deps)' }
