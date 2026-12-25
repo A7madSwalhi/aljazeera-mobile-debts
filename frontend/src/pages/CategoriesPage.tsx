@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { api, ApiError } from '../api/client.ts'
 import { Alert } from '../components/Alert.tsx'
+import { rowButton } from '../components/button-class.ts'
 import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
 import { Dialog } from '../components/Dialog.tsx'
@@ -10,6 +11,7 @@ import { EmptyState, ErrorState, LoadingState } from '../components/states.tsx'
 import { Page } from '../layout/Page.tsx'
 import { usePermission } from '../permissions.ts'
 import { CategoryForm, type Category } from './CategoryForm.tsx'
+import { useCategories } from './use-categories.ts'
 
 type Message = { tone: 'ok' | 'warn'; text: string }
 
@@ -121,30 +123,6 @@ export function CategoriesPage({ title }: { title: string }) {
   )
 }
 
-function useCategories() {
-  const [categories, setCategories] = useState<Category[] | null>(null)
-  const [failure, setFailure] = useState('')
-  const [version, setVersion] = useState(0)
-
-  useEffect(() => {
-    const request = new AbortController()
-    api.get<Category[]>('/api/categories', request.signal).then(
-      (list) => {
-        setCategories(list)
-        setFailure('')
-      },
-      (error: unknown) => {
-        if (request.signal.aborted) return
-        setFailure(error instanceof ApiError ? error.message : String(error))
-      },
-    )
-    // A newer list is on its way, or the page is closed
-    return () => request.abort()
-  }, [version])
-
-  return { categories, failure, reload: () => setVersion((current) => current + 1) }
-}
-
 const columns: LedgerColumn<Category>[] = [
   {
     key: 'name',
@@ -165,8 +143,6 @@ const columns: LedgerColumn<Category>[] = [
     cell: ({ productCount }) => productCount,
   },
 ]
-
-const rowButton = 'min-h-11! px-3.5! text-[15px]! font-normal! whitespace-nowrap'
 
 type CategoryTableProps = {
   categories: Category[]
