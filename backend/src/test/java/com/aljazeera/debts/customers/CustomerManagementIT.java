@@ -44,7 +44,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Finding, adding and editing customers (FR-02, UC-02) on a real PostgreSQL. */
+/** Finding, adding, editing and deactivating customers (FR-02, UC-02) on a real PostgreSQL. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -76,6 +76,8 @@ class CustomerManagementIT {
 
   @AfterEach
   void removeCustomers() {
+    jdbc.update("DELETE FROM payment_allocations");
+    jdbc.update("DELETE FROM payments");
     jdbc.update("DELETE FROM invoices");
     jdbc.update("DELETE FROM customers");
   }
@@ -86,13 +88,7 @@ class CustomerManagementIT {
   void aLineShowsTheCustomerTheInvoicesAndTheDebtAsText() throws Exception {
     long id = insert("محمد العلي", PHONE);
     jdbc.update("UPDATE customers SET address = 'ماركا', is_active = false WHERE id = ?", id);
-    jdbc.update(
-        """
-        INSERT INTO invoices (request_key, customer_id, type, invoice_date, total_amount, created_by)
-        VALUES (gen_random_uuid(), ?, 'SALE', '2026-12-25', 150, ?)
-        """,
-        id,
-        actor.id());
+    insertInvoice(id, "SALE", "150");
     insert("هبة ناصر", "0780000106");
 
     list("", 0)
@@ -304,7 +300,7 @@ class CustomerManagementIT {
 
   /** NFR-07: PostgreSQL itself refuses the log. */
   @ParameterizedTest
-  @ValueSource(strings = {"CREATE", "UPDATE"})
+  @ValueSource(strings = {"CREATE", "UPDATE", "DEACTIVATE"})
   void withoutItsLogNothingChanges(String action) {
     long id = insert("محمد العلي", PHONE);
     jdbc.execute(
@@ -314,10 +310,10 @@ class CustomerManagementIT {
       String request = body("سارة", "0780000102", "", "null");
       assertThat(
               catchThrowable(() -> {
-                if (action.equals("CREATE")) {
-                  create(request);
-                } else {
-                  update(id, request);
+                switch (action) {
+                  case "CREATE" -> create(request);
+                  case "UPDATE" -> update(id, request);
+                  default -> setActive(id, false);
                 }
               }))
           .isNotNull();
@@ -327,6 +323,147 @@ class CustomerManagementIT {
 
     assertThat(only().getFullName()).isEqualTo("محمد العلي");
     assertThat(only().getPhone()).isEqualTo(PHONE);
+    assertThat(only().isActive()).isTrue();
+  }
+
+  // ---- status
+
+  @Test
+  void aCustomerIsDeactivatedAndActivatedAgain() throws Exception {
+    long id = insert("هبة ناصر", PHONE);
+    // A second click changes nothing and is not logged
+    for (boolean active : new boolean[] {false, false, true, true}) {
+      setActive(id, active).andExpect(status().isNoContent()).andExpect(content().string(""));
+      assertThat(customer(id).isActive()).isEqualTo(active);
+    }
+    assertThat(logs(id))
+        .containsExactly(
+            "DEACTIVATE {\"active\": true} {\"active\": false}",
+            "ACTIVATE {\"active\": false} {\"active\": true}");
+  }
+
+  /** BR-09 */
+  @ParameterizedTest
+  @CsvSource({
+    "SALE, 0.001, 0.001",
+    "SALE, 150, 150.000",
+    "OPENING_BALANCE, 40.5, 40.500",
+    "OPENING_BALANCE, 12345.678, 12345.678"
+  })
+  void aCustomerWhoOwesAnythingIsNotDeactivated(String type, String amount, String shown)
+      throws Exception {
+    long id = insert("محمد العلي", PHONE);
+    insertInvoice(id, type, amount);
+
+    setActive(id, false)
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.code").value("CUSTOMER_HAS_BALANCE"))
+        .andExpect(
+            jsonPath("$.detail").value("لا يمكن إيقاف محمد العلي لأن عليه " + shown + " د.أ"));
+
+    assertThat(customer(id).isActive()).isTrue();
+    assertThat(logs(id)).isEmpty();
+  }
+
+  /** The balance is what remains, and the customer stays in the list with the paid invoice. */
+  @Test
+  void aCustomerWhoPaidEverythingIsDeactivatedAndKeepsTheMovements() throws Exception {
+    long id = insert("محمد العلي", PHONE);
+    long invoice = insertInvoice(id, "SALE", "100");
+    jdbc.update(
+        "UPDATE invoices SET voided_at = now(), voided_by = ?, void_reason = 'خطأ' WHERE id = ?",
+        actor.id(),
+        insertInvoice(id, "SALE", "70"));
+    pay(id, invoice, "99.999");
+    setActive(id, false)
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.detail").value("لا يمكن إيقاف محمد العلي لأن عليه 0.001 د.أ"));
+
+    pay(id, invoice, "0.001");
+    setActive(id, false).andExpect(status().isNoContent());
+
+    list("محمد", 0)
+        .andExpect(jsonPath("$.items[0].active").value(false))
+        .andExpect(jsonPath("$.items[0].invoiceCount").value(1))
+        .andExpect(jsonPath("$.items[0].remaining").value("0.000"));
+    assertThat(count("invoices", id)).isEqualTo(2);
+    assertThat(count("payments", id)).isEqualTo(2);
+  }
+
+  /** Activating does not ask about the balance. */
+  @Test
+  void anInactiveCustomerWithADebtIsActivated() throws Exception {
+    long id = insert("محمد العلي", PHONE);
+    insertInvoice(id, "SALE", "10");
+    jdbc.update("UPDATE customers SET is_active = false WHERE id = ?", id);
+    setActive(id, true).andExpect(status().isNoContent());
+    assertThat(customer(id).isActive()).isTrue();
+  }
+
+  /**
+   * The invoice is inserted but not committed yet when the request arrives. Without the lock of the
+   * customer (false) only the foreign key makes the request wait.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void anInvoiceSavedAtTheSameMomentStopsTheDeactivation(boolean locked) throws Exception {
+    long id = insert("محمد العلي", PHONE);
+    List<Integer> answers =
+        together(
+            () -> {
+              if (locked) {
+                customers.findByIdForUpdate(id).orElseThrow();
+              }
+              insertInvoice(id, "SALE", "0.001");
+            },
+            List.of(() -> code(setActive(id, false))));
+
+    assertThat(answers).containsExactly(422);
+    assertThat(customer(id).isActive()).isTrue();
+    assertThat(logs(id)).isEmpty();
+  }
+
+  /** The other order: an invoice that locks the customer first, as S-19 will, sees the change. */
+  @Test
+  void anInvoiceThatWaitedForTheDeactivationFindsTheCustomerInactive() throws Exception {
+    long id = insert("محمد العلي", PHONE);
+    List<Integer> answers =
+        together(
+            () -> {
+              customers.findByIdForUpdate(id).orElseThrow();
+              jdbc.update("UPDATE customers SET is_active = false WHERE id = ?", id);
+            },
+            List.of(() ->
+                tx.execute(
+                    status -> customers.findByIdForUpdate(id).orElseThrow().isActive() ? 1 : 0)));
+    assertThat(answers).containsExactly(0);
+  }
+
+  @Test
+  void ofTwoDeactivationsAtOnceOneIsLogged() throws Exception {
+    long id = insert("محمد العلي", PHONE);
+    assertThat(
+            together(
+                () -> customers.findByIdForUpdate(id).orElseThrow(),
+                List.of(() -> code(setActive(id, false)), () -> code(setActive(id, false)))))
+        .containsExactly(204, 204);
+    assertThat(logs(id)).hasSize(1);
+  }
+
+  @Test
+  void aStatusRequestWithoutACustomerOrAValueIsRefused() throws Exception {
+    setActive(-1, false)
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("CUSTOMER_NOT_FOUND"));
+
+    long id = insert("محمد العلي", PHONE);
+    for (String body : List.of("{}", "{\"active\": null}")) {
+      send(post("/api/customers/{id}/status", id).content(body))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    }
+    assertThat(customer(id).isActive()).isTrue();
   }
 
   // ---- helpers
@@ -337,6 +474,39 @@ class CustomerManagementIT {
         Long.class,
         fullName,
         phone);
+  }
+
+  private long insertInvoice(long customerId, String type, String amount) {
+    return jdbc.queryForObject(
+        """
+        INSERT INTO invoices (request_key, customer_id, type, invoice_date, total_amount, created_by)
+        VALUES (gen_random_uuid(), ?, ?, '2026-12-25', ?::numeric, ?) RETURNING id
+        """,
+        Long.class,
+        customerId,
+        type,
+        amount,
+        actor.id());
+  }
+
+  private void pay(long customerId, long invoiceId, String amount) {
+    jdbc.update(
+        """
+        WITH payment AS (
+          INSERT INTO payments (request_key, customer_id, amount, method, paid_at, created_by)
+          VALUES (gen_random_uuid(), ?, ?::numeric, 'CASH', '2026-12-25', ?) RETURNING id, amount)
+        INSERT INTO payment_allocations (payment_id, invoice_id, amount)
+        SELECT id, ?, amount FROM payment
+        """,
+        customerId,
+        amount,
+        actor.id(),
+        invoiceId);
+  }
+
+  private int count(String table, long customerId) {
+    return jdbc.queryForObject(
+        "SELECT count(*) FROM " + table + " WHERE customer_id = ?", Integer.class, customerId);
   }
 
   private Customer customer(long id) {
@@ -358,6 +528,11 @@ class CustomerManagementIT {
 
   private ResultActions update(long id, String body) throws Exception {
     return send(put("/api/customers/{id}", id).content(body));
+  }
+
+  private ResultActions setActive(long id, boolean active) throws Exception {
+    return send(
+        post("/api/customers/{id}/status", id).content("{\"active\": %s}".formatted(active)));
   }
 
   private ResultActions send(MockHttpServletRequestBuilder request) throws Exception {
@@ -391,10 +566,18 @@ class CustomerManagementIT {
 
   /** All the requests wait for the table at the same moment, and then go on together. */
   private List<Integer> together(List<Callable<Integer>> requests) throws Exception {
+    return together(customers::lockTable, requests);
+  }
+
+  /**
+   * @param first runs in a transaction that ends only when all the requests wait for it
+   */
+  private List<Integer> together(Runnable first, List<Callable<Integer>> requests)
+      throws Exception {
     List<Future<Integer>> answers = new ArrayList<>();
     try (ExecutorService threads = Executors.newFixedThreadPool(requests.size())) {
       tx.executeWithoutResult(status -> {
-        customers.lockTable();
+        first.run();
         requests.forEach(request -> answers.add(threads.submit(request)));
         waitUntilBlocked(requests.size());
       });
