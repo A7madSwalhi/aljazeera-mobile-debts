@@ -45,6 +45,7 @@ if (invoice.date().isBefore(today)) {
 الصيغة نفسها الموجودة في `/api/auth/me`، مثل `CUSTOMERS:create`، أو `ADMIN`. الأنواع في `src/permissions.ts`.
 
 - **قسم في القائمة:** الحقل `access` في `sections.ts`. القسم غير المسموح لا يظهر، ورابطه يعرض "لا تملك صلاحية".
+- **الصفحة الأولى `/`:** من لا يملك مشاهدتها ينتقل إلى أول قسم مسموح في `sections.ts` (‏`layout/FirstSection.tsx`)، فترتيب القائمة هو الذي يحدد.
 - **صفحة ليست في القائمة:** لفّها في `routes.tsx` بـ `<RequireAccess access="INVOICES:view">`.
 - **زر أو رابط:**
 
