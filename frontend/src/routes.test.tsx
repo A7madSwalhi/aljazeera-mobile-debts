@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router'
 import { api } from './api/client.ts'
+import { usePermission } from './permissions.ts'
 import { createRoutes } from './routes.tsx'
 import { sectionGroups, type SectionGroup } from './sections.ts'
 import {
@@ -111,7 +112,6 @@ describe('page protection', () => {
     ['/customers', '/login?from=%2Fcustomers'],
     ['/customers?q=1', '/login?from=%2Fcustomers%3Fq%3D1'],
     ['/users', '/login?from=%2Fusers'],
-    ['/forbidden', '/login?from=%2Fforbidden'],
     ['/no-such-page', '/login?from=%2Fno-such-page'],
     ['/password', '/login?from=%2Fpassword'],
   ])('%s leads to %s without a session', async (path, login) => {
@@ -174,7 +174,7 @@ describe('a temporary password', () => {
     ['/customers?q=1', '/password?from=%2Fcustomers%3Fq%3D1', '/customers?q=1'],
     ['/login?from=%2Freports', '/password?from=%2Freports', '/reports'],
     ['/setup', '/password', '/'],
-    ['/forbidden', '/password?from=%2Fforbidden', '/forbidden'],
+    ['/no-such-page', '/password?from=%2Fno-such-page', '/no-such-page'],
   ])('leads from %s to its change, then to the page', async (path, change, page) => {
     server.user = temporary
     const router = await open(path)
@@ -320,18 +320,79 @@ describe('sections', () => {
   })
 })
 
+describe('permissions', () => {
+  const menu = () =>
+    within(screen.getByRole('navigation', { name: 'الأقسام' }))
+      .queryAllByRole('link')
+      .map((link) => link.textContent)
+  const custom = (...permissions: string[]): CurrentUser => ({
+    ...owner,
+    role: 'CUSTOM',
+    permissions,
+  })
+  const viewer: CurrentUser = { ...owner, role: 'VIEWER' }
+
+  it.each([
+    ['a VIEWER', viewer, ['المدينون', 'الزبائن', 'السلع', 'التصنيفات', 'التقارير', 'سجل العمليات']],
+    [
+      'some permissions',
+      custom('PRODUCTS:view', 'INVOICES:view', 'INVOICES:create'),
+      ['فاتورة جديدة', 'السلع', 'التصنيفات'],
+    ],
+    ['invoices to view only', custom('INVOICES:view'), []],
+    ['no permission', custom(), []],
+  ])('shows only the allowed sections with %s, and refuses the others', async (_, user, titles) => {
+    server.user = user
+    const router = await open('/')
+    expect(menu()).toEqual(titles)
+    // No title of a group without sections
+    expect(screen.queryByText('الإدارة')).not.toBeInTheDocument()
+
+    for (const { path, title } of sectionGroups.flatMap((group) => group.sections)) {
+      await act(() => router.navigate(path))
+      expect(heading()).toHaveTextContent(titles.includes(title) ? title : 'لا تملك صلاحية')
+      expect(router.state.location.pathname).toBe(path)
+    }
+  })
+
+  it('follows a change by an ADMIN on the next navigation', async () => {
+    server.user = custom('CUSTOMERS:view', 'REPORTS:view')
+    await open('/')
+    server.user = custom('CUSTOMERS:view')
+    await userEvent.click(screen.getByRole('link', { name: 'التقارير' }))
+    expect(heading()).toHaveTextContent('لا تملك صلاحية')
+    expect(menu()).toEqual(['المدينون', 'الزبائن'])
+  })
+
+  it('hides a button from whoever may not use it', async () => {
+    function AddCustomer() {
+      return usePermission('CUSTOMERS:create') && <button>إضافة زبون</button>
+    }
+    const [root] = createRoutes(sectionGroups)
+    const [app] = root.children!
+    const routes = [
+      { ...root, children: [{ ...app, children: [{ path: '/', element: <AddCustomer /> }] }] },
+    ] as RouteObject[]
+    const show = async (user: CurrentUser) => {
+      server.user = user
+      const { unmount } = render(<RouterProvider router={createMemoryRouter(routes)} />)
+      await screen.findByRole('navigation')
+      const shown = screen.queryByRole('button', { name: 'إضافة زبون' }) !== null
+      unmount()
+      return shown
+    }
+    expect(await show(custom('CUSTOMERS:view', 'CUSTOMERS:create'))).toBe(true)
+    expect(await show(custom('CUSTOMERS:view'))).toBe(false)
+    expect(await show(viewer)).toBe(false)
+  })
+})
+
 describe('other pages', () => {
   it('shows the not found page inside the layout, with a way home', async () => {
     await open('/no-such-page')
     expect(heading()).toHaveTextContent('الصفحة غير موجودة')
     await userEvent.click(screen.getByRole('link', { name: 'الصفحة الرئيسية' }))
     expect(heading()).toHaveTextContent('المدينون')
-  })
-
-  it('shows the no permission page inside the layout', async () => {
-    await open('/forbidden')
-    expect(heading()).toHaveTextContent('لا تملك صلاحية')
-    expect(screen.getByRole('navigation')).toBeInTheDocument()
   })
 
   it('shows the login page without the menu', async () => {

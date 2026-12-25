@@ -35,6 +35,7 @@ class AuthController {
   }
 
   @PostMapping("/login")
+  @Access(Permission.PUBLIC)
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void login(
       @RequestBody LoginRequest login, HttpServletRequest request, HttpServletResponse response) {
@@ -50,12 +51,14 @@ class AuthController {
   }
 
   @PostMapping("/logout")
+  @Access(Permission.ANY_USER)
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void logout(HttpSession session) {
     session.invalidate();
   }
 
   @PostMapping("/password")
+  @Access(Permission.ANY_USER)
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void changePassword(
       @AuthenticationPrincipal CurrentUser user,
@@ -67,6 +70,7 @@ class AuthController {
   }
 
   @GetMapping("/me")
+  @Access(Permission.ANY_USER)
   CurrentUser me(@AuthenticationPrincipal CurrentUser user) {
     return user;
   }

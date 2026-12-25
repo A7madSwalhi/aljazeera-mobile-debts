@@ -21,7 +21,6 @@ import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -45,7 +44,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Changing the password, and what a temporary one may reach (FR-19), on a real PostgreSQL. */
@@ -63,8 +61,6 @@ class PasswordChangeIT {
   @Autowired private MockMvc mvc;
   @Autowired private UserRepository users;
   @Autowired private JdbcTemplate jdbc;
-
-  @Autowired private RequestMappingHandlerMapping requestMappingHandlerMapping;
 
   private long userId;
 
@@ -248,6 +244,7 @@ class PasswordChangeIT {
 
   // ---- what a temporary password reaches
 
+  /** AccessIT tries every endpoint. These are the addresses that have none, and a real login. */
   @ParameterizedTest
   @CsvSource({
     "GET, /api/customers",
@@ -263,34 +260,6 @@ class PasswordChangeIT {
   })
   void everyOtherAddressIsRefused(String method, String path) throws Exception {
     refused(signIn(TEMPORARY), method, path);
-  }
-
-  /** Reads the endpoints from Spring, so one that a later story adds is tested too. */
-  @Test
-  void everyEndpointIsRefusedButTheOnesThatChangeItOrLeave() throws Exception {
-    Cookie cookie = signIn(TEMPORARY);
-    Set<String> open =
-        Set.of(
-            "GET /api/auth/csrf",
-            "GET /api/auth/me",
-            "POST /api/auth/password",
-            "POST /api/auth/logout");
-
-    List<String> found = new ArrayList<>();
-    for (var mapping : requestMappingHandlerMapping.getHandlerMethods().keySet()) {
-      for (String path : mapping.getPatternValues()) {
-        for (var method : mapping.getMethodsCondition().getMethods()) {
-          String endpoint = method + " " + path;
-          if (path.startsWith("/api/")) {
-            found.add(endpoint);
-            if (!open.contains(endpoint)) {
-              refused(cookie, method.name(), path.replaceAll("\\{[^}]*}", "1"));
-            }
-          }
-        }
-      }
-    }
-    assertThat(found).containsAll(open).contains("POST /api/auth/login");
   }
 
   @Test
