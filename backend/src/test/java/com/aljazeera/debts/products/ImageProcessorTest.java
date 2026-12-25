@@ -222,6 +222,22 @@ class ImageProcessorTest {
     }
   }
 
+  /** Every level is 24 bytes, and following them all would fill the stack. */
+  @Test
+  void framesInsideFramesAreRefused() {
+    byte[] file = TestPhotos.webpOfNestedFrames();
+    assertThat(file).hasSizeLessThan(ImageProcessor.MAX_BYTES);
+    broken(file);
+  }
+
+  @Test
+  void aFalseSizeOfTheColorProfileIsRefused() {
+    byte[] file = TestPhotos.webpWithFalseProfileSize();
+    broken(file);
+    // Before the reader sees it: with enough memory the reader would refuse it too
+    assertThat(ImageFile.inspect(file).orElseThrow().complete()).isFalse();
+  }
+
   /** The end is there and the middle is not. */
   @Test
   void aDamagedPngIsRefused() {

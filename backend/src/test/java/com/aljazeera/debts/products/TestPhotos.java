@@ -173,6 +173,27 @@ final class TestPhotos {
         webpChunk("ANMF", frame));
   }
 
+  /** The color profile says that it has two gigabytes, and the reader would make room for them. */
+  static byte[] webpWithFalseProfileSize() {
+    byte[] file = WEBP.clone();
+    // After RIFF, VP8X and the name and length of ICCP
+    ByteBuffer.wrap(file).putInt(12 + 18 + 8, Integer.MAX_VALUE - 8);
+    return file;
+  }
+
+  /** A frame inside a frame and so on, up to the largest file that is accepted. */
+  static byte[] webpOfNestedFrames() {
+    byte[] header = new byte[10];
+    header[0] = 0b10;
+    int levels = 200_000;
+    int level = 8 + 16;
+    ByteBuffer frames = ByteBuffer.allocate(levels * level).order(ByteOrder.LITTLE_ENDIAN);
+    for (int i = 0; i < levels; i++) {
+      frames.put(bytes("ANMF")).putInt(frames.remaining() - 4).put(new byte[16]);
+    }
+    return riff(webpChunk("VP8X", header), frames.array());
+  }
+
   private static byte[] lossless(int width, int height) {
     // From the lowest bit: size, no transparency, version 0, no transforms, no color cache, no
     // groups, then five codes of one symbol each, so that a pixel takes no bits

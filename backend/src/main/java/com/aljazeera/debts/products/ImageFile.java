@@ -122,11 +122,14 @@ final class ImageFile {
   private void readWebp() {
     ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
     long end = 8 + Integer.toUnsignedLong(buffer.getInt(4));
-    complete = end <= bytes.length && readWebpChunks(buffer, 12, end);
+    complete = end <= bytes.length && readWebpChunks(buffer, 12, end, false);
   }
 
-  /** Whether they all fit before the end. */
-  private boolean readWebpChunks(ByteBuffer buffer, long from, long end) {
+  /**
+   * Whether they all fit before the end. A frame has no frames inside it, so this goes one level
+   * down at most, whatever the file says.
+   */
+  private boolean readWebpChunks(ByteBuffer buffer, long from, long end, boolean inFrame) {
     long at = from;
     while (at + 8 <= end) {
       int content = (int) at + 8;
@@ -148,7 +151,15 @@ final class ImageFile {
         }
         // A frame of an animation: its place and time, then its own chunks
         case "ANMF" -> {
-          if (length < 16 || !readWebpChunks(buffer, content + 16L, content + length)) {
+          if (inFrame
+              || length < 16
+              || !readWebpChunks(buffer, content + 16L, content + length, true)) {
+            return false;
+          }
+        }
+        // The reader makes room for the size that the color profile says, up to two gigabytes
+        case "ICCP" -> {
+          if (length < 4 || Integer.toUnsignedLong(profileSize(content)) > length) {
             return false;
           }
         }
@@ -160,6 +171,11 @@ final class ImageFile {
       at = content + length + (length & 1);
     }
     return true;
+  }
+
+  /** Big-endian, unlike the file around it. */
+  private int profileSize(int from) {
+    return ByteBuffer.wrap(bytes).getInt(from);
   }
 
   private void addFrame(long width, long height) {
