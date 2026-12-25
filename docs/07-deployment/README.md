@@ -62,10 +62,13 @@ bash scripts/deploy-local.sh build      # بناء من الكود الموجو�
 ```bash
 docker compose ps                    # الحالة
 docker compose logs -f app           # السجلات
+docker compose exec app reset-admin ahmad   # كلمة سر مؤقتة لحساب ADMIN اسمه ahmad
 docker compose stop                  # إيقاف مع بقاء البيانات
 docker compose up -d --no-build      # تشغيل النسخة الحالية
 docker image prune -a                # حذف الصور غير المستخدمة
 ```
+
+شرح `reset-admin` في [دليل الصيانة](../08-maintenance/README.md).
 
 **لا تستخدم `docker compose down -v`**، لأنه يحذف قاعدة البيانات والصور.
 

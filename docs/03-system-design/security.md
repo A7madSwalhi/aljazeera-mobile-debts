@@ -27,7 +27,7 @@
 ## تفاصيل التنفيذ
 
 - الدخول بجلسات (session) وليس JWT. الـ cookie بخصائص HttpOnly وSameSite=Lax، وSecure تُضاف تلقائيًا مع HTTPS. خلف proxy ينهي HTTPS: ‏`SERVER_SERVLET_SESSION_COOKIE_SECURE=true`.
-- الجلسات في PostgreSQL عبر Spring Session JDBC. إنهاء جلسات مستخدم يتم بالبحث عن `PRINCIPAL_NAME`، وهو اسم المستخدم: `FindByIndexNameSessionRepository.findByPrincipalName` ثم `deleteById`.
+- الجلسات في PostgreSQL عبر Spring Session JDBC. العمود `PRINCIPAL_NAME` هو اسم المستخدم. إنهاء كل جلسات مستخدم: `auth/UserSessions.endAll` داخل الـ transaction التي تغيّر حسابه.
 - الجلسة تحمل رقم المستخدم واسمه فقط. الدور والصلاحيات والإيقاف تُقرأ من قاعدة البيانات مع كل طلب (`auth/SessionUsers`)، فيسري التغيير فورًا.
 - الدخول ينشئ جلسة جديدة ورمز CSRF جديدًا، ويحذف الجلسة السابقة.
 - كل طلب إلى الـ API يجدد الـ 30 دقيقة. لا تضف طلبات دورية في الواجهة، لأنها تبقي الجلسة مفتوحة.
@@ -39,5 +39,7 @@
 - من لديه كلمة سر مؤقتة يوقفه `auth/PasswordChangeFilter` عن كل الـ API عدا ما يلزم لتغييرها أو للخروج. أي نقطة جديدة مشمولة تلقائيًا.
 - تغيير كلمة السر يطلب الحالية، وينهي الجلسات الأخرى داخل الـ transaction نفسها، ويجدد رقم الجلسة الحالية.
 - لا تُكتب كلمة السر ولا الـ hash ولا رقم الجلسة في أي log.
-- أمر استعادة ADMIN: `docker compose exec app reset-admin <username>` (S-12). يطبع كلمة سر مؤقتة ويُسجل في السجل.
+- أمر استعادة ADMIN: `docker compose exec app reset-admin <username>`. يعمل كـ process صغيرة بجانب الخادم (`auth/ResetAdminCommand`)، دون web server أو migrations، ولا يوجد له أي مدخل من الويب.
+  - يطبع كلمة سر مؤقتة على الشاشة فقط، بعد الـ commit. فتح القفل وفرض التغيير وإنهاء الجلسات والسجل في transaction واحدة.
+  - يرفض غير ADMIN والحساب الموقوف دون أي تغيير، ويعيد exit code غير صفر.
 - يُنصح بوجود حسابي ADMIN على الأقل.
