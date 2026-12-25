@@ -1,13 +1,13 @@
-@import "tailwindcss";
-@import "./theme-reset.css";
-@import "@fontsource/noto-naskh-arabic/400.css";
-@import "@fontsource/noto-naskh-arabic/500.css";
-@import "@fontsource/noto-naskh-arabic/600.css";
-@import "@fontsource/noto-naskh-arabic/700.css";
+@import 'tailwindcss';
+@import './theme-reset.css';
+@import '@fontsource/noto-naskh-arabic/400.css';
+@import '@fontsource/noto-naskh-arabic/500.css';
+@import '@fontsource/noto-naskh-arabic/600.css';
+@import '@fontsource/noto-naskh-arabic/700.css';
 /* Arabic subset only: Latin digits in headings then fall back to Noto Naskh Arabic */
-@import "@fontsource/aref-ruqaa/arabic-700.css";
-@import "./tokens.css";
-@import "./components/ledger-table.css";
+@import '@fontsource/aref-ruqaa/arabic-700.css';
+@import './tokens.css';
+@import './components/ledger-table.css';
 
 @layer base {
   a {

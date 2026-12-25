@@ -19,8 +19,22 @@ type Debtor = { no: number; name: string; phone: string; last: string; due: stri
 
 // بيانات تجريبية من design/screens/desktop/Main.png
 const debtors: Debtor[] = [
-  { no: 1, name: 'خالد النمر', phone: '0790000103', last: '02/11/2026', due: '320.000', late: true },
-  { no: 2, name: 'محمد العلي', phone: '0790000101', last: '25/12/2026', due: '150.000', late: false },
+  {
+    no: 1,
+    name: 'خالد النمر',
+    phone: '0790000103',
+    last: '02/11/2026',
+    due: '320.000',
+    late: true,
+  },
+  {
+    no: 2,
+    name: 'محمد العلي',
+    phone: '0790000101',
+    last: '25/12/2026',
+    due: '150.000',
+    late: false,
+  },
   { no: 3, name: 'سارة حداد', phone: '0780000102', last: '18/12/2026', due: '85.500', late: false },
   { no: 4, name: 'رنا عودة', phone: '0770000105', last: 'لم تدفع بعد', due: '70.000', late: true },
   { no: 5, name: 'ليث قاسم', phone: '0790000104', last: '10/12/2026', due: '42.250', late: false },
@@ -162,7 +176,12 @@ function Fields() {
   return (
     <Card title="الحقول">
       <div className="grid gap-5 tablet:grid-cols-2">
-        <Field label="اسم الزبون" value={name} onChange={setName} error={!name && 'اكتب اسم الزبون'} />
+        <Field
+          label="اسم الزبون"
+          value={name}
+          onChange={setName}
+          error={!name && 'اكتب اسم الزبون'}
+        />
         <Field
           label="المبلغ المدفوع (د.أ)"
           kind="amount"
@@ -195,7 +214,8 @@ function Messages() {
       <div className="flex flex-col gap-4">
         <Alert tone="ok">حُفظت بيانات الزبون.</Alert>
         <Alert tone="warn" title="انتبه">
-          سُجلت دفعة <Money amount="50.000" /> لنفس الزبون قبل 3 دقائق. <a href="#payment">عرض الدفعة</a>
+          سُجلت دفعة <Money amount="50.000" /> لنفس الزبون قبل 3 دقائق.{' '}
+          <a href="#payment">عرض الدفعة</a>
         </Alert>
         <Alert tone="danger" title="لا يمكن إلغاء الفاتورة">
           عليها دفعات فعالة.

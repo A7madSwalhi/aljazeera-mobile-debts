@@ -77,7 +77,7 @@
       tbody td::before,
       tbody th:not(:first-child)::before {
         content: attr(data-label);
-        content: attr(data-label) / "";
+        content: attr(data-label) / '';
         flex: none;
         margin-inline-end: auto;
         font-size: 14px;

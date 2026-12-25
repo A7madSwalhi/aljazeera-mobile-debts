@@ -11,7 +11,14 @@ const design = Object.values(
 
 const sources = Object.entries(
   import.meta.glob<string>(
-    ['./*.{ts,tsx,css}', '../dev/*.tsx', '../*.{tsx,css}', '!../tokens.css', '!./*.test.*', '!../*.test.*'],
+    [
+      './*.{ts,tsx,css}',
+      '../dev/*.tsx',
+      '../*.{tsx,css}',
+      '!../tokens.css',
+      '!./*.test.*',
+      '!../*.test.*',
+    ],
     { query: '?raw', import: 'default', eager: true },
   ),
 )
@@ -77,7 +84,9 @@ describe('source rules', () => {
 
   it.each(sources)('%s has no written colour and no left or right', (_, source) => {
     expect(source).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|oklch)\(/i)
-    expect(source).not.toMatch(/\b(m[lr]|p[lr]|left|right|border-[lr]|rounded-[lr])-[\w[]|\btext-(left|right)\b|(margin|padding|border)-(left|right)/)
+    expect(source).not.toMatch(
+      /\b(m[lr]|p[lr]|left|right|border-[lr]|rounded-[lr])-[\w[]|\btext-(left|right)\b|(margin|padding|border)-(left|right)/,
+    )
     expect(source).not.toMatch(/https?:\/\//)
   })
 })
