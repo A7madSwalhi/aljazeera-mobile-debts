@@ -1,0 +1,4 @@
+/* Drops Tailwind's own palette, so only the colours in tokens.css exist as classes */
+@theme {
+  --color-*: initial;
+}

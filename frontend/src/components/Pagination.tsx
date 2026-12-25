@@ -1,0 +1,33 @@
+import { Button } from './Button.tsx'
+
+type PaginationProps = {
+  /** Starts from 0, as in the API. */
+  page: number
+  size: number
+  total: number
+  onChange: (page: number) => void
+}
+
+export function Pagination({ page, size, total, onChange }: PaginationProps) {
+  const from = page * size
+  const to = Math.min(from + size, total)
+
+  return (
+    <nav
+      aria-label="الصفحات"
+      className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3.5"
+    >
+      <p role="status" className="text-muted">
+        {total === 0 ? 'لا نتائج' : `من ${from + 1} إلى ${to}، المجموع ${total}`}
+      </p>
+      <div className="flex gap-2">
+        <Button variant="secondary" disabled={page <= 0} onClick={() => onChange(page - 1)}>
+          السابق
+        </Button>
+        <Button variant="secondary" disabled={to >= total} onClick={() => onChange(page + 1)}>
+          التالي
+        </Button>
+      </div>
+    </nav>
+  )
+}

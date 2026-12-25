@@ -1,0 +1,93 @@
+/* A table from the tablet breakpoint (700px), one card per row below it */
+@layer components {
+  .ledger {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    text-align: start;
+
+    thead th {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--color-muted);
+    }
+    tbody th {
+      font-weight: 700;
+    }
+
+    @variant tablet {
+      min-width: 660px;
+
+      th,
+      td {
+        padding: 13px 18px;
+        text-align: start;
+        border-block-end: 1px solid var(--color-line);
+        border-inline-start: 1px solid var(--color-line-soft);
+      }
+      th:first-child,
+      td:first-child {
+        border-inline-start: 0;
+      }
+      thead th {
+        border-block-end: 2px solid var(--color-green);
+      }
+      tbody tr:hover > * {
+        background: var(--color-row-hover);
+      }
+      tbody tr:last-child > * {
+        border-block-end: 0;
+      }
+    }
+
+    @variant max-tablet {
+      &,
+      tbody,
+      tbody tr {
+        display: block;
+      }
+      /* Hidden from sight only: screen readers still announce the column names */
+      thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      tbody tr {
+        padding: 12px 16px;
+        border-block-end: 2px solid var(--color-line);
+      }
+      tbody tr:last-child {
+        border-block-end: 0;
+      }
+      tbody th,
+      tbody td {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 32px;
+        padding: 5px 0;
+        text-align: end;
+        overflow-wrap: anywhere;
+      }
+      tbody th {
+        font-size: 18px;
+      }
+      tbody td::before,
+      tbody th:not(:first-child)::before {
+        content: attr(data-label);
+        content: attr(data-label) / '';
+        flex: none;
+        margin-inline-end: auto;
+        font-size: 14px;
+        font-weight: 400;
+        color: var(--color-muted);
+      }
+      tbody td:empty,
+      tbody [data-table-only] {
+        display: none;
+      }
+    }
+  }
+}
