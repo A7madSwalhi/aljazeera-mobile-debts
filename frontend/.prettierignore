@@ -1,0 +1,2 @@
+# Must stay byte-identical to design/tokens.css, which a test checks
+src/tokens.css

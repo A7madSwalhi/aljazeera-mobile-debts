@@ -75,11 +75,18 @@ feat(payments): allocate payment to oldest invoices (#26)
 | الجزء | المطلوب |
 | --- | --- |
 | Backend | `backend/mvnw`، و`verify` يشغّل: format check، و`*Test` بـ Surefire، و`*IT` بـ Failsafe مع Testcontainers، وJaCoCo |
-| Frontend | `package-lock.json` والأوامر: `lint`، `typecheck`، `test:ci` (نتيجة JUnit في `reports/`)، `build` (الناتج في `dist/`) |
+| Frontend | `package-lock.json` والأوامر: `lint` (oxlint ثم فحص الـ format)، `typecheck`، `test:ci` (نتيجة JUnit في `reports/`)، `build` (الناتج في `dist/`) |
 | E2E | `playwright.config.ts` يقرأ `BASE_URL`، والأمر `e2e` بمشروعين: كمبيوتر وموبايل |
 | التطبيق | `/actuator/health` مفتوح دون دخول، وباقي actuator مغلق، والمنفذ 8080 |
 
-حد التغطية المعتمد: 80% من أسطر الـ backend، و90% من فروع حزم `invoices` و`payments`.
+حد التغطية المعتمد: 80% من أسطر الـ backend، و90% من فروع حزم `invoices` و`payments`. الحد يشمل unit وintegration معًا، ويطبَّق على الحزمتين تلقائيًا عند إنشائهما. التقرير في `backend/target/site/jacoco/index.html`.
+
+الـ format: ‏google-java-format عبر Spotless للـ backend، وPrettier للـ frontend. إذا فشل الفحص، صحّحه آليًا:
+
+```bash
+(cd backend && ./mvnw spotless:apply)
+(cd frontend && npm run format)
+```
 
 ## حدود الحساب المجاني
 

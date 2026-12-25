@@ -1,0 +1,45 @@
+/* Tailwind v4. استورده في frontend/src/index.css بعد @import "tailwindcss"; */
+@theme {
+  --color-green: #17402F;
+  --color-green-hover: #22513D;
+  --color-gold: #B78A3C;
+  --color-gold-light: #D9B877;
+  --color-gold-text: #8A6322;
+  --color-paper: #F6F0E2;
+  --color-sheet: #FFFCF3;
+  --color-ink: #22261F;
+  --color-muted: #5A5340;
+  --color-line: #D8CBAA;
+  --color-line-soft: #E6DBC0;
+  --color-field-line: #8C8163;
+  --color-row-hover: #FAF3E0;
+  --color-ok: #24573A;
+  --color-ok-bg: #DDE8D3;
+  --color-warn: #7F3D12;
+  --color-warn-bg: #F6E1C4;
+  --color-danger: #8A2B1B;
+
+  --font-heading: "Aref Ruqaa", "Noto Naskh Arabic", serif;
+  --font-body: "Noto Naskh Arabic", serif;
+
+  --breakpoint-*: initial;
+  --breakpoint-tablet: 700px;
+  --breakpoint-desktop: 1180px;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: 17px;
+  line-height: 1.6;
+}
+h1, h2 { font-family: var(--font-heading); font-weight: 700; color: var(--color-green); }
+
+/* إطار البطاقة المزدوج */
+@utility sheet {
+  background: var(--color-sheet);
+  border: 2px solid var(--color-green);
+  outline: 1px solid var(--color-gold);
+  outline-offset: 4px;
+}
