@@ -161,6 +161,20 @@ class ProductIT {
     }
   }
 
+  /** The name itself stays as it was typed. */
+  @ParameterizedTest
+  @CsvSource({
+    "أورنج بطاقة إضافية, اورنج بطاقه اضافيه",
+    "اورنج بطاقه اضافيه, أورنج بطاقة إضافية",
+    "سماعة آيفون, ايفون سماعه",
+    "سماعه ايفون, إيفون سماعة",
+  })
+  void theSearchIgnoresHowALetterIsSpelled(String name, String q) throws Exception {
+    insert(chargers, name, null, null, null, "9", true);
+    insert(chargers, "شاحن", null, null, null, "9", true);
+    search("categoryId", "" + chargers, "q", q).andExpect(namesAre(name));
+  }
+
   @Test
   void theFiltersWorkAloneAndTogether() throws Exception {
     insert(chargers, "شاحن 1", "Anker", null, null, "9", true);

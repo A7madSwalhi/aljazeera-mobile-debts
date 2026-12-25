@@ -8,7 +8,6 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import org.springframework.data.jpa.domain.Specification;
 
 /**
@@ -29,7 +28,7 @@ record ProductFilter(String q, Long categoryId, String brand, Boolean active)
   public Predicate toPredicate(
       Root<Product> product, CriteriaQuery<?> query, CriteriaBuilder builder) {
     List<Predicate> conditions = new ArrayList<>();
-    String words = TypedText.toLatinDigits(TypedText.clean(q)).toLowerCase(Locale.ROOT);
+    String words = TypedText.toSearchText(q);
     if (!words.isEmpty()) {
       Expression<String> text = searchedText(product, builder);
       for (String word : words.split(" ", MAX_WORDS)) {
@@ -49,7 +48,10 @@ record ProductFilter(String q, Long categoryId, String brand, Boolean active)
     return builder.and(conditions.toArray(Predicate[]::new));
   }
 
-  /** In lower case and with the digits 0-9. No word has a space, so none matches across fields. */
+  /**
+   * Changed as {@link TypedText#toSearchText} changes the words. No word has a space, so none
+   * matches across fields.
+   */
   private static Expression<String> searchedText(Root<Product> product, CriteriaBuilder builder) {
     Expression<String> text = product.get("name");
     for (String optional : List.of("brand", "barcode")) {
@@ -61,7 +63,7 @@ record ProductFilter(String q, Long categoryId, String brand, Boolean active)
             "translate",
             String.class,
             text,
-            builder.literal("٠١٢٣٤٥٦٧٨٩"),
-            builder.literal("0123456789")));
+            builder.literal(TypedText.SEARCH_FROM),
+            builder.literal(TypedText.SEARCH_TO)));
   }
 }
