@@ -68,13 +68,17 @@ class AccessIT {
    */
   private static final String ENDPOINTS =
       """
-      GET  /api/setup         PUBLIC
-      POST /api/setup         PUBLIC
-      GET  /api/auth/csrf     PUBLIC
-      POST /api/auth/login    PUBLIC
-      POST /api/auth/logout   ANY_USER
-      GET  /api/auth/me       ANY_USER
-      POST /api/auth/password ANY_USER
+      GET  /api/setup             PUBLIC
+      POST /api/setup             PUBLIC
+      GET  /api/auth/csrf         PUBLIC
+      POST /api/auth/login        PUBLIC
+      POST /api/auth/logout       ANY_USER
+      GET  /api/auth/me           ANY_USER
+      POST /api/auth/password     ANY_USER
+      GET  /api/users             ADMIN
+      POST /api/users             ADMIN
+      PUT  /api/users/{id}        ADMIN
+      POST /api/users/{id}/status ADMIN
       """;
 
   /** The endpoints of {@link Examples}, one for each kind of permission. */

@@ -1,16 +1,11 @@
 package com.aljazeera.debts.auth;
 
-import com.aljazeera.debts.users.PermissionResource;
-import com.aljazeera.debts.users.Role;
 import com.aljazeera.debts.users.User;
-import com.aljazeera.debts.users.UserPermission;
-import com.aljazeera.debts.users.UserPermissionRepository;
+import com.aljazeera.debts.users.UserPermissions;
 import com.aljazeera.debts.users.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContext;
@@ -30,9 +25,9 @@ class SessionUsers implements SecurityContextRepository {
   private static final String USER_ID = "userId";
 
   private final UserRepository users;
-  private final UserPermissionRepository permissions;
+  private final UserPermissions permissions;
 
-  SessionUsers(UserRepository users, UserPermissionRepository permissions) {
+  SessionUsers(UserRepository users, UserPermissions permissions) {
     this.users = users;
     this.permissions = permissions;
   }
@@ -79,25 +74,6 @@ class SessionUsers implements SecurityContextRepository {
         user.getFullName(),
         user.getRole(),
         user.isMustChangePassword(),
-        user.getRole() == Role.CUSTOM ? permissionsOf(user) : List.of());
-  }
-
-  private List<String> permissionsOf(User user) {
-    List<String> names = new ArrayList<>();
-    permissions.findByUserId(user.getId()).stream()
-        .sorted(Comparator.comparing(UserPermission::getResource))
-        .forEach(permission -> {
-          PermissionResource resource = permission.getResource();
-          if (permission.isCanView()) {
-            names.add(resource + ":view");
-          }
-          if (permission.isCanCreate()) {
-            names.add(resource + ":create");
-          }
-          if (permission.isCanEdit()) {
-            names.add(resource + ":edit");
-          }
-        });
-    return List.copyOf(names);
+        permissions.namesOf(user));
   }
 }
