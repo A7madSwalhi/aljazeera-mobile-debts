@@ -194,6 +194,42 @@ class ProductIT {
     search("categoryId", "", "q", "Anker Pro").andExpect(namesAre("بطاقة 2"));
   }
 
+  /** What a scanner sends, and only the product that has exactly this barcode. */
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "6251001      | سلك",
+        "٦٢٥١٠٠١      | سلك",
+        "' 6251 001 ' | سلك",
+        "62510011     | شاحن 6251001",
+        "625100       |",
+        "251001       |",
+        "ABC-9        | غطاء",
+        "abc-9        |",
+        "%            |",
+      })
+  void aBarcodeIsFoundOnlyWhole(String barcode, String name) throws Exception {
+    insert(chargers, "شاحن 6251001", null, "62510011", null, "9", true);
+    insert(chargers, "سلك", null, "6251001", null, "2", true);
+    insert(chargers, "غطاء", null, "ABC-9", null, "2", true);
+
+    ResultActions answer = search("barcode", barcode);
+    if (name == null) {
+      answer.andExpect(jsonPath("$.total").value(0)).andExpect(jsonPath("$.items").isEmpty());
+    } else {
+      answer.andExpect(namesAre(name));
+    }
+  }
+
+  @Test
+  void theBarcodeWorksWithTheOtherFilters() throws Exception {
+    insert(chargers, "سلك", null, "6251001", null, "2", false);
+    search("barcode", "6251001", "active", "true").andExpect(jsonPath("$.total").value(0));
+    search("barcode", "6251001", "active", "false").andExpect(namesAre("سلك"));
+    search("barcode", " ", "categoryId", "" + chargers).andExpect(namesAre("سلك"));
+  }
+
   @Test
   void theListComesInPages() throws Exception {
     search()

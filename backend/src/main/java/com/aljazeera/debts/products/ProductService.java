@@ -63,13 +63,19 @@ class ProductService {
 
   /** The products in the order they were added. {@link ProductFilter} explains the parameters. */
   @Transactional(readOnly = true)
-  ProductPage search(String q, Long categoryId, String brand, Boolean active, int page, int size) {
+  ProductPage search(
+      String q, Long categoryId, String brand, String barcode, Boolean active, int page, int size) {
     Pageable request = PageView.request(page, size);
     PageView<ProductView> found =
         PageView.of(
             products
                 .findAll(
-                    new ProductFilter(q, categoryId, TypedText.clean(brand), active),
+                    new ProductFilter(
+                        q,
+                        categoryId,
+                        TypedText.clean(brand),
+                        TypedText.toNumberText(barcode),
+                        active),
                     PageRequest.of(request.getPageNumber(), request.getPageSize(), Sort.by("id")))
                 .map(ProductView::of));
     return new ProductPage(

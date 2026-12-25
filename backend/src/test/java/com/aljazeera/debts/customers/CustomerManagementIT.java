@@ -3,6 +3,7 @@ package com.aljazeera.debts.customers;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.hamcrest.Matchers.aMapWithSize;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -158,6 +159,31 @@ class CustomerManagementIT {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.total").value(1))
         .andExpect(jsonPath("$.items[0].fullName").value(name));
+  }
+
+  @Test
+  void theStatusFilterWorksWithTheSearch() throws Exception {
+    insert("محمد العلي", PHONE);
+    long stopped = insert("محمد حداد", "0790000102");
+    insert("سارة حداد", "0790000103");
+    setActive(stopped, false).andExpect(status().isNoContent());
+
+    // The phone part must not let a stopped one through
+    filtered("0790000", "true", "سارة حداد", "محمد العلي");
+    filtered("محمد", "true", "محمد العلي");
+    filtered("محمد", "false", "محمد حداد");
+    filtered("", "false", "محمد حداد");
+    filtered("محمد", "", "محمد العلي", "محمد حداد");
+
+    setActive(stopped, true).andExpect(status().isNoContent());
+    filtered("محمد", "true", "محمد العلي", "محمد حداد");
+  }
+
+  private void filtered(String q, String active, String... names) throws Exception {
+    send(get("/api/customers").param("q", q).param("active", active))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[*].fullName", contains(names)))
+        .andExpect(jsonPath("$.total").value(names.length));
   }
 
   @Test
