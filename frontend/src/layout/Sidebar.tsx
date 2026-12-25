@@ -62,7 +62,7 @@ function Group({ group, onChoose }: { group: SectionGroup; onChoose: () => void 
   const titleId = useId()
   return (
     <div>
-      <p id={titleId} className="px-3 pb-1 text-sm text-gold-light">
+      <p id={titleId} className="px-3 pb-1.5 text-sm leading-[1.6] text-gold-light">
         {group.title}
       </p>
       <ul aria-labelledby={titleId} className="flex flex-col gap-0.5">
