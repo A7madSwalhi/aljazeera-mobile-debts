@@ -193,7 +193,7 @@ erDiagram
 | users.role | varchar(20) | إلزامي: ADMIN أو VIEWER أو CUSTOM |
 | user_permissions.resource | varchar(30) | CUSTOMERS أو PRODUCTS أو INVOICES أو PAYMENTS أو REPORTS أو AUDIT_LOGS. الزوج (user_id, resource) فريد |
 | can_view, can_create, can_edit | boolean | إذا كان can_create أو can_edit صحيحًا فيجب أن يكون can_view صحيحًا |
-| products.image_path | varchar(255) | اختياري. الصورة ملف على القرص، والقاعدة تحفظ مساره فقط |
+| products.image_path | varchar(255) | اختياري. الصورة ملف على القرص في `APP_IMAGES_DIR`، والقاعدة تحفظ اسمه فقط. الاسم من الخادم، والمصغرة بجانبه بالاسم نفسه و`-thumb` |
 | invoices.invoice_date | date | تاريخ البيع الفعلي، ≤ تاريخ اليوم. كشف الحساب والتوزيع من الأقدم يعتمدان عليه |
 | payments.paid_at | date | تاريخ الدفع الفعلي، ≤ تاريخ اليوم |
 | invoice_items.list_price | decimal(12,3) | سعر السلعة الأصلي وقت البيع، والفرق عن unit_price هو الخصم أو الزيادة. فارغ في الفواتير بتاريخ سابق |

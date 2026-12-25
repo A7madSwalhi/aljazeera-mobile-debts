@@ -7,6 +7,7 @@ import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
 import { Field } from '../components/Field.tsx'
 import { Select } from '../components/Select.tsx'
+import { thumbnailUrl } from '../product-photo.ts'
 import {
   checkBarcode,
   checkBrand,
@@ -16,6 +17,7 @@ import {
   normalizeBarcode,
 } from '../product-rules.ts'
 import type { Category } from './CategoryForm.tsx'
+import { PhotoField } from './PhotoField.tsx'
 
 /** A line of GET /api/products. The amounts are text, such as "8.520". */
 export type Product = {
@@ -29,17 +31,24 @@ export type Product = {
   faceValue: string | null
   defaultPrice: string
   active: boolean
+  /** Null without a photo. Another photo has another value. */
+  image: string | null
 }
 
-type FieldName = 'name' | 'categoryId' | 'defaultPrice' | 'brand' | 'faceValue' | 'barcode'
+type FieldName =
+  'name' | 'categoryId' | 'defaultPrice' | 'brand' | 'faceValue' | 'barcode' | 'image'
 type Errors = Partial<Record<FieldName, string>>
 
 type ProductFormProps = {
   /** Undefined for a new product. */
   product?: Product
   categories: Category[]
+  /** The photo needs the permission to edit, also for a new product. */
+  canChangePhoto: boolean
   /** Someone else has changed them after they were loaded. */
   onCategoriesChanged: () => void
+  /** The product is saved, and the form stays open because of its photo. */
+  onSavedWithoutPhoto: () => void
   onSaved: (name: string) => void
   onClose: () => void
 }
@@ -47,7 +56,9 @@ type ProductFormProps = {
 export function ProductForm({
   product,
   categories,
+  canChangePhoto,
   onCategoriesChanged,
+  onSavedWithoutPhoto,
   onSaved,
   onClose,
 }: ProductFormProps) {
@@ -61,6 +72,10 @@ export function ProductForm({
     faceValue: product?.faceValue ?? '',
     barcode: product?.barcode ?? '',
   })
+  // After it is saved once, a second try must not add it again
+  const [id, setId] = useState(product?.id)
+  /** Undefined while it stays as it is, and null to remove it. */
+  const [photo, setPhoto] = useState<File | null | undefined>(undefined)
   const [errors, setErrors] = useState<Errors>({})
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
@@ -68,7 +83,7 @@ export function ProductForm({
   const isCard = categories.some(({ id, card }) => card && String(id) === values.categoryId)
   const losesFaceValue = !isCard && values.categoryId !== '' && Boolean(product?.faceValue)
 
-  const field = (name: FieldName) => ({
+  const field = (name: Exclude<FieldName, 'image'>) => ({
     value: values[name],
     error: errors[name],
     onChange: (value: string) => {
@@ -81,6 +96,13 @@ export function ProductForm({
   function showErrors(found: Errors) {
     flushSync(() => setErrors(found))
     form.current?.querySelector<HTMLElement>('[aria-invalid]')?.focus()
+  }
+
+  async function savePhoto(savedId: number) {
+    const path = `/api/products/${savedId}/image` as const
+    if (photo) await api.put(path, photo)
+    // Removing nothing is allowed, and a product added just now has nothing
+    else if (photo === null && id) await api.delete(path)
   }
 
   async function submit(event: FormEvent) {
@@ -111,9 +133,18 @@ export function ProductForm({
     saving.current = true
     setBusy(true)
     try {
-      await (product
-        ? api.put(`/api/products/${product.id}`, body)
-        : api.post('/api/products', body))
+      let savedId = id
+      if (savedId) await api.put(`/api/products/${savedId}`, body)
+      else savedId = (await api.post<{ id: number }>('/api/products', body)).id
+      setId(savedId)
+      try {
+        await savePhoto(savedId)
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error
+        onSavedWithoutPhoto()
+        showErrors({ image: `حُفظت السلعة دون تغيير الصورة. ${error.message}` })
+        return
+      }
       onSaved(name)
     } catch (error) {
       if (!(error instanceof ApiError)) throw error
@@ -130,7 +161,7 @@ export function ProductForm({
   }
 
   return (
-    <Card title={product ? 'تعديل السلعة' : 'سلعة جديدة'}>
+    <Card title={id ? 'تعديل السلعة' : 'سلعة جديدة'}>
       <form ref={form} noValidate onSubmit={submit} className="flex flex-col gap-5">
         <div className="flex flex-wrap gap-5">
           <Field
@@ -179,6 +210,18 @@ export function ProductForm({
               {...field('faceValue')}
             />
           )}
+          {canChangePhoto && (
+            <PhotoField
+              saved={product?.image ? thumbnailUrl(product.id, product.image) : null}
+              photo={photo}
+              error={errors.image}
+              onChange={(next, error) => {
+                setPhoto(next)
+                setErrors((current) => ({ ...current, image: error }))
+                setFailure('')
+              }}
+            />
+          )}
           <Field
             className="flex-[1_1_200px]"
             label="الباركود (اختياري)"
@@ -186,7 +229,7 @@ export function ProductForm({
             {...field('barcode')}
           />
         </div>
-        {product && <p className="text-muted">تغيير السعر لا يؤثر على الفواتير السابقة.</p>}
+        {id && <p className="text-muted">تغيير السعر لا يؤثر على الفواتير السابقة.</p>}
         {failure && <Alert tone="danger">{failure}</Alert>}
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" busy={busy}>

@@ -10,6 +10,7 @@ import { Field } from '../components/Field.tsx'
 import { LedgerTable, type LedgerColumn } from '../components/LedgerTable.tsx'
 import { Money } from '../components/Money.tsx'
 import { Pagination } from '../components/Pagination.tsx'
+import { ProductPhoto } from '../components/ProductPhoto.tsx'
 import { Select } from '../components/Select.tsx'
 import { EmptyState, ErrorState, LoadingState } from '../components/states.tsx'
 import { Page } from '../layout/Page.tsx'
@@ -121,7 +122,9 @@ export function ProductsPage({ title }: { title: string }) {
             key={editing === 'new' ? 'new' : editing.id}
             product={editing === 'new' ? undefined : editing}
             categories={categories}
+            canChangePhoto={canEdit}
             onCategoriesChanged={reloadCategories}
+            onSavedWithoutPhoto={reload}
             onClose={close}
             onSaved={saved}
           />
@@ -275,7 +278,12 @@ const columns: LedgerColumn<Product>[] = [
     header: 'السلعة',
     rowHeader: true,
     className: 'tablet:w-[36%]',
-    cell: ({ name }) => <bdi className="min-w-0 text-start wrap-anywhere">{name}</bdi>,
+    cell: ({ id, name, image, faceValue }) => (
+      <div className="flex min-w-0 items-center gap-3.5">
+        <ProductPhoto id={id} image={image} card={faceValue !== null} />
+        <bdi className="min-w-0 text-start wrap-anywhere">{name}</bdi>
+      </div>
+    ),
   },
   {
     key: 'category',
