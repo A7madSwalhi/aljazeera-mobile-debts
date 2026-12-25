@@ -1,0 +1,2 @@
+#!/bin/sh
+exec bash "$(git rev-parse --show-toplevel)/scripts/ci/check-commits.sh" message "$1"

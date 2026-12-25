@@ -1,0 +1,107 @@
+# الـ REST API
+
+مسودة العقد. إذا احتاجت story تغييرًا فيه، يُعدّل هذا الملف في الـ PR نفسه.
+
+## قواعد عامة
+
+- JSON بأسماء camelCase. التواريخ `YYYY-MM-DD`، والأوقات ISO-8601 مع المنطقة.
+- **المبالغ نص** بثلاث منازل، مثل `"150.000"`، حتى لا يحوّلها JavaScript إلى float.
+- كل طلب يغيّر البيانات يحمل ترويسة CSRF.
+- `requestKey` (UUID) إلزامي في إنشاء الفاتورة والدفعة والتصحيح والرصيد الافتتاحي. تكراره بالمحتوى نفسه يعيد النتيجة الأولى برمز 200، وتكراره بمحتوى مختلف يُرفض برمز 409.
+- الصفحات: `page` يبدأ من 0 و`size` افتراضيه 20 وأقصاه 100. الرد `{ items, page, size, total }`.
+
+## الأخطاء
+
+صيغة واحدة (RFC 9457 `application/problem+json`) مع `code` ثابت و`errors` لكل حقل:
+
+```json
+{ "status": 422, "code": "AMOUNT_EXCEEDS_BALANCE", "detail": "المبلغ أكبر من المتبقي", "errors": { "amount": "المتبقي 150.000" } }
+```
+
+| الرمز | متى |
+| --- | --- |
+| 400 | صيغة الطلب غير صحيحة |
+| 401 | لا توجد جلسة |
+| 403 | لا توجد صلاحية، أو CSRF غير صالح، أو يلزم تغيير كلمة السر (`PASSWORD_CHANGE_REQUIRED`) |
+| 404 | العنصر غير موجود |
+| 409 | تعارض: اسم مكرر، أو عملية ملغاة سابقًا، أو يلزم تأكيد (`CONFIRMATION_REQUIRED`) |
+| 422 | مخالفة لقاعدة عمل |
+
+التحذيرات التي تقبل المتابعة (هاتف مكرر، سعر مختلف، دفعة مشابهة) تعود 409 مع `CONFIRMATION_REQUIRED` ونوع التحذير، ويُعاد الطلب مع `confirmed: ["DUPLICATE_PHONE"]`.
+
+## الدخول
+
+| الطلب | الوصف | الصلاحية | Story |
+| --- | --- | --- | --- |
+| `GET /api/setup` | هل يحتاج النظام إعدادًا أول؟ | عام | S-06 |
+| `POST /api/setup` | إنشاء أول ADMIN | عام، مرة واحدة | S-06 |
+| `GET /api/auth/csrf` | رمز CSRF | عام | S-07 |
+| `POST /api/auth/login` | دخول | عام | S-07 |
+| `POST /api/auth/logout` | خروج | أي مستخدم | S-07 |
+| `GET /api/auth/me` | المستخدم وصلاحياته | أي مستخدم | S-07 |
+| `POST /api/auth/password` | تغيير كلمة السر | أي مستخدم | S-08 |
+
+## المستخدمون
+
+| الطلب | الوصف | الصلاحية | Story |
+| --- | --- | --- | --- |
+| `GET /api/users` | القائمة | ADMIN | S-09 |
+| `POST /api/users` | إضافة | ADMIN | S-09 |
+| `PUT /api/users/{id}` | تعديل الدور والصلاحيات وكلمة السر المؤقتة | ADMIN | S-09 |
+| `POST /api/users/{id}/status` | إيقاف أو تفعيل | ADMIN | S-09 |
+
+## الزبائن
+
+| الطلب | الوصف | الصلاحية | Story |
+| --- | --- | --- | --- |
+| `GET /api/customers?q=&page=` | القائمة مع المتبقي وعدد الفواتير | CUSTOMERS مشاهدة | S-13 |
+| `POST /api/customers` | إضافة، مع رصيد افتتاحي اختياري لـ ADMIN | CUSTOMERS إضافة | S-13، S-25 |
+| `GET /api/customers/{id}` | الحساب: الرصيد والفواتير والدفعات | CUSTOMERS مشاهدة | S-30 |
+| `GET /api/customers/{id}/statement` | كشف الحساب | CUSTOMERS مشاهدة | S-30 |
+| `PUT /api/customers/{id}` | تعديل | CUSTOMERS تعديل | S-13 |
+| `POST /api/customers/{id}/status` | إيقاف أو تفعيل | CUSTOMERS تعديل | S-14 |
+| `POST /api/customers/{id}/opening-balances` | دين قديم | ADMIN | S-25 |
+| `GET /api/debtors?q=&late=` | المدينون والمجاميع | CUSTOMERS مشاهدة | S-31 |
+
+## السلع
+
+| الطلب | الوصف | الصلاحية | Story |
+| --- | --- | --- | --- |
+| `GET /api/categories` | القائمة مع عدد السلع | PRODUCTS مشاهدة | S-15 |
+| `POST /api/categories` | إضافة | PRODUCTS إضافة | S-15 |
+| `PUT /api/categories/{id}` | تعديل الاسم | PRODUCTS تعديل | S-15 |
+| `DELETE /api/categories/{id}` | حذف الفارغ | PRODUCTS تعديل | S-15 |
+| `GET /api/products?q=&categoryId=&brand=&active=&page=` | بحث وقائمة | PRODUCTS مشاهدة | S-16 |
+| `POST /api/products` | إضافة | PRODUCTS إضافة | S-16 |
+| `PUT /api/products/{id}` | تعديل | PRODUCTS تعديل | S-16 |
+| `POST /api/products/{id}/status` | إيقاف أو تفعيل | PRODUCTS تعديل | S-16 |
+| `PUT /api/products/{id}/image` | رفع الصورة | PRODUCTS تعديل | S-17 |
+| `GET /api/products/{id}/image?size=thumb` | عرض الصورة | PRODUCTS مشاهدة | S-17 |
+| `DELETE /api/products/{id}/image` | إزالة الصورة | PRODUCTS تعديل | S-17 |
+
+## الفواتير والدفعات
+
+| الطلب | الوصف | الصلاحية | Story |
+| --- | --- | --- | --- |
+| `POST /api/invoices` | إنشاء، مع دفعة أولى اختيارية | INVOICES إضافة، وPAYMENTS إضافة مع دفعة أولى | S-19، S-20 |
+| `GET /api/invoices/{id}` | التفاصيل | INVOICES مشاهدة | S-23 |
+| `POST /api/invoices/{id}/void` | إلغاء مع السبب | INVOICES تعديل | S-24 |
+| `POST /api/invoices/{id}/correct` | تصحيح: إلغاء وبديل معًا | INVOICES تعديل | S-24 |
+| `POST /api/payments/preview` | معاينة التوزيع والرصيد والتكرار | PAYMENTS إضافة | S-28 |
+| `POST /api/payments` | تسجيل | PAYMENTS إضافة | S-26، S-27 |
+| `GET /api/payments/{id}` | الإيصال | PAYMENTS مشاهدة | S-26 |
+| `POST /api/payments/{id}/void` | إلغاء مع السبب | PAYMENTS تعديل | S-29 |
+| `POST /api/payments/{id}/correct` | تصحيح: إلغاء وبديل معًا | PAYMENTS تعديل | S-29 |
+
+## المتابعة والإدارة
+
+| الطلب | الوصف | الصلاحية | Story |
+| --- | --- | --- | --- |
+| `GET /api/reports/{type}` | بيانات التقرير: customers, invoices, collection, ageing, customer-details | REPORTS مشاهدة | S-34، S-35 |
+| `GET /api/reports/{type}.pdf` | التقرير نفسه PDF | REPORTS مشاهدة | S-36 |
+| `GET /api/audit-logs?q=&userId=&action=&day=&page=` | السجل | AUDIT_LOGS مشاهدة | S-32 |
+| `GET /api/settings` | الإعدادات | ADMIN | S-33 |
+| `PUT /api/settings` | تعديل | ADMIN | S-33 |
+| `GET /api/backups` | قائمة النسخ | ADMIN | S-37 |
+| `POST /api/backups` | نسخة الآن | ADMIN | S-37 |
+| `GET /api/backups/{id}/file` | تنزيل | ADMIN | S-37 |

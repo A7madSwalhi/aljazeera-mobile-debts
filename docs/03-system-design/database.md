@@ -1,0 +1,235 @@
+# قاعدة البيانات
+
+الملفات المرجعية جاهزة ومجرّبة على PostgreSQL: `database/migrations/V1` إلى `V3`، والفحص في `database/checks.sql`.
+
+```mermaid
+erDiagram
+  categories ||--o{ products : ""
+  customers ||--o{ invoices : ""
+  customers ||--o{ payments : ""
+  users ||--o{ invoices : ""
+  users ||--o{ payments : ""
+  users ||--o{ audit_logs : ""
+  users ||--o{ user_permissions : ""
+  users ||--o{ backups : ""
+  invoices ||--o{ invoice_items : ""
+  products ||--o{ invoice_items : ""
+  payments ||--o{ payment_allocations : ""
+  invoices ||--o{ payment_allocations : ""
+  users {
+    bigint id PK
+    varchar username UK
+    varchar password_hash
+    varchar full_name
+    varchar role
+    boolean is_active
+    boolean must_change_password
+    integer failed_attempts
+    timestamptz locked_until
+    timestamptz created_at
+  }
+  user_permissions {
+    bigint id PK
+    bigint user_id FK
+    varchar resource
+    boolean can_view
+    boolean can_create
+    boolean can_edit
+  }
+  customers {
+    bigint id PK
+    varchar full_name
+    varchar phone
+    varchar address
+    varchar notes
+    boolean is_active
+    timestamptz created_at
+  }
+  categories {
+    bigint id PK
+    varchar name UK
+    boolean is_card
+  }
+  products {
+    bigint id PK
+    bigint category_id FK
+    varchar name UK
+    varchar brand
+    varchar barcode UK
+    numeric face_value
+    numeric default_price
+    varchar image_path
+    boolean is_active
+    timestamptz created_at
+  }
+  invoices {
+    bigint id PK
+    bigint invoice_no UK
+    uuid request_key UK
+    bigint customer_id FK
+    varchar type
+    date invoice_date
+    date due_date
+    numeric total_amount
+    varchar notes
+    bigint created_by FK
+    timestamptz created_at
+    timestamptz voided_at
+    bigint voided_by FK
+    varchar void_reason
+    bigint replaces_id FK
+  }
+  invoice_items {
+    bigint id PK
+    bigint invoice_id FK
+    bigint product_id FK
+    varchar description
+    varchar serial_no
+    integer quantity
+    numeric unit_price
+    numeric list_price
+    numeric line_total
+  }
+  payments {
+    bigint id PK
+    bigint receipt_no UK
+    uuid request_key UK
+    bigint customer_id FK
+    numeric amount
+    varchar method
+    date paid_at
+    varchar notes
+    bigint created_by FK
+    timestamptz created_at
+    timestamptz voided_at
+    bigint voided_by FK
+    varchar void_reason
+    bigint replaces_id FK
+  }
+  payment_allocations {
+    bigint id PK
+    bigint payment_id FK
+    bigint invoice_id FK
+    numeric amount
+  }
+  audit_logs {
+    bigint id PK
+    bigint user_id FK
+    varchar action
+    varchar entity_type
+    bigint entity_id
+    jsonb old_values
+    jsonb new_values
+    timestamptz created_at
+  }
+  settings {
+    smallint id PK
+    varchar shop_name
+    varchar shop_phone
+    varchar shop_address
+    integer late_days
+    time backup_time
+    integer backup_keep
+    timestamptz updated_at
+  }
+  backups {
+    bigint id PK
+    varchar file_name
+    varchar kind
+    varchar status
+    bigint size_bytes
+    varchar error
+    bigint created_by FK
+    timestamptz created_at
+  }
+```
+
+العمود `voided_by` في invoices وpayments يشير أيضًا إلى users، وهو غير مرسوم لتبقى الرسمة واضحة.
+
+## دور كل جدول
+
+| الجدول | الدور |
+| --- | --- |
+| users | حسابات المستخدمين ودور كل واحد منهم |
+| customers | الزبائن. يُوقف الزبون ولا يُحذف |
+| categories | تصنيفات السلع |
+| products | السلع وسعرها الافتراضي الحالي |
+| invoices | رأس الفاتورة، أو الرصيد الافتتاحي لدين قديم |
+| invoice_items | سلع الفاتورة بسعرها ووصفها وقت البيع |
+| payments | كل مبلغ استلمه المحل، ومنه الدفعة الأولى |
+| payment_allocations | كم ذهب من كل دفعة إلى كل فاتورة |
+| audit_logs | كل تغيير في النظام: من ومتى والقيم قبله وبعده. إضافة فقط، دون تعديل أو حذف |
+| user_permissions | صلاحيات مستخدم CUSTOM في كل قسم |
+| settings | صف واحد: بيانات المحل، مدة التأخير، إعدادات النسخ |
+| backups | سجل النسخ الاحتياطية وحالتها |
+| SPRING_SESSION وملحقه | جلسات الدخول، يديرها Spring Session |
+
+## الأعمدة المهمة
+
+المفاتيح الأساسية أرقام متسلسلة، والمبالغ كلها decimal(12,3).
+
+| العمود | النوع | القيد أو المعنى |
+| --- | --- | --- |
+| customers.phone | varchar(20) | إلزامي ومفهرس، وليس فريدًا لأن العائلة قد تتشارك رقمًا |
+| products.barcode | varchar(50) | اختياري، وفريد إن وُجد |
+| products.default_price | decimal(12,3) | ≥ 0 |
+| invoices.type | varchar(20) | SALE أو OPENING_BALANCE |
+| invoices.total_amount | decimal(12,3) | > 0، ويساوي مجموع البنود في فواتير SALE |
+| invoices.due_date | date | اختياري، ≥ invoice_date |
+| invoices.voided_at | timestamp | فارغ = فعالة. إذا عُبئ يصبح voided_by وvoid_reason إلزاميين |
+| invoice_items.description | varchar(200) | نسخة من اسم السلعة وقت البيع |
+| invoice_items.serial_no | varchar(50) | اختياري، لرقم IMEI أو رقم البطاقة التسلسلي |
+| invoice_items.quantity | integer | > 0 |
+| invoice_items.line_total | decimal(12,3) | quantity × unit_price |
+| payments.amount | decimal(12,3) | > 0 |
+| payments.method | varchar(20) | CASH أو CLIQ أو OTHER |
+| payments.voided_at | timestamp | نفس قاعدة الفواتير |
+| request_key | uuid | إلزامي وفريد، تنشئه الواجهة عند فتح النموذج وتعيد إرساله نفسه عند إعادة المحاولة |
+| payment_allocations.amount | decimal(12,3) | > 0، والزوج (payment_id, invoice_id) فريد |
+| replaces_id | مثل id | اختياري وفريد، في invoices وpayments. يشير إلى العملية الملغاة التي حلّت هذه محلها |
+| audit_logs.action | varchar(30) | مثل CREATE وUPDATE وDEACTIVATE وVOID وCORRECT وLOGIN_FAILED |
+| audit_logs.old_values وnew_values | JSON | الحقول التي تغيّرت فقط. old_values فارغ عند الإضافة |
+| audit_logs.user_id | مثل users.id | فارغ فقط عند محاولة دخول باسم مستخدم غير موجود |
+| users.role | varchar(20) | إلزامي: ADMIN أو VIEWER أو CUSTOM |
+| user_permissions.resource | varchar(30) | CUSTOMERS أو PRODUCTS أو INVOICES أو PAYMENTS أو REPORTS أو AUDIT_LOGS. الزوج (user_id, resource) فريد |
+| can_view, can_create, can_edit | boolean | إذا كان can_create أو can_edit صحيحًا فيجب أن يكون can_view صحيحًا |
+| products.image_path | varchar(255) | اختياري. الصورة ملف على القرص، والقاعدة تحفظ مساره فقط |
+| invoices.invoice_date | date | تاريخ البيع الفعلي، ≤ تاريخ اليوم. كشف الحساب والتوزيع من الأقدم يعتمدان عليه |
+| payments.paid_at | date | تاريخ الدفع الفعلي، ≤ تاريخ اليوم |
+| invoice_items.list_price | decimal(12,3) | سعر السلعة الأصلي وقت البيع، والفرق عن unit_price هو الخصم أو الزيادة. فارغ في الفواتير بتاريخ سابق |
+| users.must_change_password | boolean | صحيح عند إنشاء الحساب أو إعادة تعيين كلمة السر، ويصبح خطأ بعد تغييرها |
+| products.brand | varchar(50) | اختياري. الشركة المصنّعة للجهاز أو شركة الاتصالات للبطاقة |
+| products.face_value | decimal(12,3) | قيمة الرصيد في بطاقات الشحن، وفارغ لغيرها. سعر البيع يبقى في default_price |
+| categories.is_card | boolean | صحيح لتصنيفات بطاقات الشحن، فتصبح `face_value` إلزامية لسلعها |
+
+## رقم الفاتورة ورقم الإيصال
+
+يأتيان من sequence ويبدآن من 1001. رقم الإيصال يُعرض مع البادئة `R-`. قد تظهر فجوات بين الأرقام إذا فشلت عملية، وهذا مقبول.
+
+## المتبقي والرصيد
+
+الـ view `invoice_balances` يعطي المدفوع والمتبقي لكل فاتورة غير ملغاة. رصيد الزبون هو مجموع `remaining`.
+
+## قواعد لا تكفي لها قيود الأعمدة
+
+قيود الأعمدة وحدها لا تكفي لهذه القواعد، لأنها تقارن بين عدة صفوف:
+
+- مجموع توزيع الدفعة يساوي payments.amount.
+- مجموع المدفوع على الفاتورة لا يتجاوز total_amount.
+- الدفعة والفاتورة المرتبطتان تخصان الزبون نفسه.
+- يُقفل سجل الزبون قبل الدفع أو الإلغاء، فلا تتعارض عمليتان على رصيده.
+- تاريخ الفاتورة أو الدفعة لا يكون في المستقبل حسب توقيت `Asia/Amman`.
+- مجموع البنود يساوي `total_amount` في فواتير SALE.
+
+## ما يغطيه سجل العمليات
+
+| الجزء | العمليات المسجلة |
+| --- | --- |
+| الزبائن | إضافة، تعديل، إيقاف، إعادة تفعيل |
+| السلع والتصنيفات | إضافة، تعديل، تغيير السعر، تغيير الصورة، إيقاف، إعادة تفعيل، حذف تصنيف فارغ |
+| الفواتير والأرصدة الافتتاحية | إنشاء مع البنود، إلغاء، تصحيح |
+| الدفعات | تسجيل مع التوزيع، إلغاء، تصحيح |
+| المستخدم والدخول | دخول ناجح، دخول فاشل، قفل الحساب، تغيير كلمة السر، إضافة مستخدم، تغيير دوره أو صلاحياته، إيقافه |
+| الإعدادات والنسخ الاحتياطي | تعديل الإعدادات، إنشاء نسخة، استعادة نسخة |
+
+لا تُكتب كلمة السر ولا الـ hash في السجل. عملية الاستعادة تُسجل بعد اكتمالها، لأن الاستعادة تستبدل السجل نفسه بنسخته القديمة.

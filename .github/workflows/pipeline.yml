@@ -1,0 +1,209 @@
+# الاختبارات، ثم Docker image، ثم إغلاق الـ story
+name: Pipeline
+
+on:
+  pull_request:
+    branches: [develop, master]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pipeline-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: '25'
+  NODE_VERSION: '24'
+
+jobs:
+  scope:
+    name: Scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.scope.outputs.code }}
+      backend: ${{ steps.scope.outputs.backend }}
+      frontend: ${{ steps.scope.outputs.frontend }}
+      app: ${{ steps.scope.outputs.app }}
+      e2e: ${{ steps.scope.outputs.e2e }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Commits merged into develop
+        if: github.event_name == 'push' && !github.event.created
+        run: |
+          bash scripts/ci/check-commits.sh range "$BASE_SHA" "$HEAD_SHA"
+          bash scripts/ci/check-merged-by-pr.sh "$HEAD_SHA"
+      - name: What to run
+        id: scope
+        run: bash scripts/ci/scope.sh "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+  database:
+    name: Database
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: ci
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Migrations and constraints
+        run: bash scripts/ci/check-database.sh
+
+  backend:
+    name: Backend tests
+    needs: scope
+    if: needs.scope.outputs.code == 'true' && needs.scope.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      # verify = formatting, unit tests (*Test), integration tests (*IT), coverage limit
+      - name: Unit and integration tests
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -ntp verify
+      - name: Summary
+        if: always()
+        run: python3 ../scripts/ci/test-summary.py "Backend" target/surefire-reports target/failsafe-reports >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: backend-reports
+          path: |
+            backend/target/surefire-reports
+            backend/target/failsafe-reports
+          retention-days: 3
+          if-no-files-found: ignore
+
+  frontend:
+    name: Frontend tests
+    needs: scope
+    if: needs.scope.outputs.code == 'true' && needs.scope.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Unit tests
+        run: npm run test:ci
+      - name: Summary
+        if: always()
+        run: python3 ../scripts/ci/test-summary.py "Frontend" reports >> "$GITHUB_STEP_SUMMARY"
+
+  image:
+    name: Docker image
+    needs: [scope, database, backend, frontend]
+    if: needs.scope.outputs.code == 'true' && needs.scope.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+      APP_IMAGE: aljazeera-mobile-debts:ci
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          provenance: false
+          tags: ${{ env.APP_IMAGE }}
+          build-args: |
+            JAVA_VERSION=${{ env.JAVA_VERSION }}
+            NODE_VERSION=${{ env.NODE_VERSION }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start the image and check it
+        run: bash scripts/ci/smoke-test.sh "$APP_IMAGE"
+      - name: Full scenarios on desktop and phone
+        if: needs.scope.outputs.e2e == 'true' && (github.base_ref == 'master' || github.event_name == 'workflow_dispatch')
+        run: bash scripts/ci/e2e.sh "$APP_IMAGE"
+      - name: Push to Docker Hub
+        if: github.event_name == 'push'
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          REPO_VISIBILITY: ${{ github.event.repository.visibility }}
+        run: |
+          bash scripts/ci/check-dockerhub.sh
+          bash scripts/ci/push-image.sh "$APP_IMAGE" develop "sha-${GITHUB_SHA::7}"
+
+  close-story:
+    name: Close story
+    needs: [scope, database, backend, frontend, image]
+    if: >-
+      always() && github.event_name == 'push' && !github.event.created
+      && needs.scope.result == 'success'
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+      IMAGE_RESULT: ${{ needs.image.result }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: bash scripts/ci/close-story.sh "$GITHUB_SHA"

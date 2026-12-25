@@ -1,0 +1,13 @@
+version: 2
+# شهريًا ومجمّعة، حتى لا تستهلك دقائق الحساب المجاني. يُضاف maven وnpm في S-02
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ['*'] } }
+    commit-message: { prefix: 'chore(deps)' }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: monthly }
+    groups: { docker: { patterns: ['*'] } }
+    commit-message: { prefix: 'chore(deps)' }

@@ -1,0 +1,44 @@
+# فحص سريع لكل PR: العنوان، والفرع، والـ commits، والملفات المعدلة
+name: Rules
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches: [develop, master]
+
+permissions:
+  contents: read
+  issues: read
+
+concurrency:
+  group: rules-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    name: Commits and changes
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_TITLE: ${{ github.event.pull_request.title }}
+      PR_BODY: ${{ github.event.pull_request.body }}
+      PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+      PR_BASE: ${{ github.event.pull_request.base.ref }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Title, branch and story
+        run: bash scripts/ci/check-pr.sh
+      - name: Commit messages
+        if: always()
+        run: bash scripts/ci/check-commits.sh range "$BASE_SHA" "$HEAD_SHA"
+      - name: Changed files
+        if: always()
+        run: bash scripts/ci/check-changes.sh "$BASE_SHA" "$HEAD_SHA" "$PR_TITLE"

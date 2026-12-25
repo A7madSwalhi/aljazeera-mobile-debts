@@ -1,0 +1,49 @@
+name: aljazeera-debts
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: debts
+      POSTGRES_USER: debts
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?اكتب DB_PASSWORD في ملف .env}
+      TZ: Asia/Amman
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "debts", "-d", "debts"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    image: ${APP_IMAGE:-aljazeera-mobile-debts:local}
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/debts
+      SPRING_DATASOURCE_USERNAME: debts
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      APP_IMAGES_DIR: /data/images
+      APP_BACKUPS_DIR: /data/backups
+    ports:
+      # 127.0.0.1 = هذا الجهاز فقط
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8080"
+    volumes:
+      - images:/data/images
+      - backups:/data/backups
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+volumes:
+  db:
+  images:
+  backups:

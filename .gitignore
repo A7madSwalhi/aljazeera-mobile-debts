@@ -1,0 +1,10 @@
+.env
+.env.new
+node_modules/
+target/
+dist/
+backups/
+*.log
+.DS_Store
+.idea/
+.claude/settings.local.json

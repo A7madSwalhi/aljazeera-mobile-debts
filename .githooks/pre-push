@@ -1,0 +1,8 @@
+#!/bin/sh
+# يمنع الـ push المباشر على master وdevelop
+while read -r _ _ remote _; do
+  case "$remote" in
+    refs/heads/master|refs/heads/develop) echo "ممنوع: push مباشر على ${remote#refs/heads/}. افتح PR."; exit 1 ;;
+  esac
+done
+exit 0
