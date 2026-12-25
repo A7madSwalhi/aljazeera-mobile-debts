@@ -5,6 +5,7 @@
 | [database.md](database.md) | الجداول والعلاقات والقيود |
 | [api.md](api.md) | نقاط الـ REST API |
 | [sequences.md](sequences.md) | تسلسل العمليات المالية والدخول |
+| [audit.md](audit.md) | خدمة سجل العمليات: طريقة الاستدعاء، وقائمة العمليات والأنواع |
 | [security.md](security.md) | الدخول والجلسات وحماية البيانات |
 
 ## التقنيات المعتمدة
