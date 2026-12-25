@@ -149,7 +149,7 @@ export function ProductsPage({ title }: { title: string }) {
             onChange={(q) => filter({ q }, SEARCH_DELAY)}
           />
           <Select
-            className="flex-[1_1_130px]"
+            className="flex-[1_1_190px]"
             label="فلترة حسب التصنيف"
             hideLabel
             options={[
