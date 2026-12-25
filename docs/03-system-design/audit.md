@@ -47,6 +47,7 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 
 - `LOGIN` و`LOGIN_FAILED` دون قيم. المحاولة أثناء القفل أو لمستخدم موقوف تُسجل `LOGIN_FAILED` أيضًا.
 - المحاولة الخامسة تُسجل `LOGIN_FAILED` ثم `LOCK` مع `lockedUntil`.
+- كلمة السر الحالية الخاطئة في صفحة تغييرها لا تُسجل وحدها، لأنها ليست دخولًا. إذا قفلت الحساب يُسجل `LOCK` فقط، فقد يظهر القفل وقبله أقل من خمس `LOGIN_FAILED`.
 - الدخول باسم غير موجود يُسجل دون الاسم المكتوب ودون `entity_id`، لأن البعض يكتب كلمة سره في خانة الاسم بالخطأ.
 
 ## العمليات (`AuditAction`)

@@ -15,7 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.aljazeera.debts.TestcontainersConfiguration;
-import com.aljazeera.debts.common.ClockConfiguration;
 import com.aljazeera.debts.users.Role;
 import com.aljazeera.debts.users.User;
 import com.aljazeera.debts.users.UserRepository;
@@ -31,7 +30,6 @@ import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CyclicBarrier;
@@ -75,7 +73,7 @@ class LoginIT {
   private static final String PASSWORD = "Mahal-2026-pass";
   private static final String WRONG = "Mahal-2025-pass";
 
-  private static final MovableClock CLOCK = new MovableClock();
+  private static final MovableClock CLOCK = new MovableClock(NOW);
 
   @TestBean private Clock clock;
   @MockitoSpyBean private PasswordEncoder passwordEncoder;
@@ -535,25 +533,5 @@ class LoginIT {
 
   private URI uri(String path) {
     return URI.create("http://localhost:" + port + path);
-  }
-
-  private static final class MovableClock extends Clock {
-
-    private volatile Instant now = NOW;
-
-    @Override
-    public ZoneId getZone() {
-      return ClockConfiguration.ZONE;
-    }
-
-    @Override
-    public Clock withZone(ZoneId zone) {
-      return Clock.fixed(now, zone);
-    }
-
-    @Override
-    public Instant instant() {
-      return now;
-    }
   }
 }

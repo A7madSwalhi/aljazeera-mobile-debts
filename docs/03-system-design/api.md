@@ -72,6 +72,7 @@
 
 - `POST /api/auth/password` يستقبل `{ "currentPassword", "newPassword" }` ويعيد 204. تنتهي جلسات المستخدم الأخرى، وتبقى الجلسة الحالية برقم جديد في الـ cookie.
 - الرفض 422 مع `errors` للحقل: `WRONG_PASSWORD` لكلمة السر الحالية الخاطئة، و`VALIDATION_FAILED` لحقل فارغ أو كلمة جديدة تخالف القواعد أو تساوي الحالية.
+- كلمة السر الحالية الخاطئة تُحسب مع أخطاء الدخول في عداد واحد. إذا كانت الخامسة، أو كان الحساب مقفلًا، فالرد 422 مع `ACCOUNT_LOCKED` ودون `errors`، حتى لو كانت كلمة السر صحيحة. الجلسة تبقى مفتوحة. `VALIDATION_FAILED` لا يُحسب.
 - من لديه كلمة سر مؤقتة (`mustChangePassword`) يصل إلى أربعة عناوين فقط: `GET /api/auth/me` و`GET /api/auth/csrf` و`POST /api/auth/password` و`POST /api/auth/logout`. كل عنوان آخر تحت `/api` يعيد 403 مع `PASSWORD_CHANGE_REQUIRED`، والواجهة تفتح صفحة التغيير.
 
 ## المستخدمون
