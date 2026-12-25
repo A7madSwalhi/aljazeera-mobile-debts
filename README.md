@@ -30,7 +30,8 @@
 | `docs/` | README لكل مرحلة |
 | `stories/` | الـ stories التي تصبح issues |
 | `design/` | صور الشاشات ومصدرها والألوان واللوجو ونماذج PDF |
-| `database/` | ملفات SQL مجرّبة، منها 210 هواتف و40 بطاقة شحن |
+| `backend/src/main/resources/db/migration/` | الـ migrations، ومنها 210 هواتف و40 بطاقة شحن |
+| `database/checks.sql` | فحص قيود قاعدة البيانات |
 | `scripts/github-setup.sh` | ينشئ الـ labels والـ milestones والـ issues |
 | `.github/workflows/` | الفحوص والاختبارات والـ Docker image وإغلاق الـ story |
 | `Dockerfile`، `compose.yaml` | بناء التطبيق وتشغيله |
