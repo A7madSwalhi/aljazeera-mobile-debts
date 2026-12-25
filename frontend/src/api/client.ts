@@ -40,7 +40,7 @@ const statusMessages: Record<number, string> = {
 
 let unauthorizedHandler = () => {}
 
-/** Called on every 401, to open the login page. */
+/** Called when a request needs a session and there is none, to open the login page. */
 export function onUnauthorized(handler: () => void) {
   unauthorizedHandler = handler
 }
@@ -86,7 +86,8 @@ async function send<T>(
   }
 
   if (!response.ok) {
-    if (response.status === 401) unauthorizedHandler()
+    // The pages ask for the user before they open, and go to the login themselves
+    if (response.status === 401 && path !== '/api/auth/me') unauthorizedHandler()
     throw toApiError(response.status, text)
   }
   if (text === '') return undefined as T

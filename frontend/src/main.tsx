@@ -3,9 +3,9 @@ import { createRoot } from 'react-dom/client'
 import { createBrowserRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import './index.css'
-import { onUnauthorized } from './api/client.ts'
-import { createRoutes, LOGIN_PATH } from './routes.tsx'
+import { createRoutes } from './routes.tsx'
 import { sectionGroups } from './sections.ts'
+import { openLoginWithoutSession } from './session.ts'
 
 // `DEV` is false in the production build, which removes the page and its code
 const Showcase =
@@ -14,7 +14,7 @@ const Showcase =
     : null
 
 const router = createBrowserRouter(createRoutes(sectionGroups))
-onUnauthorized(() => void router.navigate(LOGIN_PATH))
+openLoginWithoutSession(router)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>{Showcase ? <Showcase /> : <RouterProvider router={router} />}</StrictMode>,
