@@ -1,6 +1,6 @@
 # قاعدة البيانات
 
-الملفات المرجعية جاهزة ومجرّبة على PostgreSQL: `database/migrations/V1` إلى `V3`، والفحص في `database/checks.sql`.
+الـ migrations في `backend/src/main/resources/db/migration`: `V1` إلى `V3`، ويشغّلها Flyway عند تشغيل التطبيق. فحص القيود في `database/checks.sql`، ويعمل ضمن اختبارات الـ backend وفي الـ pipeline.
 
 ```mermaid
 erDiagram
