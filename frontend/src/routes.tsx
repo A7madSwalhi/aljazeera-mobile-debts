@@ -3,8 +3,8 @@ import { api } from './api/client.ts'
 import { LoadingState } from './components/states.tsx'
 import { Layout } from './layout/Layout.tsx'
 import { Page } from './layout/Page.tsx'
+import { RequireAccess } from './layout/RequireAccess.tsx'
 import { RouteError } from './layout/RouteError.tsx'
-import { ForbiddenPage } from './pages/ForbiddenPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
 import { SetupPage } from './pages/SetupPage.tsx'
@@ -50,9 +50,14 @@ export function createRoutes(groups: SectionGroup[]): RouteObject[] {
             // Empty pages: each section's own story fills its page
             ...groups
               .flatMap((group) => group.sections)
-              .map(({ path, title }) => ({ path, element: <Page title={title} /> })),
-            // S-10 shows this page in place of a section that the user may not open
-            { path: '/forbidden', element: <ForbiddenPage /> },
+              .map(({ path, title, access }) => ({
+                path,
+                element: (
+                  <RequireAccess access={access}>
+                    <Page title={title} />
+                  </RequireAccess>
+                ),
+              })),
             { path: '*', element: <NotFoundPage /> },
           ],
         },

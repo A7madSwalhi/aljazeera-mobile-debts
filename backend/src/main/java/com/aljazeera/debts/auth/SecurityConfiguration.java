@@ -18,7 +18,8 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
  * Every /api address needs a signed-in user unless it is listed here. The sessions are in
- * PostgreSQL (Spring Session), and {@link SessionUsers} finds the user of each one.
+ * PostgreSQL (Spring Session), and {@link SessionUsers} finds the user of each one. What the user
+ * may do there is checked by {@link AccessCheck}.
  */
 @Configuration(proxyBeanMethods = false)
 class SecurityConfiguration {

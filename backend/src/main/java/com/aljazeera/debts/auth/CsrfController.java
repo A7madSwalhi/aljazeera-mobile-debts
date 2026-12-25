@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 class CsrfController {
 
   @GetMapping("/api/auth/csrf")
+  @Access(Permission.PUBLIC)
   CsrfAnswer csrf(CsrfToken token) {
     return new CsrfAnswer(token.getHeaderName(), token.getToken());
   }

@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef } from 'react'
 import { NavLink } from 'react-router'
+import { can } from '../permissions.ts'
 import type { SectionGroup } from '../sections.ts'
+import { useCurrentUser } from '../session.ts'
 import { Logo } from './Logo.tsx'
 import { UserArea } from './UserArea.tsx'
 
@@ -15,6 +17,7 @@ type SidebarProps = {
 
 /** Fixed beside the page on wide screens, and a top bar with a menu button below that. */
 export function Sidebar({ groups, open, onToggle, onClose, onChoose }: SidebarProps) {
+  const user = useCurrentUser()
   const menuId = useId()
   const button = useRef<HTMLButtonElement>(null)
 
@@ -49,9 +52,15 @@ export function Sidebar({ groups, open, onToggle, onClose, onChoose }: SidebarPr
           aria-label="الأقسام"
           className={`${open ? 'grid' : 'hidden'} basis-full grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-4 desktop:flex desktop:basis-auto desktop:flex-col desktop:gap-3`}
         >
-          {groups.map((group) => (
-            <Group key={group.title} group={group} onChoose={onChoose} />
-          ))}
+          {groups
+            .map(({ title, sections }) => ({
+              title,
+              sections: sections.filter(({ access }) => can(user, access)),
+            }))
+            .filter(({ sections }) => sections.length > 0)
+            .map((group) => (
+              <Group key={group.title} group={group} onChoose={onChoose} />
+            ))}
         </nav>
         <UserArea
           className={`${open ? 'block' : 'hidden'} basis-full desktop:mt-auto desktop:block desktop:basis-auto`}
