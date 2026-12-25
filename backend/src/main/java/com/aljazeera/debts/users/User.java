@@ -94,6 +94,12 @@ public class User {
     lockedUntil = null;
   }
 
+  /** The user chose it, so it is no longer temporary. Lock the row first. */
+  public void changePassword(String passwordHash) {
+    this.passwordHash = passwordHash;
+    mustChangePassword = false;
+  }
+
   public Long getId() {
     return id;
   }

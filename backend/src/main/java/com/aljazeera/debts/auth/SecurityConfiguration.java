@@ -11,6 +11,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
@@ -55,6 +56,8 @@ class SecurityConfiguration {
                 .permitAll())
         .securityContext(context -> context.securityContextRepository(sessionUsers))
         .csrf(csrf -> csrf.csrfTokenRepository(csrfTokenRepository))
+        // First, so the answer does not depend on what the user may do
+        .addFilterBefore(new PasswordChangeFilter(exceptionResolver), AuthorizationFilter.class)
         // The same error format as the controllers, from ApiExceptionHandler
         .exceptionHandling(errors ->
             errors
