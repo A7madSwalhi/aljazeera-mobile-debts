@@ -2,11 +2,9 @@ package com.aljazeera.debts.customers;
 
 import com.aljazeera.debts.common.BaseRepository;
 import com.aljazeera.debts.common.TypedText;
-import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
@@ -53,9 +51,13 @@ public interface CustomerRepository extends BaseRepository<Customer, Long> {
   /** The first other customer with this phone. */
   Optional<Customer> findFirstByPhoneAndIdNotOrderById(String phone, Long id);
 
-  /** Until the transaction ends, everyone else who asks for this customer the same way waits. */
-  @Lock(LockModeType.PESSIMISTIC_WRITE)
-  @Query("SELECT c FROM Customer c WHERE c.id = :id")
+  /**
+   * The first step of everything that changes the balance or the status of a customer. Until the
+   * transaction ends, everyone else who asks the same way waits, and so does a new invoice or
+   * payment, because of its foreign key. Native, because the PESSIMISTIC_WRITE of Hibernate is FOR
+   * NO KEY UPDATE, which lets the invoice in.
+   */
+  @Query(value = "SELECT * FROM customers WHERE id = :id FOR UPDATE", nativeQuery = true)
   Optional<Customer> findByIdForUpdate(Long id);
 
   /**

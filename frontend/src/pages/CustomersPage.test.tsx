@@ -24,6 +24,7 @@ const omar: Customer = {
   invoiceCount: 0,
   remaining: '0.000',
 }
+const hiba: Customer = { ...omar, id: 6, fullName: 'هبة ناصر', active: true }
 const admin: CurrentUser = {
   id: 1,
   username: 'owner',
@@ -40,12 +41,14 @@ let sent: { method?: string; path: string; body: unknown }[]
 /** The q and page of every list that was asked for. */
 let asked: string[]
 let total: number
+let customers: Customer[]
 const scrollIntoView = vi.fn()
 
 beforeEach(() => {
   sent = []
   asked = []
   total = 2
+  customers = [khaled, omar]
   changeAnswer = () => new Response(null, { status: 204 })
   Element.prototype.scrollIntoView = scrollIntoView
   vi.stubGlobal('fetch', fetchMock)
@@ -57,7 +60,7 @@ beforeEach(() => {
       const q = url.searchParams.get('q')!
       const page = Number(url.searchParams.get('page'))
       asked.push(`${q}|${page}`)
-      const items = [khaled, omar].filter((customer) => customer.fullName.includes(q))
+      const items = customers.filter((customer) => customer.fullName.includes(q))
       return Response.json({ items, page, size: 20, total: Math.min(total, items.length * 100) })
     }
     sent.push({ method: init?.method, path: url.pathname, body: JSON.parse(String(init?.body)) })
@@ -277,6 +280,123 @@ it.each(['إضافة زبون', 'تعديل عمر زيدان'])('goes back to t
   await click('رجوع')
   expect(button(name)).toHaveFocus()
   expect(sent).toEqual([])
+})
+
+async function editHiba() {
+  customers = [khaled, hiba, omar]
+  await open()
+  await click('تعديل هبة ناصر')
+}
+
+it('deactivates a customer after a question inside the form', async () => {
+  await editHiba()
+  expect(button('إيقاف الزبون')).toHaveAccessibleDescription(
+    'الزبون الموقوف لا تُسجل له فواتير جديدة، وحسابه القديم يبقى محفوظًا.',
+  )
+  await click('إيقاف الزبون')
+  expect(screen.getByText('متأكد من إيقاف هبة ناصر؟')).toHaveFocus()
+  // A second Enter answers nothing
+  await userEvent.keyboard('{Enter}')
+  expect(sent).toEqual([])
+
+  customers = [khaled, { ...hiba, active: false }, omar]
+  await click('نعم، أوقفه')
+  const message = await screen.findByText('أُوقف هبة ناصر')
+  expect(message.closest('[tabindex]')).toHaveFocus()
+  expect(sent).toEqual([
+    { method: 'POST', path: '/api/customers/6/status', body: { active: false } },
+  ])
+  expect(screen.queryByRole('heading', { name: 'تعديل بيانات الزبون' })).not.toBeInTheDocument()
+  await waitFor(() => expect(screen.getByRole('row', { name: /هبة/ })).toHaveTextContent('موقوف'))
+})
+
+it('activates a customer after a question', async () => {
+  await open()
+  await click('تعديل عمر زيدان')
+  expect(screen.getByText('الزبون موقوف حاليًا.')).toBeInTheDocument()
+  await click('تفعيل الزبون')
+  expect(screen.getByText('متأكد من تفعيل عمر زيدان؟')).toHaveFocus()
+  await click('نعم، فعّله')
+  expect(await screen.findByText('فُعّل عمر زيدان')).toBeInTheDocument()
+  expect(sent[0].body).toEqual({ active: true })
+})
+
+it('stays on the same search after a change of status', async () => {
+  customers = [khaled, hiba, omar]
+  await open()
+  await userEvent.type(field('بحث في الزبائن'), 'هبة')
+  await waitFor(() => expect(asked).toHaveLength(2))
+  await click('تعديل هبة ناصر')
+  await click('إيقاف الزبون')
+  await click('نعم، أوقفه')
+  await waitFor(() => expect(asked).toEqual(['|0', 'هبة|0', 'هبة|0']))
+  expect(field('بحث في الزبائن')).toHaveValue('هبة')
+})
+
+it('changes nothing after "no" and goes back to the button', async () => {
+  await editHiba()
+  await click('إيقاف الزبون')
+  await click('لا')
+  expect(button('إيقاف الزبون')).toHaveFocus()
+  expect(screen.queryByText('متأكد من إيقاف هبة ناصر؟')).not.toBeInTheDocument()
+  expect(sent).toEqual([])
+})
+
+it('does not answer with the second half of a double click', async () => {
+  await editHiba()
+  await click('إيقاف الزبون')
+  fireEvent.click(button('نعم، أوقفه'), { detail: 2 })
+  fireEvent.click(button('لا'), { detail: 2 })
+  await act(async () => {})
+  expect(sent).toEqual([])
+  expect(screen.getByText('متأكد من إيقاف هبة ناصر؟')).toBeInTheDocument()
+})
+
+it('sends one change for two clicks, and no save beside it', async () => {
+  let answer: (response: Response) => void = () => {}
+  changeAnswer = () => new Promise((resolve) => (answer = resolve))
+  await editHiba()
+  await click('إيقاف الزبون')
+  await click('نعم، أوقفه')
+  await click('نعم، أوقفه')
+  await save()
+  await userEvent.type(field('اسم الزبون'), '{Enter}')
+  await waitFor(() => expect(sent).toHaveLength(1))
+  answer(new Response(null, { status: 204 }))
+  expect(await screen.findByText('أُوقف هبة ناصر')).toBeInTheDocument()
+  expect(sent).toHaveLength(1)
+})
+
+it.each(['320.000', '0.001'])('does not offer to deactivate who owes %s', async (remaining) => {
+  customers = [{ ...khaled, remaining }]
+  await open()
+  await click('تعديل خالد النمر')
+  expect(button('إيقاف الزبون')).toBeDisabled()
+  expect(button('إيقاف الزبون')).toHaveAccessibleDescription(
+    `لا يمكن إيقافه لأن عليه ${remaining} د.أ.`,
+  )
+})
+
+it('shows the refusal of the server and loads the list again', async () => {
+  const detail = 'لا يمكن إيقاف هبة ناصر لأن عليه 5.000 د.أ'
+  changeAnswer = () => Response.json({ code: 'CUSTOMER_HAS_BALANCE', detail }, { status: 422 })
+  await editHiba()
+  await userEvent.type(field('العنوان (اختياري)'), 'صويلح')
+  await click('إيقاف الزبون')
+  await click('نعم، أوقفه')
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent(detail)
+  expect(alert.closest('[tabindex]')).toHaveFocus()
+  expect(field('العنوان (اختياري)')).toHaveValue('صويلح')
+  await waitFor(() => expect(asked).toHaveLength(2))
+  await click('إيقاف الزبون')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+it('has no button for the status in the table or for a new customer', async () => {
+  await open()
+  await click('إضافة زبون')
+  expect(screen.queryByRole('button', { name: /إيقاف|تفعيل/ })).not.toBeInTheDocument()
 })
 
 it.each([

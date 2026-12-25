@@ -19,7 +19,7 @@ import { CustomerForm, type Customer } from './CustomerForm.tsx'
 /** After the last key, so that a word is one request. */
 const SEARCH_DELAY = 300
 
-/** Finding, adding and editing customers. */
+/** Finding, adding, editing and deactivating customers. */
 export function CustomersPage({ title }: { title: string }) {
   const canAdd = usePermission('CUSTOMERS:create')
   const canEdit = usePermission('CUSTOMERS:edit')
@@ -54,16 +54,26 @@ export function CustomersPage({ title }: { title: string }) {
     if (back instanceof HTMLElement) back.focus()
   }
 
-  function saved(fullName: string) {
+  /** Closes the form. The message is at the top, so the focus also brings it into view. */
+  function done(text: string) {
     flushSync(() => {
-      setMessage(`${editing === 'new' ? 'أُضيف' : 'حُفظ تعديل'} ${fullName}`)
+      setMessage(text)
       setEditing(null)
     })
-    // At the top of the page, so the focus also brings it into view
     messageBox.current?.focus()
+  }
+
+  function saved(fullName: string) {
+    done(`${editing === 'new' ? 'أُضيف' : 'حُفظ تعديل'} ${fullName}`)
     clearTimeout(typing.current)
     setText('')
     search('', 0)
+  }
+
+  /** The list stays on the same search and page, and shows the new status. */
+  function statusChanged({ active, fullName }: Customer) {
+    done(`${active ? 'أُوقف' : 'فُعّل'} ${fullName}`)
+    reload()
   }
 
   function openPage(page: number) {
@@ -96,6 +106,8 @@ export function CustomersPage({ title }: { title: string }) {
           customer={editing === 'new' ? undefined : editing}
           onClose={close}
           onSaved={saved}
+          onStatusChanged={() => editing !== 'new' && statusChanged(editing)}
+          onStatusRefused={reload}
         />
       )}
       <Card flush>

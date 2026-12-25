@@ -6,6 +6,7 @@ import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
 import { Field } from '../components/Field.tsx'
 import { checkAddress, checkCustomerName, checkPhone, normalizePhone } from '../customer-rules.ts'
+import { CustomerStatus } from './CustomerStatus.tsx'
 
 /** A line of GET /api/customers. */
 export type Customer = {
@@ -27,10 +28,19 @@ type CustomerFormProps = {
   /** Undefined for a new customer. */
   customer?: Customer
   onSaved: (fullName: string) => void
+  /** The customer was deactivated or activated. */
+  onStatusChanged: () => void
+  onStatusRefused: () => void
   onClose: () => void
 }
 
-export function CustomerForm({ customer, onSaved, onClose }: CustomerFormProps) {
+export function CustomerForm({
+  customer,
+  onSaved,
+  onStatusChanged,
+  onStatusRefused,
+  onClose,
+}: CustomerFormProps) {
   const form = useRef<HTMLFormElement>(null)
   const warningBox = useRef<HTMLDivElement>(null)
   const saving = useRef(false)
@@ -63,9 +73,21 @@ export function CustomerForm({ customer, onSaved, onClose }: CustomerFormProps) 
     form.current?.querySelector<HTMLElement>('[aria-invalid]')?.focus()
   }
 
+  async function request(work: () => Promise<void>) {
+    // A ref, because a second Enter arrives before the state changes
+    if (saving.current) return
+    saving.current = true
+    setBusy(true)
+    try {
+      await work()
+    } finally {
+      saving.current = false
+      setBusy(false)
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault()
-    // A ref, because a second Enter arrives before the state changes
     if (saving.current) return
     const found: Errors = {
       fullName: checkCustomerName(values.fullName),
@@ -83,29 +105,26 @@ export function CustomerForm({ customer, onSaved, onClose }: CustomerFormProps) 
       address: values.address.trim() || null,
       confirmed: warning ? [warning.name] : [],
     }
-    saving.current = true
-    setBusy(true)
-    try {
-      await (customer
-        ? api.put(`/api/customers/${customer.id}`, body)
-        : api.post('/api/customers', body))
-      onSaved(fullName)
-    } catch (error) {
-      if (!(error instanceof ApiError)) throw error
-      if (error.warning) {
-        const asked = { name: error.warning, text: error.message }
-        flushSync(() => setWarning(asked))
-        // Away from the field and the button, so that a second Enter cannot accept it unread
-        warningBox.current?.focus()
-        return
+    await request(async () => {
+      try {
+        await (customer
+          ? api.put(`/api/customers/${customer.id}`, body)
+          : api.post('/api/customers', body))
+        onSaved(fullName)
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error
+        if (error.warning) {
+          const asked = { name: error.warning, text: error.message }
+          flushSync(() => setWarning(asked))
+          // Away from the field and the button, so that a second Enter cannot accept it unread
+          warningBox.current?.focus()
+          return
+        }
+        showErrors(error.errors)
+        // The message of a field is under it already
+        if (!Object.keys(error.errors).some((name) => name in values)) setFailure(error.message)
       }
-      showErrors(error.errors)
-      // The message of a field is under it already
-      if (!Object.keys(error.errors).some((name) => name in values)) setFailure(error.message)
-    } finally {
-      saving.current = false
-      setBusy(false)
-    }
+    })
   }
 
   return (
@@ -138,6 +157,15 @@ export function CustomerForm({ customer, onSaved, onClose }: CustomerFormProps) 
           </Button>
         </div>
       </form>
+      {customer && (
+        <CustomerStatus
+          customer={customer}
+          busy={busy}
+          request={request}
+          onChanged={onStatusChanged}
+          onRefused={onStatusRefused}
+        />
+      )}
     </Card>
   )
 }
