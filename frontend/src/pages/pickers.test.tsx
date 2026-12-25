@@ -25,6 +25,7 @@ const product = (id: number, name: string, barcode: string | null = null): Produ
   faceValue: null,
   defaultPrice: '199.000',
   active: true,
+  image: null,
 })
 const a17 = product(1, 'Samsung Galaxy A17', '6251001')
 const a17Case = product(2, 'غطاء Galaxy A17', '62510011')
