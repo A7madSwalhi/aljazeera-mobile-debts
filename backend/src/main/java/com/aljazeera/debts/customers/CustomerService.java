@@ -11,14 +11,18 @@ import com.aljazeera.debts.common.FieldErrors;
 import com.aljazeera.debts.common.PageView;
 import com.aljazeera.debts.common.TypedText;
 import com.aljazeera.debts.common.Warning;
+import com.aljazeera.debts.invoices.InvoiceBalanceRepository;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Finding, adding and editing customers (UC-02). A change locks the row of its customer and then
- * the table, always in this order, so that two changes never wait for each other.
+ * Finding, adding, editing and deactivating customers (UC-02). A change locks the row of its
+ * customer first. One that depends on the other customers then locks the table, always in this
+ * order, so that two changes never wait for each other.
  */
 @Service
 class CustomerService {
@@ -27,11 +31,17 @@ class CustomerService {
   private static final long NOT_SAVED_YET = 0;
 
   private final CustomerRepository customers;
+  private final InvoiceBalanceRepository balances;
   private final AuditService auditService;
   private final Clock clock;
 
-  CustomerService(CustomerRepository customers, AuditService auditService, Clock clock) {
+  CustomerService(
+      CustomerRepository customers,
+      InvoiceBalanceRepository balances,
+      AuditService auditService,
+      Clock clock) {
     this.customers = customers;
+    this.balances = balances;
     this.auditService = auditService;
     this.clock = clock;
   }
@@ -66,16 +76,52 @@ class CustomerService {
   @Transactional
   void update(Long actorId, Long id, CustomerRequest request) {
     CustomerRequest checked = check(request);
-    Customer customer =
-        customers
-            .findByIdForUpdate(id)
-            .orElseThrow(() ->
-                new ApiException(HttpStatus.NOT_FOUND, "CUSTOMER_NOT_FOUND", "الزبون غير موجود"));
+    Customer customer = lock(id);
     customers.lockTable();
     warnOfDuplicatePhone(checked, id);
     AuditValues before = describe(customer);
     customer.edit(checked.fullName(), checked.phone(), checked.address());
     record(actorId, AuditAction.UPDATE, customer, before, describe(customer));
+  }
+
+  /** Asking for the status that the customer already has changes nothing. */
+  @Transactional
+  void changeStatus(Long actorId, Long id, boolean active) {
+    Customer customer = lock(id);
+    if (customer.isActive() == active) {
+      return;
+    }
+    if (!active) {
+      refuseIfOwing(customer);
+    }
+    customer.setActive(active);
+    record(
+        actorId,
+        active ? AuditAction.ACTIVATE : AuditAction.DEACTIVATE,
+        customer,
+        AuditValues.of("active", !active),
+        AuditValues.of("active", active));
+  }
+
+  private Customer lock(Long id) {
+    return customers
+        .findByIdForUpdate(id)
+        .orElseThrow(
+            () -> new ApiException(HttpStatus.NOT_FOUND, "CUSTOMER_NOT_FOUND", "الزبون غير موجود"));
+  }
+
+  /** BR-09. Read after the lock, so an invoice that was being saved is already counted. */
+  private void refuseIfOwing(Customer customer) {
+    BigDecimal balance = balances.customerBalance(customer.getId());
+    if (balance.signum() > 0) {
+      throw new ApiException(
+          HttpStatus.UNPROCESSABLE_CONTENT,
+          "CUSTOMER_HAS_BALANCE",
+          "لا يمكن إيقاف %s لأن عليه %s د.أ"
+              .formatted(
+                  customer.getFullName(),
+                  balance.setScale(3, RoundingMode.UNNECESSARY).toPlainString()));
+    }
   }
 
   /** The same request with clean values. An empty address becomes null. */
