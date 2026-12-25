@@ -42,7 +42,7 @@
 
 المستودع: [A7madSwalhi/aljazeera-mobile-debts](https://github.com/A7madSwalhi/aljazeera-mobile-debts). هذه الخطوات مرة واحدة فقط.
 
-تحتاج: Git، وDocker Desktop، وClaude Code، و[GitHub CLI](https://cli.github.com) بعد:
+تحتاج: Git، وDocker، وClaude Code، و[GitHub CLI](https://cli.github.com) بعد:
 
 ```bash
 gh auth login
@@ -66,7 +66,7 @@ bash scripts/github-setup.sh             # إنشاء الـ issues وإعداد
 claude
 ```
 
-على Windows شغّل الأوامر من Git Bash. ثم داخل Claude:
+ثم داخل Claude:
 
 ```
 /story S-01
