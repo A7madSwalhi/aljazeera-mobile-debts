@@ -1,41 +1,103 @@
-import type { RouteObject } from 'react-router'
-import { ErrorState } from './components/states.tsx'
+import type { ComponentType } from 'react'
+import { redirect, type RouteObject } from 'react-router'
+import { api } from './api/client.ts'
+import { LoadingState } from './components/states.tsx'
+import { FirstSection } from './layout/FirstSection.tsx'
 import { Layout } from './layout/Layout.tsx'
 import { Page } from './layout/Page.tsx'
-import { ForbiddenPage } from './pages/ForbiddenPage.tsx'
+import { RequireAccess } from './layout/RequireAccess.tsx'
+import { RouteError } from './layout/RouteError.tsx'
+import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx'
+import { LoginPage } from './pages/LoginPage.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
+import { SetupPage } from './pages/SetupPage.tsx'
+import { UsersPage } from './pages/UsersPage.tsx'
 import type { SectionGroup } from './sections.ts'
+import {
+  APP_ROUTE,
+  loadUser,
+  LOGIN_PATH,
+  loginPathFrom,
+  PASSWORD_PATH,
+  passwordPathFrom,
+  requestedPage,
+} from './session.ts'
 
-export const LOGIN_PATH = '/login'
+const SETUP_PATH = '/setup'
+
+/** The pages built so far. The other sections stay empty until their own story. */
+const pages: Record<string, ComponentType<{ title: string }>> = {
+  '/users': UsersPage,
+}
+
+async function isSetupRequired(signal: AbortSignal) {
+  return (await api.get<{ required: boolean }>('/api/setup', signal)).required
+}
+
+/** Without a session every page leads to the login, and with a temporary password to its change. */
+async function openWithUser({ request }: { request: Request }) {
+  const user = await loadUser(request.signal)
+  if (!user) return redirect(loginPathFrom(new URL(request.url)))
+  return user.mustChangePassword ? redirect(passwordPathFrom(new URL(request.url))) : user
+}
+
+/** Open to every user, a temporary password or not. */
+async function openPassword({ request }: { request: Request }) {
+  return (await loadUser(request.signal)) ?? redirect(loginPathFrom(new URL(request.url)))
+}
+
+/** Without any account the login leads to the setup, and so does every other page. */
+async function openWithoutUser({ request }: { request: Request }) {
+  // First, because the server answers nothing else to a user with a temporary password
+  if (await loadUser(request.signal)) return redirect(requestedPage(new URL(request.url).search))
+  return (await isSetupRequired(request.signal)) ? redirect(SETUP_PATH) : null
+}
+
+/** With an account, the setup is closed for good. */
+async function openBeforeSetup({ request }: { request: Request }) {
+  if (await loadUser(request.signal)) return redirect('/')
+  return (await isSetupRequired(request.signal)) ? null : redirect(LOGIN_PATH)
+}
 
 export function createRoutes(groups: SectionGroup[]): RouteObject[] {
   return [
     {
-      errorElement: (
-        <ErrorState message="حدث خطأ غير متوقع." onRetry={() => window.location.reload()} />
-      ),
+      errorElement: <RouteError />,
+      hydrateFallbackElement: <LoadingState />,
       children: [
         {
+          id: APP_ROUTE,
+          loader: openWithUser,
+          // On every navigation: the session may have ended, or an ADMIN may have changed the user
+          shouldRevalidate: () => true,
           element: <Layout groups={groups} />,
           children: [
-            // Empty pages: each section's own story fills its page
             ...groups
               .flatMap((group) => group.sections)
-              .map(({ path, title }) => ({ path, element: <Page title={title} /> })),
-            // S-10 shows this page in place of a section that the user may not open
-            { path: '/forbidden', element: <ForbiddenPage /> },
+              .map(({ path, title, access }) => {
+                const Content = pages[path] ?? Page
+                return {
+                  path,
+                  element: (
+                    <RequireAccess
+                      access={access}
+                      otherwise={path === '/' ? <FirstSection groups={groups} /> : undefined}
+                    >
+                      <Content title={title} />
+                    </RequireAccess>
+                  ),
+                }
+              }),
             { path: '*', element: <NotFoundPage /> },
           ],
         },
-        // Placeholder until S-07
         {
-          path: LOGIN_PATH,
-          element: (
-            <main className="p-8">
-              <Page title="تسجيل الدخول" />
-            </main>
-          ),
+          path: SETUP_PATH,
+          loader: openBeforeSetup,
+          element: <SetupPage loginPath={LOGIN_PATH} />,
         },
+        { path: PASSWORD_PATH, loader: openPassword, element: <ChangePasswordPage /> },
+        { path: LOGIN_PATH, loader: openWithoutUser, element: <LoginPage /> },
       ],
     },
   ]

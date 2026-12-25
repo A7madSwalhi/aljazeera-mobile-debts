@@ -62,10 +62,13 @@ bash scripts/deploy-local.sh build      # بناء من الكود الموجو�
 ```bash
 docker compose ps                    # الحالة
 docker compose logs -f app           # السجلات
+docker compose exec app reset-admin ahmad   # كلمة سر مؤقتة لحساب ADMIN اسمه ahmad
 docker compose stop                  # إيقاف مع بقاء البيانات
 docker compose up -d --no-build      # تشغيل النسخة الحالية
 docker image prune -a                # حذف الصور غير المستخدمة
 ```
+
+شرح `reset-admin` في [دليل الصيانة](../08-maintenance/README.md).
 
 **لا تستخدم `docker compose down -v`**، لأنه يحذف قاعدة البيانات والصور.
 
@@ -92,7 +95,7 @@ bash scripts/deploy-local.sh <tag القديم>
 
 ## التثبيت دون إنترنت
 
-من صفحة Releases نزّل `aljazeera-mobile-debts-1.0.0.tar.gz` و`compose.yaml` و`.env.example`:
+من صفحة Releases نزّل `aljazeera-mobile-debts-1.0.0.tar.gz` و`compose.yaml` و`default.env.example`. الأخير هو `.env.example`، لأن GitHub يغيّر اسم الملف الذي يبدأ بنقطة. انسخه إلى `.env` واكتب `DB_PASSWORD`:
 
 ```bash
 docker load -i aljazeera-mobile-debts-1.0.0.tar.gz

@@ -1,0 +1,87 @@
+# خدمة سجل العمليات
+
+`AuditService` في حزمة `audit` هي الطريق الوحيد للكتابة في `audit_logs`. كل story تغيّر بيانات تستدعيها داخل الـ transaction نفسها.
+
+## الاستدعاء
+
+```java
+@Transactional
+public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
+  Product product = ...;
+  AuditValues before = AuditValues.of("defaultPrice", product.getDefaultPrice());
+  // التعديل
+  auditService.record(
+      AuditActor.user(actorId),
+      AuditAction.UPDATE,
+      AuditEntityType.PRODUCT,
+      productId,
+      before,
+      AuditValues.of("defaultPrice", newPrice));
+}
+```
+
+- خذ قيم `before` قبل التعديل. أسماء الحقول camelCase مثل الـ API، ويترجمها S-32 إلى العربية.
+- مرّر كل الحقول القابلة للتعديل، والخدمة تحفظ ما تغيّر منها فقط. `with(field, value)` يضيف حقلًا ويقبل `null`.
+- الإضافة: `before` هو `AuditValues.none()`. الحذف: `after` هو `AuditValues.none()`.
+- الإلغاء والتصحيح: السبب والبديل يُكتبان في `after`.
+- `UPDATE` لم يغيّر شيئًا لا يُسجل. باقي العمليات تُسجل دائمًا، ولو دون قيم.
+
+## ما تضمنه الخدمة
+
+- ترفض العمل دون transaction مفتوحة (`MANDATORY`). إذا فشلت كتابة السجل يُلغى التغيير، حتى لو أخفى الكود الخطأ.
+- المبلغ (`BigDecimal`) يُحفظ نصًا بثلاث منازل، و`5` تساوي `5.000`. أكثر من ثلاث منازل يُرفض.
+- الأنواع المقبولة: نص، وboolean، وعدد صحيح، و`BigDecimal`، وenum، وUUID، و`LocalDate` و`LocalTime` و`Instant`، وقائمة أو map أو `AuditValues` منها. غير ذلك يُرفض، ومنه double وأي entity كاملة.
+- في الـ map المتداخلة تُحفظ الحقول المتغيرة فقط. القائمة تُحفظ كاملة إذا تغيّر أي عنصر فيها.
+- أي حقل يدل اسمه على كلمة سر أو hash أو token أو جلسة أو cookie يُحذف، على أي عمق، إلا إذا كانت قيمته boolean مثل `mustChangePassword`. وأي نص فيه BCrypt hash يُحذف مهما كان اسمه.
+
+الخدمة لا تستطيع معرفة كلمة سر مكتوبة كنص عادي في حقل باسم بريء مثل `notes`، فلا تمرّرها.
+
+## من قام بالعملية
+
+| الحالة | القيمة |
+| --- | --- |
+| مستخدم داخل، أو دخول ناجح أو فاشل أو قفل لحساب موجود | `AuditActor.user(id)` |
+| دخول باسم غير موجود، والإعداد الأول، وأمر `reset-admin`، والنسخ التلقائي، والاستعادة | `AuditActor.none()` |
+
+الخدمة لا تعرف Spring Security. خذ الـ id في الـ controller من `@AuthenticationPrincipal CurrentUser user` ومرّره. الدخول الفاشل يُسجل ثم تنتهي الـ transaction بـ commit، ويُرمى الخطأ بعدها.
+
+- `LOGIN` و`LOGIN_FAILED` دون قيم. المحاولة أثناء القفل أو لمستخدم موقوف تُسجل `LOGIN_FAILED` أيضًا.
+- تعديل مستخدم يُسجل `UPDATE` وفيه `username` و`fullName` و`role` و`permissions`، والمتغير منها فقط. كلمة السر المؤقتة تُسجل وحدها `PASSWORD_CHANGE`، ويظهر أن ADMIN عيّنها لأن من قام بالعملية ليس صاحب الحساب.
+- المحاولة الخامسة تُسجل `LOGIN_FAILED` ثم `LOCK` مع `lockedUntil`.
+- كلمة السر الحالية الخاطئة في صفحة تغييرها لا تُسجل وحدها، لأنها ليست دخولًا. إذا قفلت الحساب يُسجل `LOCK` فقط، فقد يظهر القفل وقبله أقل من خمس `LOGIN_FAILED`.
+- الدخول باسم غير موجود يُسجل دون الاسم المكتوب ودون `entity_id`، لأن البعض يكتب كلمة سره في خانة الاسم بالخطأ.
+
+## العمليات (`AuditAction`)
+
+| القيمة | المعنى | تُستخدم مع |
+| --- | --- | --- |
+| CREATE | إضافة | كل الأنواع عدا SETTINGS |
+| UPDATE | تعديل، ومنه السعر والصورة والدور والصلاحيات | CUSTOMER, CATEGORY, PRODUCT, USER, SETTINGS |
+| DEACTIVATE | إيقاف | CUSTOMER, PRODUCT, USER |
+| ACTIVATE | إعادة تفعيل | CUSTOMER, PRODUCT, USER |
+| DELETE | حذف تصنيف فارغ | CATEGORY |
+| VOID | إلغاء | INVOICE, PAYMENT |
+| CORRECT | تصحيح، ويُسجل على العملية القديمة | INVOICE, PAYMENT |
+| LOGIN | دخول ناجح | USER |
+| LOGIN_FAILED | دخول فاشل | USER |
+| LOCK | قفل الحساب | USER |
+| PASSWORD_CHANGE | تغيير كلمة السر أو تعيين كلمة مؤقتة | USER |
+| RESTORE | استعادة نسخة | BACKUP |
+
+## الأنواع (`AuditEntityType`)
+
+CUSTOMER وCATEGORY وPRODUCT وINVOICE وPAYMENT وUSER وSETTINGS وBACKUP. الرصيد الافتتاحي نوعه INVOICE، ويميّزه الحقل `type`.
+
+القيم مخزنة كنص في سجل لا يُعدّل، فلا يُغيّر اسم قيمة مستخدمة. قيمة جديدة تُضاف في الـ enum وفي هذا الملف.
+
+## الوقت
+
+`Clock` واحد في `common/ClockConfiguration` بتوقيت `Asia/Amman`. احقنه في أي خدمة: `LocalDate.now(clock)` هو "اليوم"، و`clock.instant()` لوقت الإنشاء. لا تستخدم `Instant.now()` أو `LocalDate.now()` دون `clock`. في الاختبار:
+
+```java
+@TestBean private Clock clock;
+
+static Clock clock() {
+  return Clock.fixed(Instant.parse("2026-12-25T09:30:00Z"), ClockConfiguration.ZONE);
+}
+```

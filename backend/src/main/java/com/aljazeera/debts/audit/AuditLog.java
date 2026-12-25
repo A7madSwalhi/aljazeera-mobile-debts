@@ -3,6 +3,8 @@ package com.aljazeera.debts.audit;
 import com.aljazeera.debts.users.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -29,11 +31,13 @@ public class AuditLog {
   @JoinColumn(name = "user_id")
   private User user;
 
+  @Enumerated(EnumType.STRING)
   @Column(name = "action", length = 30, nullable = false)
-  private String action;
+  private AuditAction action;
 
+  @Enumerated(EnumType.STRING)
   @Column(name = "entity_type", length = 30, nullable = false)
-  private String entityType;
+  private AuditEntityType entityType;
 
   @Column(name = "entity_id")
   private Long entityId;
@@ -53,10 +57,11 @@ public class AuditLog {
   /** For JPA. */
   protected AuditLog() {}
 
-  public AuditLog(
+  /** Only {@link AuditService} creates logs. */
+  AuditLog(
       User user,
-      String action,
-      String entityType,
+      AuditAction action,
+      AuditEntityType entityType,
       Long entityId,
       String oldValues,
       String newValues,
@@ -78,11 +83,11 @@ public class AuditLog {
     return user;
   }
 
-  public String getAction() {
+  public AuditAction getAction() {
     return action;
   }
 
-  public String getEntityType() {
+  public AuditEntityType getEntityType() {
     return entityType;
   }
 

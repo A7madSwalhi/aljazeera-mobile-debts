@@ -40,9 +40,16 @@ const statusMessages: Record<number, string> = {
 
 let unauthorizedHandler = () => {}
 
-/** Called on every 401, to open the login page. */
+/** Called when a request needs a session and there is none, to open the login page. */
 export function onUnauthorized(handler: () => void) {
   unauthorizedHandler = handler
+}
+
+let passwordChangeHandler = () => {}
+
+/** Called when the server refuses a request until the user changes a temporary password. */
+export function onPasswordChangeRequired(handler: () => void) {
+  passwordChangeHandler = handler
 }
 
 export const api = {
@@ -86,8 +93,11 @@ async function send<T>(
   }
 
   if (!response.ok) {
-    if (response.status === 401) unauthorizedHandler()
-    throw toApiError(response.status, text)
+    // The pages ask for the user before they open, and go to the login themselves
+    if (response.status === 401 && path !== '/api/auth/me') unauthorizedHandler()
+    const error = toApiError(response.status, text)
+    if (error.code === 'PASSWORD_CHANGE_REQUIRED') passwordChangeHandler()
+    throw error
   }
   if (text === '') return undefined as T
   try {

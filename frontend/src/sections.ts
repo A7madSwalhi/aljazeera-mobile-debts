@@ -1,11 +1,11 @@
-type Resource = 'CUSTOMERS' | 'PRODUCTS' | 'INVOICES' | 'PAYMENTS' | 'REPORTS' | 'AUDIT_LOGS'
+import type { Access } from './permissions.ts'
 
 export type Section = {
   path: string
   /** The name in the menu and the page title. */
   title: string
-  /** Who may open it (docs/02-requirements/permissions.md). Checked from S-10 on. */
-  access: 'ADMIN' | `${Resource}:${'view' | 'create'}`
+  /** Who sees it in the menu and may open it. */
+  access: Access
   /** Path of a 24×24 line icon. */
   icon: string
 }

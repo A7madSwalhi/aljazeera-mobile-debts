@@ -5,6 +5,8 @@
 | [database.md](database.md) | الجداول والعلاقات والقيود |
 | [api.md](api.md) | نقاط الـ REST API |
 | [sequences.md](sequences.md) | تسلسل العمليات المالية والدخول |
+| [audit.md](audit.md) | خدمة سجل العمليات: طريقة الاستدعاء، وقائمة العمليات والأنواع |
+| [access.md](access.md) | فحص الصلاحيات: كيف تعلنها نقطة API أو صفحة أو زر |
 | [security.md](security.md) | الدخول والجلسات وحماية البيانات |
 
 ## التقنيات المعتمدة
@@ -25,7 +27,7 @@
 
 ## البنية
 
-تطبيق واحد. الـ backend يخدم الـ API تحت `/api` وملفات الواجهة المبنية من المنفذ نفسه، فلا نحتاج CORS. روابط الصفحات مثل `/customers` تعيد `index.html`، أما `/api` و`/actuator` والملفات غير الموجودة فتبقى 404.
+تطبيق واحد. الـ backend يخدم الـ API تحت `/api` وملفات الواجهة المبنية من المنفذ نفسه، فلا نحتاج CORS. روابط الصفحات مثل `/customers` تعيد `index.html`، أما `/actuator` والملفات غير الموجودة فتبقى 404، و`/api` لا يعيد الصفحة أبدًا.
 
 ```
 backend/    Spring Boot، الحزم حسب الميزة: auth, users, customers, products, invoices, payments, reports, audit, settings, backup, common

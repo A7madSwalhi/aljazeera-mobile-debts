@@ -24,6 +24,8 @@ RUN apk add --no-cache tzdata && adduser -D -u 10001 app && mkdir -p /data/image
 ENV TZ=Asia/Amman JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70"
 WORKDIR /app
 COPY --from=backend /app.jar app.jar
+# docker compose exec app reset-admin <username>
+COPY --chmod=755 backend/docker/reset-admin /usr/local/bin/
 USER app
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]

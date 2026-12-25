@@ -187,9 +187,9 @@ erDiagram
 | request_key | uuid | إلزامي وفريد، تنشئه الواجهة عند فتح النموذج وتعيد إرساله نفسه عند إعادة المحاولة |
 | payment_allocations.amount | decimal(12,3) | > 0، والزوج (payment_id, invoice_id) فريد |
 | replaces_id | مثل id | اختياري وفريد، في invoices وpayments. يشير إلى العملية الملغاة التي حلّت هذه محلها |
-| audit_logs.action | varchar(30) | مثل CREATE وUPDATE وDEACTIVATE وVOID وCORRECT وLOGIN_FAILED |
+| audit_logs.action وentity_type | varchar(30) | القيم المسموحة في [audit.md](audit.md) |
 | audit_logs.old_values وnew_values | JSON | الحقول التي تغيّرت فقط. old_values فارغ عند الإضافة |
-| audit_logs.user_id | مثل users.id | فارغ فقط عند محاولة دخول باسم مستخدم غير موجود |
+| audit_logs.user_id | مثل users.id | فارغ فقط عندما لا يوجد مستخدم داخل: دخول باسم غير موجود، والإعداد الأول، وأمر على جهاز المحل، ونسخة تلقائية |
 | users.role | varchar(20) | إلزامي: ADMIN أو VIEWER أو CUSTOM |
 | user_permissions.resource | varchar(30) | CUSTOMERS أو PRODUCTS أو INVOICES أو PAYMENTS أو REPORTS أو AUDIT_LOGS. الزوج (user_id, resource) فريد |
 | can_view, can_create, can_edit | boolean | إذا كان can_create أو can_edit صحيحًا فيجب أن يكون can_view صحيحًا |
@@ -231,5 +231,7 @@ erDiagram
 | الدفعات | تسجيل مع التوزيع، إلغاء، تصحيح |
 | المستخدم والدخول | دخول ناجح، دخول فاشل، قفل الحساب، تغيير كلمة السر، إضافة مستخدم، تغيير دوره أو صلاحياته، إيقافه |
 | الإعدادات والنسخ الاحتياطي | تعديل الإعدادات، إنشاء نسخة، استعادة نسخة |
+
+طريقة الكتابة من الكود واسم كل عملية في [audit.md](audit.md).
 
 لا تُكتب كلمة السر ولا الـ hash في السجل. عملية الاستعادة تُسجل بعد اكتمالها، لأن الاستعادة تستبدل السجل نفسه بنسخته القديمة.

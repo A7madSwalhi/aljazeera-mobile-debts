@@ -136,6 +136,14 @@ describe('401', () => {
     expect(openLogin).toHaveBeenCalledOnce()
   })
 
+  it('is left to the page that only asks whether there is a session', async () => {
+    const openLogin = vi.fn()
+    onUnauthorized(openLogin)
+    answer(401)
+    await failure(api.get('/api/auth/me'))
+    expect(openLogin).not.toHaveBeenCalled()
+  })
+
   it.each([403, 404, 500])('%i stays on the page', async (status) => {
     const openLogin = vi.fn()
     onUnauthorized(openLogin)
