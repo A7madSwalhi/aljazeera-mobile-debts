@@ -31,6 +31,13 @@ public interface CategoryRepository extends JpaRepository<Category, Long> {
   Optional<Category> findByIdForUpdate(Long id);
 
   /**
+   * Until the transaction ends, nobody deletes this category or changes it. For adding a product to
+   * it: read the card option only after this.
+   */
+  @Query(value = "SELECT * FROM categories WHERE id = :id FOR SHARE", nativeQuery = true)
+  Optional<Category> findByIdForShare(Long id);
+
+  /**
    * One change of the categories at a time, so that two swapped names do not wait for each other.
    * Reading them and adding products are still possible.
    */
