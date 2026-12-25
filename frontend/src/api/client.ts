@@ -1,0 +1,119 @@
+/** The only way the app talks to the server. Amounts are strings in both directions. */
+
+type Path = `/api/${string}`
+type Method = 'GET' | 'POST' | 'PUT' | 'DELETE'
+
+export class ApiError extends Error {
+  /** HTTP status, or 0 when no answer arrived. */
+  readonly status: number
+  /** The fixed code from the server, such as AMOUNT_EXCEEDS_BALANCE. */
+  readonly code: string | null
+  /** Arabic message for each field. */
+  readonly errors: Record<string, string>
+
+  constructor(
+    status: number,
+    message: string,
+    code: string | null = null,
+    errors: Record<string, string> = {},
+  ) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+    this.errors = errors
+  }
+}
+
+const NO_CONNECTION = 'تعذر الاتصال بالنظام. تأكد أنه يعمل ثم حاول مرة أخرى.'
+const UNEXPECTED = 'حدث خطأ في النظام. حاول مرة أخرى.'
+
+/** For answers without a message of ours. */
+const statusMessages: Record<number, string> = {
+  400: 'البيانات المرسلة غير صحيحة. راجعها ثم حاول مرة أخرى.',
+  401: 'انتهت الجلسة. سجّل الدخول مرة أخرى.',
+  403: 'لا تملك صلاحية لهذه العملية.',
+  404: 'العنصر غير موجود.',
+  409: 'تعارضت العملية مع بيانات محفوظة. حدّث الصفحة ثم حاول مرة أخرى.',
+  422: 'البيانات المرسلة غير صحيحة. راجعها ثم حاول مرة أخرى.',
+}
+
+let unauthorizedHandler = () => {}
+
+/** Called on every 401, to open the login page. */
+export function onUnauthorized(handler: () => void) {
+  unauthorizedHandler = handler
+}
+
+export const api = {
+  get: <T>(path: Path, signal?: AbortSignal) => send<T>('GET', path, undefined, signal),
+  post: <T>(path: Path, body?: unknown) => change<T>('POST', path, body),
+  put: <T>(path: Path, body?: unknown) => change<T>('PUT', path, body),
+  delete: <T>(path: Path) => change<T>('DELETE', path),
+}
+
+/** Asks for a new CSRF token every time: a kept one stops working after login and logout. */
+async function change<T>(method: Method, path: Path, body?: unknown): Promise<T> {
+  const csrf = await send<{ headerName: string; token: string }>('GET', '/api/auth/csrf')
+  return send<T>(method, path, body, undefined, { [csrf.headerName]: csrf.token })
+}
+
+async function send<T>(
+  method: Method,
+  path: Path,
+  body?: unknown,
+  signal?: AbortSignal,
+  headers: Record<string, string> = {},
+): Promise<T> {
+  let response: Response
+  let text: string
+  try {
+    response = await fetch(path, {
+      method,
+      signal,
+      headers: {
+        Accept: 'application/json, application/problem+json',
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...headers,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+    text = await response.text()
+  } catch (error) {
+    // Cancelled by the page itself, which is not a failure to show
+    if (signal?.aborted) throw error
+    throw new ApiError(0, NO_CONNECTION)
+  }
+
+  if (!response.ok) {
+    if (response.status === 401) unauthorizedHandler()
+    throw toApiError(response.status, text)
+  }
+  if (text === '') return undefined as T
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    throw new ApiError(response.status, UNEXPECTED)
+  }
+}
+
+function toApiError(status: number, text: string): ApiError {
+  const fallback = statusMessages[status] ?? UNEXPECTED
+  const problem = parseObject(text)
+  // Without our code the text comes from the framework or a proxy, in English
+  if (typeof problem.code !== 'string') return new ApiError(status, fallback)
+  return new ApiError(
+    status,
+    typeof problem.detail === 'string' && problem.detail ? problem.detail : fallback,
+    problem.code,
+    (problem.errors ?? {}) as Record<string, string>,
+  )
+}
+
+function parseObject(text: string): Record<string, unknown> {
+  try {
+    return Object(JSON.parse(text))
+  } catch {
+    return {}
+  }
+}
