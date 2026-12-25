@@ -7,7 +7,7 @@
 | هذا الملف | التشغيل والتحديث والرجوع والاستعادة |
 | [pipeline.md](pipeline.md) | مراحل GitHub Actions وقواعد الـ commits وإغلاق الـ story |
 
-> تعمل هذه الأوامر بعد S-01، لأن الصورة تحتاج `backend/` و`frontend/`. على Windows استخدم Git Bash وDocker Desktop.
+> تعمل هذه الأوامر بعد S-01، لأن الصورة تحتاج `backend/` و`frontend/`. التجربة محليًا بـ Docker على جهاز المطور.
 
 ## من أين تأتي الصورة
 
