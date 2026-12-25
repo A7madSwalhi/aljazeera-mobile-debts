@@ -142,15 +142,17 @@ describe('a locked account', () => {
     expect(button()).toBeEnabled()
   })
 
-  it('can be tried again when the lock is over, without typing', async () => {
+  it('can be tried again after a minute, without typing', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     open()
     await signIn()
     await screen.findByText(LOCKED)
-    act(() => vi.advanceTimersByTime(14 * 60 * 1000))
+    act(() => vi.advanceTimersByTime(50 * 1000))
     expect(button()).toBeDisabled()
-    act(() => vi.advanceTimersByTime(60 * 1000))
+    act(() => vi.advanceTimersByTime(10 * 1000))
     expect(button()).toBeEnabled()
+    // Still true until the server says otherwise
+    expect(screen.getByText(LOCKED)).toBeInTheDocument()
   })
 })
 

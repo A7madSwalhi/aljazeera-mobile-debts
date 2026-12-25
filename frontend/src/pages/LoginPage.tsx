@@ -8,8 +8,8 @@ import { Field } from '../components/Field.tsx'
 import { AuthLayout } from '../layout/AuthLayout.tsx'
 import { hasSessionEnded, requestedPage } from '../session.ts'
 
-/** As long as the lock itself, so the page does not stay locked after it. */
-const LOCK_TIME = 15 * 60 * 1000
+/** Shorter than the lock, which may have started long ago. Only the server knows when it ends. */
+const LOCKED_BUTTON_TIME = 60 * 1000
 
 export function LoginPage() {
   const navigate = useNavigate()
@@ -23,21 +23,17 @@ export function LoginPage() {
   const [locked, setLocked] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  function reset() {
-    setFailure('')
-    setLocked(false)
-  }
-
   useEffect(() => {
     if (!locked) return
-    const timer = setTimeout(reset, LOCK_TIME)
+    const timer = setTimeout(() => setLocked(false), LOCKED_BUTTON_TIME)
     return () => clearTimeout(timer)
   }, [locked])
 
   /** Typing also opens a locked form: the next try may be for another account. */
   const typeInto = (set: (value: string) => void) => (value: string) => {
     set(value)
-    reset()
+    setFailure('')
+    setLocked(false)
   }
 
   const focus = (name: 'username' | 'password') =>
