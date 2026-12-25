@@ -136,6 +136,25 @@ class ResetAdminIT {
         .andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
   }
 
+  /** The page that changes the password counts and locks like the login (TC-40, TC-45). */
+  @Test
+  void afterALockFromTheChangePageTheTemporaryPasswordWorksThereToo() throws Exception {
+    Cookie cookie = signIn("sara", OLD);
+    login("sara", "Wrong-password").andExpect(status().isUnprocessableContent());
+    login("sara", "Wrong-password").andExpect(status().isUnprocessableContent());
+    for (int i = 2; i < User.MAX_FAILED_ATTEMPTS; i++) {
+      change(cookie, "Wrong-password", "Chosen-2026").andExpect(status().isUnprocessableContent());
+    }
+    change(cookie, OLD, "Chosen-2026").andExpect(jsonPath("$.code").value("ACCOUNT_LOCKED"));
+
+    String password = command("sara").password();
+
+    assertThat(sara().getFailedAttempts()).isZero();
+    change(signIn("sara", password), password, "Chosen-2026").andExpect(status().isNoContent());
+    assertThat(sara().isMustChangePassword()).isFalse();
+    signIn("sara", "Chosen-2026");
+  }
+
   @Test
   void itIsRecordedWithoutThePassword() throws Exception {
     jdbc.update("UPDATE users SET locked_until = '2030-01-01T00:00:00Z' WHERE id = ?", saraId);
@@ -357,6 +376,16 @@ class ResetAdminIT {
         .andReturn()
         .getResponse()
         .getCookie("SESSION");
+  }
+
+  private ResultActions change(Cookie cookie, String current, String next) throws Exception {
+    return mvc.perform(
+        post("/api/auth/password")
+            .cookie(cookie)
+            .with(csrf())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                "{\"currentPassword\": \"%s\", \"newPassword\": \"%s\"}".formatted(current, next)));
   }
 
   private ResultActions me(Cookie cookie) throws Exception {
