@@ -24,8 +24,8 @@ class AuditLogRepositoryIT extends AbstractRepositoryIT {
             .save(
                 new AuditLog(
                     user,
-                    "UPDATE",
-                    "PRODUCT",
+                    AuditAction.UPDATE,
+                    AuditEntityType.PRODUCT,
                     7L,
                     "{\"defaultPrice\": \"5.000\"}",
                     "{\"defaultPrice\": \"4.500\"}",
@@ -37,8 +37,8 @@ class AuditLogRepositoryIT extends AbstractRepositoryIT {
 
     assertThat(log.getId()).isEqualTo(id);
     assertThat(log.getUser().getId()).isEqualTo(user.getId());
-    assertThat(log.getAction()).isEqualTo("UPDATE");
-    assertThat(log.getEntityType()).isEqualTo("PRODUCT");
+    assertThat(log.getAction()).isEqualTo(AuditAction.UPDATE);
+    assertThat(log.getEntityType()).isEqualTo(AuditEntityType.PRODUCT);
     assertThat(log.getEntityId()).isEqualTo(7L);
     assertThat(log.getOldValues()).isEqualTo("{\"defaultPrice\": \"5.000\"}");
     assertThat(log.getNewValues()).isEqualTo("{\"defaultPrice\": \"4.500\"}");
@@ -61,7 +61,8 @@ class AuditLogRepositoryIT extends AbstractRepositoryIT {
         "TRUNCATE audit_logs"
       })
   void theDatabaseRejectsAnyChange(String sql) {
-    auditLogs.save(new AuditLog(null, "LOGIN_FAILED", "USER", null, null, null, NOW));
+    auditLogs.save(
+        new AuditLog(null, AuditAction.LOGIN_FAILED, AuditEntityType.USER, null, null, null, NOW));
     flushAndClear();
 
     assertThatThrownBy(() -> jdbc.update(sql)).hasMessageContaining("audit_logs is append-only");
