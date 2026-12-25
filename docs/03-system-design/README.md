@@ -25,7 +25,7 @@
 
 ## البنية
 
-تطبيق واحد. الـ backend يخدم الـ API تحت `/api` وملفات الواجهة المبنية من المنفذ نفسه، فلا نحتاج CORS.
+تطبيق واحد. الـ backend يخدم الـ API تحت `/api` وملفات الواجهة المبنية من المنفذ نفسه، فلا نحتاج CORS. روابط الصفحات مثل `/customers` تعيد `index.html`، أما `/api` و`/actuator` والملفات غير الموجودة فتبقى 404.
 
 ```
 backend/    Spring Boot، الحزم حسب الميزة: auth, users, customers, products, invoices, payments, reports, audit, settings, backup, common
