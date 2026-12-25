@@ -27,9 +27,14 @@ class SecurityConfiguration {
 
   private static final int BCRYPT_STRENGTH = 12;
 
+  /** Also for {@link ResetAdminCommand}, which runs without the web security. */
+  static PasswordEncoder newPasswordEncoder() {
+    return new BCryptPasswordEncoder(BCRYPT_STRENGTH);
+  }
+
   @Bean
   PasswordEncoder passwordEncoder() {
-    return new BCryptPasswordEncoder(BCRYPT_STRENGTH);
+    return newPasswordEncoder();
   }
 
   /** The token is kept in the session. Its header is X-CSRF-TOKEN. */
