@@ -5,7 +5,7 @@ import java.math.BigDecimal;
 /**
  * Computed whenever an invoice is shown and never stored, so it always agrees with the payments.
  */
-enum InvoiceStatus {
+public enum InvoiceStatus {
   UNPAID("b.remaining = b.total_amount"),
   PARTIALLY_PAID("b.remaining > 0 AND b.remaining < b.total_amount"),
   PAID("b.remaining = 0"),
@@ -25,7 +25,7 @@ enum InvoiceStatus {
   /**
    * @param remaining from the view, or null for a voided invoice
    */
-  static InvoiceStatus of(BigDecimal total, BigDecimal remaining) {
+  public static InvoiceStatus of(BigDecimal total, BigDecimal remaining) {
     if (remaining == null) {
       return VOIDED;
     }

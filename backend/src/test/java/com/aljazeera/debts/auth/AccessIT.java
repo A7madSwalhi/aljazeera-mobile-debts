@@ -80,6 +80,7 @@ class AccessIT {
       PUT  /api/users/{id}        ADMIN
       POST /api/users/{id}/status ADMIN
       GET  /api/customers         CUSTOMERS_VIEW
+      GET  /api/customers/{id}    CUSTOMERS_VIEW
       POST /api/customers         CUSTOMERS_CREATE
       PUT  /api/customers/{id}    CUSTOMERS_EDIT
       POST /api/customers/{id}/status CUSTOMERS_EDIT

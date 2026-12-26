@@ -5,17 +5,18 @@ import { buttonClass } from '../components/button-class.ts'
 import { Card } from '../components/Card.tsx'
 import { Money } from '../components/Money.tsx'
 import { ErrorState, LoadingState } from '../components/states.tsx'
+import { isId } from '../ids.ts'
 import { Page } from '../layout/Page.tsx'
 import { usePermission } from '../permissions.ts'
 import { todayInShop } from '../shop-date.ts'
 import { InvoiceForm, type SavedInvoice } from './InvoiceForm.tsx'
 import { NotFoundPage } from './NotFoundPage.tsx'
-import { hasPayments, isInvoiceId, useInvoice, type Invoice } from './use-invoice.ts'
+import { hasPayments, useInvoice, type Invoice } from './use-invoice.ts'
 
 /** The form of a new invoice, filled with the wrong one that it replaces (UC-09). */
 export function CorrectInvoicePage() {
   const { id = '' } = useParams()
-  if (!isInvoiceId(id)) return <NotFoundPage />
+  if (!isId(id)) return <NotFoundPage />
   return <Correction key={id} id={id} />
 }
 
