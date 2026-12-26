@@ -271,7 +271,8 @@ const columns: LedgerColumn<InvoiceLine>[] = [
   {
     key: 'customer',
     header: 'الزبون',
-    className: 'tablet:w-[24%]',
+    // Without a least width a long name breaks inside its words on a tablet
+    className: 'tablet:w-[24%] tablet:min-w-36',
     // Leads to the account of the customer once it exists (S-30)
     cell: ({ customerName }) => <bdi className="min-w-0 wrap-anywhere">{customerName}</bdi>,
   },
