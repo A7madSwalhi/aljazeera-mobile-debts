@@ -127,7 +127,7 @@
 | `PUT /api/customers/{id}` | تعديل | CUSTOMERS تعديل | S-13 |
 | `POST /api/customers/{id}/status` | إيقاف أو تفعيل | CUSTOMERS تعديل | S-14 |
 | `POST /api/customers/{id}/opening-balances` | دين قديم | ADMIN | S-25 |
-| `GET /api/debtors?q=&late=` | المدينون والمجاميع | CUSTOMERS مشاهدة | S-31 |
+| `GET /api/debtors?q=&late=&page=&size=` | المدينون والمجاميع | CUSTOMERS مشاهدة | S-31 |
 
 `GET /api/customers` يعيد صفحة من الزبائن، الفعال والموقوف، من الأعلى متبقيًا ثم بالاسم:
 
@@ -157,6 +157,21 @@
 - الرفض 422 `VALIDATION_FAILED` مع `errors` للحقل `amount` أو `date` أو `notes`، وقبله `openingBalance.` مع زبون جديد. زبون غير موجود يعيد 404 `CUSTOMER_NOT_FOUND`، وطلب دون `requestKey` يعيد 400.
 - تكرار `requestKey` من المستخدم نفسه وبالمحتوى نفسه يعيد 200 والنتيجة الأولى، ولو أُوقف الزبون بعدها. مع زبون جديد يعيد رقم الزبون الأول. غير ذلك يعيد 409 `REQUEST_KEY_USED`، واسم الزبون والمبلغ المحفوظان في `detail`. مفتاح دفعة لا يصلح لدين قديم، ورقم إيصالها في `detail`.
 - القواعد في `invoices/OpeningBalanceRules`، وتكررها الواجهة في `old-debt-rules.ts`.
+
+قائمة المدينين، `GET /api/debtors`:
+
+```json
+{ "totals": { "debt": "667.750", "lateDebt": "390.000", "collectedToday": "50.000", "debtors": 5 },
+  "items": [{ "id": 3, "fullName": "خالد النمر", "phone": "0790000103", "lastPayment": "2026-11-02", "late": true, "remaining": "320.000" }], "page": 0, "size": 20, "total": 5 }
+```
+
+- كل زبون رصيده أكبر من صفر، الفعال والموقوف، من الأعلى متبقيًا ثم بالاسم ثم بترتيب الإضافة. `q` بقواعد `GET /api/customers`، و`late=true` للمتأخرين فقط، ويعملان معًا.
+- `totals` لكل المحل مهما كان البحث أو الفلتر. `debt` مجموع المتبقي، و`lateDebt` كل ما على الزبائن المتأخرين، و`debtors` عدد من عليهم دين.
+- `collectedToday` مجموع الدفعات غير الملغاة التي تاريخها (`paid_at`) اليوم في عمّان، كما في تقرير التحصيل (BR-22). منها الدفعة الأولى، ودفعة من سدد كل دينه. دفعة سُجلت اليوم بتاريخ سابق لا تدخل فيه.
+- `lastPayment` تاريخ آخر دفعة غير ملغاة، و`null` لمن لم يدفع أبدًا.
+- `late` حسب BR-21، بقيمة `late_days` لحظة الطلب. القاعدة في مكان واحد، `debtors/CustomerDebts`، ومنه تقرأ كل شاشة أو تقرير يعرض "متأخر".
+- من لا يملك مشاهدة الدفعات يصله `lastPayment` و`collectedToday` فارغين (`null`)، وتظهر له علامة "متأخر" والمتبقي.
+- كل الرد من استعلام واحد، فالمجاميع والأسطر من لحظة واحدة.
 
 ## السلع
 
