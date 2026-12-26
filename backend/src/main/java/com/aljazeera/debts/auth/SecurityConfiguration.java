@@ -15,6 +15,7 @@ import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
@@ -26,6 +27,15 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 class SecurityConfiguration {
 
   private static final int BCRYPT_STRENGTH = 12;
+
+  /**
+   * Everything comes from this server (NFR-05), and no other site may show it in a frame. blob: is
+   * the photo that the user chose, before it is saved, and data: a small font that the build puts
+   * inside the CSS.
+   */
+  private static final String CONTENT_SECURITY_POLICY =
+      "default-src 'self'; img-src 'self' blob:; font-src 'self' data:; object-src 'none';"
+          + " base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
   /** Also for {@link ResetAdminCommand}, which runs without the web security. */
   static PasswordEncoder newPasswordEncoder() {
@@ -62,6 +72,11 @@ class SecurityConfiguration {
                 .permitAll())
         .securityContext(context -> context.securityContextRepository(sessionUsers))
         .csrf(csrf -> csrf.csrfTokenRepository(csrfTokenRepository))
+        // Besides the defaults of Spring Security: nosniff, no frames, and HSTS over HTTPS
+        .headers(headers ->
+            headers
+                .contentSecurityPolicy(policy -> policy.policyDirectives(CONTENT_SECURITY_POLICY))
+                .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.SAME_ORIGIN)))
         // First, so the answer does not depend on what the user may do
         .addFilterBefore(new PasswordChangeFilter(exceptionResolver), AuthorizationFilter.class)
         // The same error format as the controllers, from ApiExceptionHandler
