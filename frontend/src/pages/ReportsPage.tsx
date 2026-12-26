@@ -10,6 +10,7 @@ import { can } from '../permissions.ts'
 import {
   checkFilters,
   isFiltered,
+  needsCustomer,
   readFilters,
   reports,
   toRequest,
@@ -21,32 +22,45 @@ import {
 import { useCurrentUser } from '../session.ts'
 import type { CustomerChoice } from './CustomerPicker.tsx'
 import { ReportFilterFields } from './ReportFilterFields.tsx'
+import { ReportInvoices } from './ReportInvoices.tsx'
 import { ReportTable, ReportTotals, type Report } from './ReportTable.tsx'
 
 /** After the last key, so that a number is one report and one step of the back button. */
 const TYPING_DELAY = 400
+
+const ofInvoices = 'الفترة محسوبة على تاريخ الفاتورة، والمدفوع والمتبقي حتى اليوم.'
+const notes: Record<ReportType, string> = {
+  customers: ofInvoices,
+  invoices: ofInvoices,
+  collection: 'الفترة محسوبة على تاريخ الدفع.',
+  ageing: 'العمر محسوب من تاريخ الفاتورة حتى اليوم، على المتبقي منها فقط.',
+  'customer-details': ofInvoices,
+}
 
 const types = Object.keys(reports) as ReportType[]
 
 /** The reports (UC-10). The address has all the filters, so a link or a reload shows the same. */
 export function ReportsPage({ title }: { title: string }) {
   const reader = useCurrentUser()
-  const allowed = types.filter((type) => can(reader, reports[type].access))
+  const allowed = types.filter((type) =>
+    reports[type].access.every((access) => can(reader, access)),
+  )
   const { filters, typed, change, openPage } = useFilters(allowed[0] ?? 'customers')
   const isAllowed = allowed.includes(filters.report)
   const problems = checkFilters(filters)
   const isValid = Object.keys(problems).length === 0
+  const isReady = isValid && !needsCustomer(filters)
   const search = toSearch(filters)
   const { report, failure, errors, reload } = useReport(
-    isAllowed && isValid ? toRequest(filters) : null,
+    isAllowed && isReady ? toRequest(filters) : null,
     search,
   )
   const [chosen, setChosen] = useState<CustomerChoice | null>(null)
-  const firstField = useRef<HTMLSelectElement>(null)
-  const table = useRef<HTMLDivElement>(null)
+  const fields = useRef<HTMLDivElement>(null)
+  const lines = useRef<HTMLDivElement>(null)
 
   // The answer to other filters stays while the next one is on its way, but not of another report
-  const shown = isValid && report?.type === filters.report ? report : null
+  const shown = isReady && report?.type === filters.report ? report : null
   const isAfterLast = shown?.search === search && shown.items.length === 0 && shown.total > 0
   const lastPage = shown ? Math.ceil(shown.total / shown.size) : 1
 
@@ -58,8 +72,21 @@ export function ReportsPage({ title }: { title: string }) {
   function clear() {
     change(withoutFilters(filters.report))
     // The button is about to disappear
-    firstField.current?.focus()
+    fields.current?.querySelector<HTMLElement>('select, input')?.focus()
   }
+
+  const pagination = shown && shown.total > shown.size && (
+    <Pagination
+      page={shown.page}
+      size={shown.size}
+      total={shown.total}
+      onChange={(page) => {
+        openPage(page + 1)
+        // The buttons are under the lines, and the next page is read from its top
+        lines.current?.scrollIntoView({ block: 'start' })
+      }}
+    />
+  )
 
   return (
     <Page title={title}>
@@ -89,10 +116,9 @@ export function ReportsPage({ title }: { title: string }) {
       ) : (
         <>
           <Card className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-start gap-x-5 gap-y-4">
+            <div ref={fields} className="flex flex-wrap items-start gap-x-5 gap-y-4">
               <ReportFilterFields
                 key={filters.report}
-                ref={firstField}
                 filters={typed}
                 errors={{ ...errors, ...problems }}
                 customer={[chosen, report?.customer].find(
@@ -126,7 +152,11 @@ export function ReportsPage({ title }: { title: string }) {
               )}
             </p>
           </Card>
-          {!isValid ? null : failure ? (
+          {!isValid ? null : needsCustomer(filters) ? (
+            <Card>
+              <EmptyState message="اختر زبونًا من الفلاتر لعرض تفاصيله." />
+            </Card>
+          ) : failure ? (
             <Card>
               <ErrorState message={failure} onRetry={reload} />
             </Card>
@@ -137,32 +167,30 @@ export function ReportsPage({ title }: { title: string }) {
           ) : (
             <>
               <ReportTotals report={shown} />
-              <div ref={table} className="min-w-0 scroll-mt-4">
-                <Card flush>
-                  {shown.items.length > 0 ? (
-                    <ReportTable report={shown} />
-                  ) : (
-                    <EmptyState message="لا توجد نتائج بهذه الفلاتر." />
-                  )}
-                  {shown.total > shown.size && (
-                    <Pagination
-                      page={shown.page}
-                      size={shown.size}
-                      total={shown.total}
-                      onChange={(page) => {
-                        openPage(page + 1)
-                        // The buttons are under the list, and the next page is read from its top
-                        table.current?.scrollIntoView({ block: 'start' })
-                      }}
+              <div ref={lines} className="flex min-w-0 scroll-mt-4 flex-col gap-7">
+                {shown.items.length === 0 ? (
+                  <Card flush>
+                    <EmptyState
+                      message={
+                        shown.type === 'customer-details'
+                          ? 'لا توجد فواتير لهذا الزبون في الفترة المختارة.'
+                          : 'لا توجد نتائج بهذه الفلاتر.'
+                      }
                     />
-                  )}
-                </Card>
+                  </Card>
+                ) : shown.type === 'customer-details' ? (
+                  <>
+                    <ReportInvoices invoices={shown.items} />
+                    {pagination && <Card flush>{pagination}</Card>}
+                  </>
+                ) : (
+                  <Card flush>
+                    <ReportTable report={shown} />
+                    {pagination}
+                  </Card>
+                )}
               </div>
-              <p className="text-muted">
-                {filters.report === 'collection'
-                  ? 'الفترة محسوبة على تاريخ الدفع.'
-                  : 'الفترة محسوبة على تاريخ الفاتورة، والمدفوع والمتبقي حتى اليوم.'}
-              </p>
+              <p className="text-muted">{notes[filters.report]}</p>
             </>
           )}
         </>
