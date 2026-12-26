@@ -334,7 +334,7 @@ it.each<[string, Partly, string, string[]]>([
       newValues: { fileName: 'debts-20261226-2300-0a1b2c3d.zip', kind: 'AUTO' },
     },
     'نسخة احتياطية',
-    ['اسم الملف: \u2068debts-20261226-2300-0a1b2c3d.zip\u2069', 'نوع النسخة: تلقائية'],
+    ['اسم الملف: debts-20261226-2300-0a1b2c3d.zip', 'نوع النسخة: تلقائية'],
   ],
 ])('describes %s', (_, partly, on, changes) => {
   expect(subject(partly)).toBe(on)

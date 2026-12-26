@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest'
-import { checkLateDays, checkShopAddress, checkShopName, checkShopPhone } from './settings-rules.ts'
+import {
+  checkBackupKeep,
+  checkBackupTime,
+  checkLateDays,
+  checkShopAddress,
+  checkShopName,
+  checkShopPhone,
+} from './settings-rules.ts'
 
 it('requires a name that fits its column', () => {
   expect(checkShopName('  ')).toBe('اكتب اسم المحل')
