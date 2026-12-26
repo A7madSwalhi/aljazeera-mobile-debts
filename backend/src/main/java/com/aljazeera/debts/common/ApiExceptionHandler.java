@@ -23,6 +23,9 @@ class ApiExceptionHandler {
     if (!exception.getErrors().isEmpty()) {
       problem.setProperty("errors", exception.getErrors());
     }
+    if (!exception.getData().isEmpty()) {
+      problem.setProperty("data", exception.getData());
+    }
     if (exception instanceof ConfirmationRequiredException confirmation) {
       problem.setProperty("warning", confirmation.getWarning());
     }

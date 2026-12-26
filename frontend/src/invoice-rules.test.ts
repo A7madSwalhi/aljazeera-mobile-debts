@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import {
   checkDueDate,
   checkFirstPayment,
+  checkInvoiceDate,
   checkQuantity,
   checkTotal,
   checkUnitPrice,
@@ -10,6 +11,7 @@ import {
   invoiceTotal,
   lineTotal,
   parseQuantity,
+  priceDifference,
 } from './invoice-rules.ts'
 
 const line = (quantity: string, unitPrice: string) => ({ quantity, unitPrice })
@@ -54,6 +56,37 @@ it('adds the lines, and has no total while one of them is wrong', () => {
   expect(invoiceTotal([line('1', '199'), line('2', '6.55')])).toBe('212.100')
   expect(invoiceTotal([line('1', '199'), line('', '6.55')])).toBeNull()
   expect(lineTotal(line('1', ''))).toBeNull()
+})
+
+// TC-26 and TC-30, then a higher price
+it.each([
+  [
+    '1',
+    '170',
+    '180.000',
+    { isDiscount: true, unitPrice: '170.000', perPiece: '10.000', total: '10.000' },
+  ],
+  [
+    '2',
+    '٢٣',
+    '25.000',
+    { isDiscount: true, unitPrice: '23.000', perPiece: '2.000', total: '4.000' },
+  ],
+  [
+    '3',
+    '0.3',
+    '0.100',
+    { isDiscount: false, unitPrice: '0.300', perPiece: '0.200', total: '0.600' },
+  ],
+])(
+  'finds the difference of %s pieces for %s instead of %s',
+  (quantity, unitPrice, listPrice, found) => {
+    expect(priceDifference({ quantity, unitPrice, listPrice })).toEqual(found)
+  },
+)
+
+it.each(['180', '180.0', '١٨٠٫٠٠٠', '', 'x', '0'])('finds no difference in "%s"', (unitPrice) => {
+  expect(priceDifference({ quantity: '1', unitPrice, listPrice: '180.000' })).toBeNull()
 })
 
 it('refuses a total that the database cannot hold', () => {
@@ -101,4 +134,14 @@ it('leaves the mistake to the lines while there is no total', () => {
   expect(checkFirstPayment('60', [])).toBeUndefined()
   expect(checkFirstPayment('60', [line('', '5')])).toBeUndefined()
   expect(debtAmount('60', [line('', '5')])).toBeNull()
+})
+
+it.each([
+  ['2026-12-26', undefined],
+  ['1900-01-01', undefined],
+  ['', 'اختر تاريخ الفاتورة'],
+  ['2026-12-27', 'تاريخ الفاتورة لا يمكن أن يكون في المستقبل'],
+  ['0026-12-25', 'اكتب سنة التاريخ بأربعة أرقام، مثل 2026'],
+])('checks the invoice date "%s"', (date, message) => {
+  expect(checkInvoiceDate(date, '2026-12-26')).toBe(message)
 })

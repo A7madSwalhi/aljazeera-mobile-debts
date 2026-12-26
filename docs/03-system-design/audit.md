@@ -46,9 +46,11 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 الخدمة لا تعرف Spring Security. خذ الـ id في الـ controller من `@AuthenticationPrincipal CurrentUser user` ومرّره. الدخول الفاشل يُسجل ثم تنتهي الـ transaction بـ commit، ويُرمى الخطأ بعدها.
 
 - تغيير صورة السلعة أو إزالتها `UPDATE` وفيه `image` فقط: اسم الملف قبل وبعد، و`null` يعني دون صورة. الملف القديم نفسه يُحذف.
-- إنشاء فاتورة `CREATE` وفيه `invoiceNo` و`type` و`customerId` و`customerName` و`invoiceDate` و`dueDate` و`totalAmount` و`items`. كل سطر في `items` فيه `productId` و`description` و`quantity` و`unitPrice` و`listPrice` و`lineTotal`، فيظهر سعر البيع والسعر الأصلي معًا. إعادة الطلب بالمفتاح نفسه لا تُسجل.
+- إنشاء فاتورة `CREATE` وفيه `invoiceNo` و`type` و`customerId` و`customerName` و`invoiceDate` و`dueDate` و`totalAmount` و`items`. كل سطر في `items` فيه `productId` و`description` و`quantity` و`unitPrice` و`listPrice` و`lineTotal`، فيظهر سعر البيع والسعر الأصلي معًا. في فاتورة بتاريخ سابق `listPrice` فارغ، ووقت السجل هو وقت الإدخال. إعادة الطلب بالمفتاح نفسه لا تُسجل.
 - الدين القديم `CREATE` على `INVOICE` وفيه `type` بقيمة `OPENING_BALANCE`، و`invoiceNo` و`customerId` و`customerName` و`invoiceDate` و`totalAmount` و`notes`، ودون `dueDate` و`items`. مع زبون جديد يُسجل سطران: الزبون ثم الدين.
 - تسجيل دفعة `CREATE` وفيه `receiptNo` و`customerId` و`customerName` و`amount` و`method` و`paidAt` و`allocations`. كل سطر في `allocations` فيه `invoiceId` و`invoiceNo` و`amount`. الدفعة الأولى لها سجلها هذا بعد سجل فاتورتها.
+- إلغاء فاتورة أو دين قديم `VOID` وفيه `status` من `UNPAID` إلى `VOIDED`، و`remaining` من المجموع إلى `null`، و`reason`.
+- تصحيح فاتورة يكتب سطرين. `CORRECT` على القديمة، وفيه ما تغيّر من حقول الفاتورة وبنودها قبل وبعد، و`replacementId` و`replacementNo` و`reason`. ثم `CREATE` على البديلة كأي فاتورة، ومعه `replacesId` و`replacesNo`.
 - `LOGIN` و`LOGIN_FAILED` دون قيم. المحاولة أثناء القفل أو لمستخدم موقوف تُسجل `LOGIN_FAILED` أيضًا.
 - تعديل مستخدم يُسجل `UPDATE` وفيه `username` و`fullName` و`role` و`permissions`، والمتغير منها فقط. كلمة السر المؤقتة تُسجل وحدها `PASSWORD_CHANGE`، ويظهر أن ADMIN عيّنها لأن من قام بالعملية ليس صاحب الحساب.
 - المحاولة الخامسة تُسجل `LOGIN_FAILED` ثم `LOCK` مع `lockedUntil`.
@@ -89,3 +91,11 @@ static Clock clock() {
   return Clock.fixed(Instant.parse("2026-12-25T09:30:00Z"), ClockConfiguration.ZONE);
 }
 ```
+
+## القراءة والعرض
+
+- `AuditLogSearch` يقرأ السجل لصفحته، والعقد في [api.md](api.md). هو SQL مباشر لأن القيم JSON، وحتى لا تعتمد حزمة `audit` على الحزم التي تكتب فيها.
+- الأسماء العربية للعمليات والحقول وترتيب ظهورها في `frontend/src/audit-log.ts`. **story تضيف حقلًا أو عملية تضيف اسمها هناك.** ما ليس له اسم يظهر كما هو مخزن ولا يعطل الصفحة.
+- أرقام الصفوف مثل `customerId` لا تظهر، لأن الاسم أو الرقم المعروف بجانبها. اسم ملف الصورة لا يظهر، بل وجودها فقط.
+- حقل جديد فيه اسم أو رقم فاتورة أو إيصال يُضاف أيضًا إلى `SEARCHED_FIELDS` في `AuditLogSearch` حتى يجده البحث.
+- البحث يقرأ كل الأسطر التي تتركها الفلاتر، دون فهرس خاص. مع 200,000 سطر و50,000 فاتورة و40,000 دفعة يأخذ نحو 0.7 ثانية، والصفحات والفلاتر دون بحث نحو 0.1 ثانية. إذا كبر السجل أكثر، الحل عمود محسوب للنص الذي يُبحث فيه.

@@ -25,8 +25,15 @@ export function checkQuantity(quantity: string) {
 
 export const checkUnitPrice = checkPrice
 
+/** Both are YYYY-MM-DD, so the order of the text is the order of the days. */
+export function checkInvoiceDate(date: string, today: string) {
+  if (date === '') return 'اختر تاريخ الفاتورة'
+  if (date > today) return 'تاريخ الفاتورة لا يمكن أن يكون في المستقبل'
+  // 26 typed as the year is the year 0026
+  if (date < '1900') return 'اكتب سنة التاريخ بأربعة أرقام، مثل 2026'
+}
+
 export function checkDueDate(dueDate: string, invoiceDate: string) {
-  // Both are YYYY-MM-DD, so the order of the text is the order of the days
   if (dueDate !== '' && dueDate < invoiceDate) return 'تاريخ الاستحقاق لا يكون قبل تاريخ الفاتورة'
 }
 
@@ -55,10 +62,30 @@ function totalThousandths(lines: Line[]): bigint | null {
   return total
 }
 
-function toAmount(thousandths: bigint | null): string | null {
+function toAmount(thousandths: bigint): string
+function toAmount(thousandths: bigint | null): string | null
+function toAmount(thousandths: bigint | null) {
   if (thousandths === null) return null
   const digits = String(thousandths).padStart(4, '0')
   return `${digits.slice(0, -3)}.${digits.slice(-3)}`
+}
+
+/**
+ * BR-18: how far the selling price is from the original one, or null if it is the same or still
+ * wrong.
+ */
+export function priceDifference({ quantity, unitPrice, listPrice }: Line & { listPrice: string }) {
+  const price = amountThousandths(unitPrice)
+  const original = amountThousandths(listPrice)
+  if (price === null || original === null || price === original) return null
+  const isDiscount = price < original
+  const difference = isDiscount ? original - price : price - original
+  return {
+    isDiscount,
+    unitPrice: toAmount(price),
+    perPiece: toAmount(difference),
+    total: toAmount(difference * (parseQuantity(quantity) ?? 0n)),
+  }
 }
 
 /** As text, or null while the quantity or the price is wrong. */

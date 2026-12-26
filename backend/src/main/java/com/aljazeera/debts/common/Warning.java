@@ -6,5 +6,7 @@ package com.aljazeera.debts.common;
  */
 public enum Warning {
   /** Another customer has the same phone. */
-  DUPLICATE_PHONE
+  DUPLICATE_PHONE,
+  /** A product is sold for more or less than its current price (BR-18). */
+  PRICE_DIFFERS
 }

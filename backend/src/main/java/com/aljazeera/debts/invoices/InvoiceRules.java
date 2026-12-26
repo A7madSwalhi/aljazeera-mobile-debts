@@ -18,6 +18,9 @@ final class InvoiceRules {
   /** What fits in numeric(12,3). */
   private static final BigDecimal MAX_TOTAL = new BigDecimal("999999999.999");
 
+  /** Not a rule of the shop: 26 typed as the year of a date field arrives as the year 0026. */
+  private static final int FIRST_YEAR = 1900;
+
   private InvoiceRules() {}
 
   /** Empty if the text is not a whole number from 1 to the largest that the column holds. */
@@ -59,6 +62,16 @@ final class InvoiceRules {
     return amount.compareTo(total) < 0
         ? Optional.empty()
         : Optional.of("الدفعة الأولى يجب أن تكون أقل من مجموع الفاتورة");
+  }
+
+  /** BR-15 */
+  static Optional<String> checkInvoiceDate(LocalDate date, LocalDate today) {
+    if (date.isAfter(today)) {
+      return Optional.of("تاريخ الفاتورة لا يمكن أن يكون في المستقبل");
+    }
+    return date.getYear() < FIRST_YEAR
+        ? Optional.of("اكتب سنة التاريخ بأربعة أرقام، مثل 2026")
+        : Optional.empty();
   }
 
   static Optional<String> checkDueDate(LocalDate dueDate, LocalDate invoiceDate) {

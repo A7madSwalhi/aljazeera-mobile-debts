@@ -7,8 +7,10 @@ import { Layout } from './layout/Layout.tsx'
 import { Page } from './layout/Page.tsx'
 import { RequireAccess } from './layout/RequireAccess.tsx'
 import { RouteError } from './layout/RouteError.tsx'
+import { AuditLogPage } from './pages/AuditLogPage.tsx'
 import { CategoriesPage } from './pages/CategoriesPage.tsx'
 import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx'
+import { CorrectInvoicePage } from './pages/CorrectInvoicePage.tsx'
 import { CustomersPage } from './pages/CustomersPage.tsx'
 import { InvoicePage } from './pages/InvoicePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
@@ -36,6 +38,7 @@ const pages: Record<string, ComponentType<{ title: string }>> = {
   '/invoices/new': NewInvoicePage,
   '/categories': CategoriesPage,
   '/products': ProductsPage,
+  '/audit-log': AuditLogPage,
   '/users': UsersPage,
 }
 
@@ -102,6 +105,14 @@ export function createRoutes(groups: SectionGroup[]): RouteObject[] {
               element: (
                 <RequireAccess access="INVOICES:view">
                   <InvoicePage />
+                </RequireAccess>
+              ),
+            },
+            {
+              path: '/invoices/:id/correct',
+              element: (
+                <RequireAccess access="INVOICES:edit">
+                  <CorrectInvoicePage />
                 </RequireAccess>
               ),
             },

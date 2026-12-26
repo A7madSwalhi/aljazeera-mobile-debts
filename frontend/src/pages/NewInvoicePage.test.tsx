@@ -6,6 +6,8 @@ import { APP_ROUTE, type CurrentUser } from '../session.ts'
 import { NewInvoicePage } from './NewInvoicePage.tsx'
 
 const sara = { id: 2, fullName: 'سارة حداد', phone: '0780000102' }
+/** Only the list of the customers page has him. */
+const omar = { id: 3, fullName: 'عمر الخطيب', phone: '0790000109', active: false }
 const phone = { id: 26, name: 'Samsung Galaxy A17', defaultPrice: '199.000', active: true }
 const card = { id: 230, name: 'أورنج نص بنص 5 دينار', defaultPrice: '6.550', active: true }
 /** What the scanner reads. */
@@ -31,9 +33,11 @@ const seller: CurrentUser = {
 type Body = {
   requestKey: string
   customerId: number
+  invoiceDate: string | null
   dueDate: string | null
   firstPayment: { amount: string; method: string } | null
-  items: { productId: number; quantity: number; unitPrice: string }[]
+  confirmed: string[]
+  items: { productId: number; quantity: number; unitPrice: string; listPrice: string }[]
 }
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -69,7 +73,14 @@ beforeEach(() => {
     }
     asked.add(pathname)
     const scanned = barcodes.get(searchParams.get('barcode') ?? '')
-    const items = pathname.endsWith('/customers') ? [sara] : scanned ? [scanned] : []
+    const items =
+      pathname === '/api/customers'
+        ? [{ ...sara, active: true, remaining: '9.000' }, omar]
+        : pathname.endsWith('/customers')
+          ? [sara].filter(({ fullName }) => fullName.includes(searchParams.get('q')!))
+          : scanned
+            ? [scanned]
+            : []
     return Response.json({ items, page: 0, size: 6, total: items.length })
   })
 })
@@ -111,6 +122,8 @@ const productField = () => screen.getByRole<HTMLInputElement>('combobox', { name
 const review = () => click('مراجعة الفاتورة')
 const save = () => click('حفظ الفاتورة')
 const DUE = /تاريخ الاستحقاق/
+const DATE = 'تاريخ الفاتورة'
+const setDate = (date: string) => fireEvent.change(field(DATE), { target: { value: date } })
 const setDue = (date: string) => fireEvent.change(field(DUE), { target: { value: date } })
 async function retype(label: string, text: string) {
   await userEvent.clear(field(label))
@@ -134,6 +147,7 @@ async function fill() {
 }
 const QUANTITY = `كمية ${card.name}`
 const PRICE = `سعر ${phone.name}`
+const CONFIRM = 'نعم، احفظ بهذا السعر'
 
 it('adds the products with their prices, and one more piece for a second scan', async () => {
   await open()
@@ -160,7 +174,7 @@ it('reviews the invoice, saves it once and shows its number', async () => {
   )
   expect(sent).toEqual([])
 
-  await userEvent.dblClick(button('حفظ الفاتورة'))
+  await userEvent.dblClick(button(CONFIRM))
   const message = (await screen.findByText('حُفظت الفاتورة 1043')).closest('[role=status]')
   expect(message).toHaveFocus()
   // The amount of the server, not of the page
@@ -169,11 +183,13 @@ it('reviews the invoice, saves it once and shows its number', async () => {
     {
       requestKey: expect.stringMatching(/^[\da-f-]{36}$/),
       customerId: 2,
+      invoiceDate: null,
       dueDate: '2027-01-25',
       firstPayment: null,
+      confirmed: ['PRICE_DIFFERS'],
       items: [
-        { productId: 26, quantity: 1, unitPrice: '190.5' },
-        { productId: 230, quantity: 3, unitPrice: '6.550' },
+        { productId: 26, quantity: 1, unitPrice: '190.5', listPrice: '199.000' },
+        { productId: 230, quantity: 3, unitPrice: '6.550', listPrice: '6.550' },
       ],
     },
   ])
@@ -371,12 +387,14 @@ it('sells for a user who may see neither the customers nor the products', async 
   expect(screen.queryByRole('button', { name: 'زبون جديد' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: /إدارة السلع/ })).not.toBeInTheDocument()
   expect(screen.queryByLabelText(PAID)).not.toBeInTheDocument()
+  expect(screen.queryByLabelText(DATE)).not.toBeInTheDocument()
+  expect(screen.getByText('26/12/2026، اليوم')).toBeInTheDocument()
   await fill()
   await review()
   expect(screen.getByRole('group')).not.toHaveTextContent('الدفعة الأولى')
   await save()
   await screen.findByText('حُفظت الفاتورة 1043')
-  expect(sent[0].firstPayment).toBeNull()
+  expect(sent[0]).toMatchObject({ firstPayment: null, invoiceDate: null })
   expect(screen.queryByRole('link', { name: 'قائمة المدينين' })).not.toBeInTheDocument()
   expect([...asked].sort()).toEqual(['/api/invoices/customers', '/api/invoices/products'])
 })
@@ -384,6 +402,289 @@ it('sells for a user who may see neither the customers nor the products', async 
 it('opens the products in another tab, so that the invoice stays', async () => {
   await open()
   expect(screen.getByRole('link', { name: /إدارة السلع/ })).toHaveAttribute('target', '_blank')
+})
+
+// ---- a price other than the price of the product (BR-18)
+
+const QUESTION = 'متأكد أنك لا تريد البيع بالسعر الأصلي؟'
+const pricesNow =
+  (...prices: [number, string][]) =>
+  () =>
+    Response.json(
+      {
+        status: 409,
+        code: 'CONFIRMATION_REQUIRED',
+        warning: 'PRICE_DIFFERS',
+        detail: 'لم تُحفظ الفاتورة، لأن سعر البيع يختلف عن سعر السلعة الحالي.',
+        data: { prices: prices.map(([productId, listPrice]) => ({ productId, listPrice })) },
+      },
+      { status: 409 },
+    )
+
+it('asks about a lower and a higher price, for one piece and for all of them', async () => {
+  await open()
+  await fill()
+  expect(screen.queryByText(/الأصلي/)).not.toBeInTheDocument()
+  await retype(PRICE, '190')
+  await retype(`سعر ${card.name}`, '7')
+  const row = screen.getByRole('row', { name: /أورنج/ })
+  expect(within(row).getByText(/الأصلي/)).toHaveTextContent('الأصلي 6.550')
+  await review()
+
+  const warning = screen.getByRole('alert')
+  expect(warning).toHaveTextContent(QUESTION)
+  expect(warning).toHaveTextContent(
+    'Samsung Galaxy A17: الأصلي 199.000، وسعر البيع 190.000. خصم 9.000 د.أ للقطعة',
+  )
+  expect(warning).toHaveTextContent(
+    'أورنج نص بنص 5 دينار: الأصلي 6.550، وسعر البيع 7.000. زيادة 0.450 د.أ للقطعة، ومجموعها 0.900 د.أ',
+  )
+  expect(sent).toEqual([])
+  await click(CONFIRM)
+  await screen.findByText('حُفظت الفاتورة 1043')
+  expect(sent[0].confirmed).toEqual(['PRICE_DIFFERS'])
+})
+
+it('does not ask for the original price, and claims no confirmation', async () => {
+  await open()
+  await fill()
+  await retype(PRICE, '١٩٩')
+  await review()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  await save()
+  await screen.findByText('حُفظت الفاتورة 1043')
+  expect(sent[0].confirmed).toEqual([])
+})
+
+it('puts the original price back in the review', async () => {
+  await open()
+  await fill()
+  await retype(PRICE, '190')
+  await review()
+  await click('إرجاع السعر الأصلي')
+  expect(screen.queryByText(QUESTION)).not.toBeInTheDocument()
+  const step = screen.getByRole('group', { name: 'تأكد من الفاتورة قبل الحفظ' })
+  expect(step).toHaveFocus()
+  expect(step).toHaveTextContent('مجموع الفاتورة 212.100 د.أ')
+  await save()
+  await screen.findByText('حُفظت الفاتورة 1043')
+  expect(sent[0]).toMatchObject({ confirmed: [], items: [{ unitPrice: '199.000' }, {}] })
+})
+
+it('goes back to the form when the original prices make the total too large', async () => {
+  phone.defaultPrice = '999999999.999'
+  try {
+    await open()
+    await fill()
+    await retype(PRICE, '5')
+    await review()
+    await click('إرجاع السعر الأصلي')
+    expect(productField()).toHaveAccessibleDescription(/مجموع الفاتورة أكبر من/)
+    expect(productField()).toHaveFocus()
+  } finally {
+    phone.defaultPrice = '199.000'
+  }
+})
+
+it('asks when a price changed after the form was filled, and again when it changed again', async () => {
+  await open()
+  await fill()
+  await review()
+  answer = pricesNow([26, '210.000'], [230, '6.550'])
+  await save()
+  let warning = await screen.findByRole('alert')
+  expect(warning).toHaveTextContent('لم تُحفظ الفاتورة')
+  expect(warning).toHaveTextContent('الأصلي 210.000، وسعر البيع 199.000. خصم 11.000 د.أ للقطعة')
+  expect(warning).not.toHaveTextContent('أورنج')
+  expect(sent[0].confirmed).toEqual([])
+
+  answer = pricesNow([26, '205.000'], [230, '6.550'])
+  await click(CONFIRM)
+  await screen.findByText('6.000')
+  warning = screen.getByRole('alert')
+  expect(warning).toHaveTextContent('الأصلي 205.000، وسعر البيع 199.000. خصم 6.000 د.أ للقطعة')
+  expect(button(CONFIRM)).toHaveFocus()
+
+  answer = savedInvoice
+  await click(CONFIRM)
+  await screen.findByText('حُفظت الفاتورة 1043')
+  // Each yes names the price that was on the screen
+  expect(sent.map(({ items }) => items[0].listPrice)).toEqual(['199.000', '210.000', '205.000'])
+  expect(new Set(sent.map(({ requestKey }) => requestKey)).size).toBe(1)
+})
+
+it('asks about a price together with a first payment, and repeats both after a lost answer', async () => {
+  await open()
+  await fill()
+  await userEvent.type(field(PAID), '60')
+  await review()
+  answer = pricesNow([26, '210.000'], [230, '6.550'])
+  await save()
+  expect(await screen.findByRole('alert')).toHaveTextContent('خصم 11.000 د.أ للقطعة')
+  expect(screen.getByRole('group')).toHaveTextContent('والدفعة الأولى 60.000 د.أ نقدًا.')
+  expect(screen.getByText('152.100')).toBeInTheDocument()
+
+  answer = () => Promise.reject(new TypeError('Failed to fetch'))
+  await click(CONFIRM)
+  await screen.findByText(/قد تكون الفاتورة حُفظت قبل الخطأ/)
+  answer = () => Response.json({ ...saved, debtAmount: '152.100', receiptNo: 1007 })
+  await click(CONFIRM)
+  await screen.findByText('حُفظت الفاتورة 1043')
+  expect(sent).toHaveLength(3)
+  expect(sent[1]).toMatchObject({
+    requestKey: sent[0].requestKey,
+    firstPayment: { amount: '60.000', method: 'CASH' },
+    confirmed: ['PRICE_DIFFERS'],
+    items: [{ unitPrice: '199.000', listPrice: '210.000' }, {}],
+  })
+  expect(sent[2]).toEqual(sent[1])
+})
+
+it('goes back to the first payment when the original prices leave no debt', async () => {
+  await open()
+  await fill()
+  await retype(PRICE, '300')
+  await userEvent.type(field(PAID), '250')
+  await review()
+  await click('إرجاع السعر الأصلي')
+  expect(field(PAID)).toHaveFocus()
+  expect(field(PAID)).toHaveValue('250')
+  expect(field(PAID)).toHaveAccessibleDescription(/يجب أن تكون أقل من مجموع الفاتورة/)
+  expect(field(PRICE)).toHaveValue('199.000')
+})
+
+it('takes the newest price when the same product is scanned again', async () => {
+  await open()
+  await scan('222')
+  barcodes.set('222', { ...card, defaultPrice: '8.000' })
+  try {
+    await scan('222')
+  } finally {
+    barcodes.set('222', card)
+  }
+  expect(screen.getByText(/الأصلي/)).toHaveTextContent('الأصلي 8.000')
+  expect(field(`سعر ${card.name}`)).toHaveValue('6.550')
+})
+
+// ---- a past date (BR-15, BR-17)
+
+it('saves an old invoice with its date and without a question about the price', async () => {
+  await open()
+  expect(field(DATE)).toHaveValue('2026-12-26')
+  expect(field(DATE)).toHaveAccessibleDescription(/^اليوم\. اختر تاريخًا سابقًا/)
+  expect(field(DATE)).toHaveAttribute('max', '2026-12-26')
+  await fill()
+  await retype(PRICE, '170')
+  expect(screen.getByText(/الأصلي/)).toBeInTheDocument()
+  setDate('2025-03-10')
+  expect(screen.queryByText(/الأصلي/)).not.toBeInTheDocument()
+  expect(field(DATE)).toHaveAccessibleDescription(/^فاتورة بتاريخ سابق/)
+  // Before today, but not before the invoice
+  setDue('2025-04-10')
+  await review()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.getByRole('group')).toHaveTextContent(
+    'بتاريخ 10/03/2025، مجموع الفاتورة 183.100 د.أ، والدفعة الأولى لا يوجد، وتاريخ الاستحقاق 10/04/2025.',
+  )
+  await save()
+  await screen.findByText('حُفظت الفاتورة 1043')
+  expect(sent[0]).toMatchObject({
+    invoiceDate: '2025-03-10',
+    dueDate: '2025-04-10',
+    confirmed: [],
+    items: [{ unitPrice: '170' }, {}],
+  })
+})
+
+it('asks about the price again when the date is back to today', async () => {
+  await open()
+  await fill()
+  await retype(PRICE, '170')
+  setDate('2025-03-10')
+  setDate('2026-12-26')
+  await review()
+  expect(screen.getByRole('alert')).toHaveTextContent(QUESTION)
+  await click(CONFIRM)
+  await screen.findByText('حُفظت الفاتورة 1043')
+  expect(sent[0]).toMatchObject({ invoiceDate: null, confirmed: ['PRICE_DIFFERS'] })
+})
+
+it('refuses a date that is missing, in the future or half a year', async () => {
+  await open()
+  await fill()
+  for (const [date, message] of [
+    ['', 'اختر تاريخ الفاتورة'],
+    ['2026-12-27', 'تاريخ الفاتورة لا يمكن أن يكون في المستقبل'],
+    ['0026-12-25', 'اكتب سنة التاريخ بأربعة أرقام، مثل 2026'],
+  ]) {
+    setDate(date)
+    expect(field(DATE)).not.toHaveAttribute('aria-invalid')
+    await review()
+    expect(field(DATE)).toHaveAccessibleDescription(expect.stringContaining(message))
+    expect(field(DATE)).toHaveFocus()
+  }
+  setDate('2025-03-10')
+  setDue('2025-03-09')
+  await review()
+  expect(field(DUE)).toHaveAccessibleDescription('تاريخ الاستحقاق لا يكون قبل تاريخ الفاتورة')
+  expect(sent).toEqual([])
+})
+
+/** 23:59 and 00:01 in Amman, which is still the day before in UTC. */
+it('stays on today when midnight passes while the form is open', async () => {
+  vi.setSystemTime(new Date('2026-12-26T20:59:00Z'))
+  await open()
+  await fill()
+  expect(field(DATE)).toHaveValue('2026-12-26')
+  vi.setSystemTime(new Date('2026-12-26T21:01:00Z'))
+  await review()
+  expect(screen.getByRole('group')).toHaveTextContent('بتاريخ 27/12/2026')
+  await save()
+  await screen.findByText('حُفظت الفاتورة 1043')
+  expect(sent[0].invoiceDate).toBeNull()
+})
+
+it('shows a refusal of the date at its field', async () => {
+  await open()
+  await fill()
+  setDate('2025-03-10')
+  await review()
+  answer = () => refusal(422, 'VALIDATION_FAILED', 'راجع الحقول', { invoiceDate: 'في المستقبل' })
+  await save()
+  await waitFor(() =>
+    expect(field(DATE)).toHaveAccessibleDescription(expect.stringContaining('في المستقبل')),
+  )
+  expect(field(DATE)).toHaveFocus()
+})
+
+it('finds a stopped customer only for a past date, and refuses him for today', async () => {
+  await open()
+  await scan('111')
+  await userEvent.type(customerField(), 'عمر')
+  expect(await screen.findByText(/إذا كان الزبون موقوفًا/)).toBeInTheDocument()
+  expect(asked).not.toContain('/api/customers')
+
+  // The text is still there, and is searched again
+  setDate('2025-03-10')
+  const option = await screen.findByRole('option', { name: /عمر/ })
+  expect(option).toHaveTextContent('موقوف')
+  await userEvent.click(option)
+  expect(customerField()).toHaveValue('عمر الخطيب، 0790000109، موقوف')
+  expect(customerField()).not.toHaveAttribute('aria-invalid')
+
+  setDate('2026-12-26')
+  const refused = 'هذا الزبون موقوف. اختر تاريخًا قبل اليوم، أو فعّله أولًا'
+  expect(customerField()).toHaveAccessibleDescription(refused)
+  await review()
+  expect(customerField()).toHaveFocus()
+  expect(sent).toEqual([])
+
+  setDate('2026-12-25')
+  expect(customerField()).not.toHaveAttribute('aria-invalid')
+  await review()
+  await save()
+  await screen.findByText('حُفظت الفاتورة 1043')
+  expect(sent[0]).toMatchObject({ customerId: 3, invoiceDate: '2026-12-25' })
 })
 
 // ---- a save that fails

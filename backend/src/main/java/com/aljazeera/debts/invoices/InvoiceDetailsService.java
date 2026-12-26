@@ -3,6 +3,7 @@ package com.aljazeera.debts.invoices;
 import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.auth.Permission;
 import com.aljazeera.debts.common.ApiException;
+import com.aljazeera.debts.invoices.InvoiceDetails.Reference;
 import com.aljazeera.debts.payments.PaymentAllocation;
 import com.aljazeera.debts.payments.PaymentAllocationRepository;
 import java.math.BigDecimal;
@@ -38,12 +39,7 @@ class InvoiceDetailsService {
   /** All from one moment, or a payment saved meanwhile would be in the list and not in the sum. */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   InvoiceDetails read(Long id, CurrentUser user) {
-    Invoice invoice =
-        invoices
-            .findById(id)
-            .orElseThrow(() ->
-                new ApiException(
-                    HttpStatus.NOT_FOUND, "INVOICE_NOT_FOUND", "الفاتورة غير موجودة."));
+    Invoice invoice = invoices.findById(id).orElseThrow(InvoiceDetailsService::notFound);
     // The view leaves out a voided invoice
     Optional<InvoiceBalance> balance = balances.findByInvoiceId(id);
     List<InvoiceItem> sold = items.findWithCategoryByInvoiceId(id);
@@ -66,12 +62,18 @@ class InvoiceDetailsService {
         discountTotal(sold),
         sold.stream().map(item -> describe(item, seesCategories)).toList(),
         user.can(Permission.PAYMENTS_VIEW) ? receipts(invoice) : null,
-        balance.isPresent() ? null : voided(invoice));
+        balance.isPresent() ? null : voided(invoice),
+        Optional.ofNullable(invoice.getReplaces()).map(Reference::to).orElse(null));
+  }
+
+  static ApiException notFound() {
+    return new ApiException(HttpStatus.NOT_FOUND, "INVOICE_NOT_FOUND", "الفاتورة غير موجودة.");
   }
 
   private static InvoiceDetails.Item describe(InvoiceItem item, boolean withCategory) {
     return new InvoiceDetails.Item(
         item.getId(),
+        item.getProduct().getId(),
         item.getDescription(),
         withCategory ? item.getProduct().getCategory().getName() : null,
         item.getQuantity(),
@@ -97,7 +99,8 @@ class InvoiceDetailsService {
         .orElse(null);
   }
 
-  private List<InvoiceDetails.Receipt> receipts(Invoice invoice) {
+  /** The payments that count, oldest first. */
+  List<InvoiceDetails.Receipt> receipts(Invoice invoice) {
     List<InvoiceDetails.Receipt> receipts = new ArrayList<>();
     BigDecimal remaining = invoice.getTotalAmount();
     for (PaymentAllocation allocation : allocations.findActiveByInvoiceId(invoice.getId())) {
@@ -122,9 +125,6 @@ class InvoiceDetailsService {
         invoice.getVoidedAt(),
         invoice.getVoidedBy().getFullName(),
         invoice.getVoidReason(),
-        invoices
-            .findByReplacesId(invoice.getId())
-            .map(next -> new InvoiceDetails.Replacement(next.getId(), next.getInvoiceNo()))
-            .orElse(null));
+        invoices.findByReplacesId(invoice.getId()).map(Reference::to).orElse(null));
   }
 }
