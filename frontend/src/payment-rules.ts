@@ -60,6 +60,51 @@ export function distribute(typed: string, invoices: OpenInvoice[]): Map<number, 
   return shares
 }
 
+/** What the payment would do now. The answer of POST /api/payments/preview. */
+export type PaymentPreview = {
+  customerName: string
+  amount: string
+  paidAt: string
+  balanceBefore: string
+  balanceAfter: string
+  /** The oldest first. Null for a user who may not see invoices. */
+  allocations:
+    | (Pick<OpenInvoice, 'invoiceNo' | 'type'> & {
+        invoiceId: number
+        amount: string
+      })[]
+    | null
+  /** The same amount from the same customer a few minutes ago (BR-11). */
+  similarPayment: { receiptNo: number; minutesAgo: number } | null
+}
+
+/** The part of the save that says which numbers the user saw, and accepts the warning in them. */
+export const acceptanceOf = ({
+  paidAt,
+  balanceBefore,
+  allocations,
+  similarPayment,
+}: PaymentPreview) => ({
+  reviewed: {
+    paidAt,
+    balance: balanceBefore,
+    allocations: allocations && allocations.map(({ invoiceId, amount }) => ({ invoiceId, amount })),
+    similarReceiptNo: similarPayment && similarPayment.receiptNo,
+  },
+  confirmed: similarPayment ? ['SIMILAR_PAYMENT'] : [],
+})
+
+export const invoiceTitle = ({ type, invoiceNo }: Pick<OpenInvoice, 'type' | 'invoiceNo'>) =>
+  `${type === 'OPENING_BALANCE' ? 'دين قديم' : 'فاتورة'} ${invoiceNo}`
+
+/** @param minutes whole ones, and few: the server tells only of the last five (BR-11) */
+export function minutesAgo(minutes: number) {
+  if (minutes < 1) return 'قبل أقل من دقيقة'
+  if (minutes === 1) return 'قبل دقيقة'
+  if (minutes === 2) return 'قبل دقيقتين'
+  return `قبل ${minutes} دقائق`
+}
+
 /** Both are YYYY-MM-DD, so the order of the text is the order of the days. */
 export function checkPaymentDate(date: string, today = todayInShop()) {
   if (date === '') return 'اختر تاريخ الدفعة'

@@ -4,6 +4,7 @@ import {
   checkPaymentAmount,
   checkPaymentDate,
   distribute,
+  minutesAgo,
   totalRemaining,
   type OpenInvoice,
 } from './payment-rules.ts'
@@ -104,4 +105,14 @@ it('needs a day that is not in the future', () => {
   expect(checkPaymentDate('2026-12-27', '2026-12-26')).toBe(
     'تاريخ الدفعة لا يمكن أن يكون في المستقبل',
   )
+})
+
+it.each([
+  [0, 'قبل أقل من دقيقة'],
+  [1, 'قبل دقيقة'],
+  [2, 'قبل دقيقتين'],
+  [3, 'قبل 3 دقائق'],
+  [5, 'قبل 5 دقائق'],
+])('says %s minutes in words', (minutes, words) => {
+  expect(minutesAgo(minutes)).toBe(words)
 })

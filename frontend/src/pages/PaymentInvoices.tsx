@@ -2,7 +2,7 @@ import { useId, type ReactNode } from 'react'
 import { Checkbox } from '../components/Checkbox.tsx'
 import { Money } from '../components/Money.tsx'
 import { RadioGroup } from '../components/RadioGroup.tsx'
-import type { OpenInvoice } from '../payment-rules.ts'
+import { invoiceTitle, type OpenInvoice } from '../payment-rules.ts'
 import { formatDate } from '../shop-date.ts'
 
 const modes = { all: 'تلقائي، الأقدم أولًا', chosen: 'أختار الفواتير بنفسي' }
@@ -82,18 +82,13 @@ export function PaymentInvoices({
   )
 }
 
-function Description({
-  invoice: { type, invoiceNo, invoiceDate, remaining },
-}: {
-  invoice: OpenInvoice
-}) {
+function Description({ invoice }: { invoice: OpenInvoice }) {
   return (
     <span className="flex flex-col">
-      <span className="font-semibold">
-        {type === 'OPENING_BALANCE' ? 'دين قديم' : 'فاتورة'} {invoiceNo}
-      </span>{' '}
+      <span className="font-semibold">{invoiceTitle(invoice)}</span>{' '}
       <span className="text-sm text-muted tabular-nums">
-        {formatDate(invoiceDate)}، المتبقي <Money amount={remaining} currency={false} />
+        {formatDate(invoice.invoiceDate)}، المتبقي{' '}
+        <Money amount={invoice.remaining} currency={false} />
       </span>
     </span>
   )
