@@ -52,6 +52,7 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 - تصحيح فاتورة يكتب سطرين. `CORRECT` على القديمة، وفيه ما تغيّر من حقول الفاتورة وبنودها قبل وبعد، و`replacementId` و`replacementNo` و`reason`. ثم `CREATE` على البديلة كأي فاتورة، ومعه `replacesId` و`replacesNo`.
 - `LOGIN` و`LOGIN_FAILED` دون قيم. المحاولة أثناء القفل أو لمستخدم موقوف تُسجل `LOGIN_FAILED` أيضًا.
 - تعديل مستخدم يُسجل `UPDATE` وفيه `username` و`fullName` و`role` و`permissions`، والمتغير منها فقط. كلمة السر المؤقتة تُسجل وحدها `PASSWORD_CHANGE`، ويظهر أن ADMIN عيّنها لأن من قام بالعملية ليس صاحب الحساب.
+- تعديل الإعدادات `UPDATE` على الصف 1، وفيه المتغير فقط من `shopName` و`shopPhone` و`shopAddress` و`lateDays`.
 - المحاولة الخامسة تُسجل `LOGIN_FAILED` ثم `LOCK` مع `lockedUntil`.
 - كلمة السر الحالية الخاطئة في صفحة تغييرها لا تُسجل وحدها، لأنها ليست دخولًا. إذا قفلت الحساب يُسجل `LOCK` فقط، فقد يظهر القفل وقبله أقل من خمس `LOGIN_FAILED`.
 - الدخول باسم غير موجود يُسجل دون الاسم المكتوب ودون `entity_id`، لأن البعض يكتب كلمة سره في خانة الاسم بالخطأ.

@@ -38,6 +38,20 @@ public class Settings {
   /** For JPA. */
   protected Settings() {}
 
+  /** The shop and the late days. The backup settings stay as they are. */
+  void editShop(
+      String shopName, String shopPhone, String shopAddress, int lateDays, Instant updatedAt) {
+    this.shopName = shopName;
+    this.shopPhone = shopPhone;
+    this.shopAddress = shopAddress;
+    this.lateDays = lateDays;
+    this.updatedAt = updatedAt;
+  }
+
+  Short getId() {
+    return id;
+  }
+
   public String getShopName() {
     return shopName;
   }
