@@ -88,9 +88,10 @@ public final class RestoreCommand {
       return failed(
           e.getMessage()
               + ".\nالبيانات كاملة: إما القديمة وإما المستعادة. شغّل النظام وافتح سجل العمليات."
-              + "\nإذا كان أول سطر فيه \"استعادة نسخة\" فقد تمت، وإلا فأعد الأمر.");
+              + "\nإذا ظهر فيه \"استعادة نسخة\" بوقت الآن فقد تمت، وإلا فأعد الأمر.");
     } catch (BackupException e) {
-      return failed(e.getMessage() + "." + UNCHANGED);
+      // A message with a command to copy ends without a full stop
+      return failed(e.getMessage() + (e.getMessage().contains("\n") ? "" : ".") + UNCHANGED);
     } catch (IOException | SQLException | RuntimeException e) {
       return failed(
           (CommandErrors.isConnectionProblem(e)

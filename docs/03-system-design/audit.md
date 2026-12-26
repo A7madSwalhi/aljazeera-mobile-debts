@@ -55,6 +55,7 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 - تعديل مستخدم يُسجل `UPDATE` وفيه `username` و`fullName` و`role` و`permissions`، والمتغير منها فقط. كلمة السر المؤقتة تُسجل وحدها `PASSWORD_CHANGE`، ويظهر أن ADMIN عيّنها لأن من قام بالعملية ليس صاحب الحساب.
 - تعديل الإعدادات `UPDATE` على الصف 1، وفيه المتغير فقط من `shopName` و`shopPhone` و`shopAddress` و`lateDays` و`backupTime` و`backupKeep`.
 - نسخة احتياطية ناجحة `CREATE` وفيه `fileName` و`kind`، وحذف نسخة قديمة `DELETE` بالحقلين نفسيهما ودون مستخدم. النسخة الفاشلة في جدول `backups` فقط، والتنزيل لا يُسجل.
+- استعادة نسخة `RESTORE` دون مستخدم، وفيه `fileName` و`backupCreatedAt` و`previousFileName`، وهو ملف البيانات التي استُبدلت. يكتبه `RestoreService` بـ SQL مباشرة في القاعدة المستعادة قبل أن تصبح الحالية، لأن `AuditService` يكتب في الحالية فقط.
 - المحاولة الخامسة تُسجل `LOGIN_FAILED` ثم `LOCK` مع `lockedUntil`.
 - كلمة السر الحالية الخاطئة في صفحة تغييرها لا تُسجل وحدها، لأنها ليست دخولًا. إذا قفلت الحساب يُسجل `LOCK` فقط، فقد يظهر القفل وقبله أقل من خمس `LOGIN_FAILED`.
 - الدخول باسم غير موجود يُسجل دون الاسم المكتوب ودون `entity_id`، لأن البعض يكتب كلمة سره في خانة الاسم بالخطأ.
