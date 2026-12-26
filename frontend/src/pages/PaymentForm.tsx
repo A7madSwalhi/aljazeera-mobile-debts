@@ -13,11 +13,17 @@ import {
   balanceAfter,
   checkPaymentAmount,
   checkPaymentDate,
+  distribute,
   exceedsRemaining,
+  totalRemaining,
+  type OpenInvoice,
 } from '../payment-rules.ts'
 import { usePermission } from '../permissions.ts'
 import { newRequestKey } from '../request-key.ts'
 import { formatDate, todayInShop } from '../shop-date.ts'
+import { PaymentInvoices } from './PaymentInvoices.tsx'
+
+const NONE_CHOSEN = 'اختر فاتورة واحدة على الأقل'
 
 /** The answer of GET /api/payments/customers/{id}. */
 export type PayingCustomer = {
@@ -25,6 +31,8 @@ export type PayingCustomer = {
   fullName: string
   /** What the customer owes, such as "150.000". */
   remaining: string
+  /** The oldest first. Null for a user who may not see invoices, and so cannot choose any. */
+  invoices: OpenInvoice[] | null
 }
 
 /** The part of the receipt that this page shows. */
@@ -36,10 +44,12 @@ export type SavedPayment = {
 }
 
 /** Named as in the request. */
-type Errors = { amount?: string; paidAt?: string }
+type Errors = { amount?: string; paidAt?: string; invoiceIds?: string }
 
 type PaymentFormProps = {
   customer: PayingCustomer
+  /** The invoice that the page was opened from. It is the only one chosen, if it is still open. */
+  invoiceId: string | null
   onSaved: (payment: SavedPayment) => void
   /** What remains is not what the page shows. */
   onOutdated: () => void
@@ -51,7 +61,13 @@ type PaymentFormProps = {
  * What the customer pays now. The amount is always sent as it is in the field, so a balance that
  * changed meanwhile never changes what is paid: the server takes that amount or refuses it.
  */
-export function PaymentForm({ customer, onSaved, onOutdated, onRestart }: PaymentFormProps) {
+export function PaymentForm({
+  customer,
+  invoiceId,
+  onSaved,
+  onOutdated,
+  onRestart,
+}: PaymentFormProps) {
   const isAdmin = usePermission('ADMIN')
   const form = useRef<HTMLFormElement>(null)
   const saving = useRef(false)
@@ -61,16 +77,41 @@ export function PaymentForm({ customer, onSaved, onOutdated, onRestart }: Paymen
   const [method, setMethod] = useState<PaymentMethod>('CASH')
   /** Null until it is changed: today, also when the form stays open over midnight. */
   const [date, setDate] = useState<string | null>(null)
+  /**
+   * Null for the oldest first. From an invoice that is not open any more nothing is chosen, so that
+   * the money does not go to another one unnoticed.
+   */
+  const [chosenIds, setChosenIds] = useState<number[] | null>(() =>
+    invoiceId === null || !customer.invoices
+      ? null
+      : customer.invoices.map(({ id }) => id).filter((id) => String(id) === invoiceId),
+  )
   const [errors, setErrors] = useState<Errors>({})
   const [failure, setFailure] = useState<ApiError | null>(null)
   const [busy, setBusy] = useState(false)
 
-  const { remaining } = customer
+  const { remaining, invoices } = customer
+  // Without those that were paid or voided since they were chosen
+  const chosen = chosenIds && (invoices?.filter(({ id }) => chosenIds.includes(id)) ?? [])
+  const hasNoneChosen = chosen?.length === 0
+  const isLimited = chosen !== null && !hasNoneChosen
+  /** The most that may be paid. With nothing chosen that is the problem, and not the amount. */
+  const payable = isLimited ? totalRemaining(chosen) : remaining
   const today = todayInShop()
 
   function editAmount(typed: string) {
     setAmount(typed)
     setErrors((current) => ({ ...current, amount: undefined }))
+  }
+
+  function choose(ids: number[] | null) {
+    setChosenIds(ids)
+    setErrors((current) => ({ ...current, amount: undefined, invoiceIds: undefined }))
+  }
+
+  function payInFull() {
+    if (hasNoneChosen) showErrors({ ...errors, invoiceIds: NONE_CHOSEN })
+    else editAmount(payable)
   }
 
   function showErrors(found: Errors) {
@@ -89,15 +130,16 @@ export function PaymentForm({ customer, onSaved, onOutdated, onRestart }: Paymen
     // A ref, because a second click arrives before the state changes
     if (saving.current) return
     setFailure(null)
-    const isTooMuch = exceedsRemaining(amount, remaining)
+    const isTooMuch = exceedsRemaining(amount, payable)
     // Another sale may have raised it since the page opened. The message follows the new one
     if (isTooMuch) onOutdated()
     const found: Errors = {
-      amount: isTooMuch ? undefined : checkPaymentAmount(amount, remaining),
+      amount: isTooMuch ? undefined : checkPaymentAmount(amount, payable),
       paidAt: checkTypedDate(),
+      invoiceIds: hasNoneChosen ? NONE_CHOSEN : undefined,
     }
     showErrors(found)
-    if (isTooMuch || found.amount || found.paidAt) return
+    if (isTooMuch || Object.values(found).some(Boolean)) return
 
     saving.current = true
     setBusy(true)
@@ -109,18 +151,30 @@ export function PaymentForm({ customer, onSaved, onOutdated, onRestart }: Paymen
           amount: toAmountText(amount),
           method,
           paidAt: date,
+          invoiceIds: chosen && chosen.map(({ id }) => id),
         }),
       )
     } catch (error) {
       if (!(error instanceof ApiError)) throw error
-      if (error.code === 'AMOUNT_EXCEEDS_BALANCE') onOutdated()
-      if (error.errors.amount || error.errors.paidAt) showErrors(error.errors)
+      const { amount: amountError, paidAt, invoiceIds } = error.errors
+      if (error.code === 'AMOUNT_EXCEEDS_BALANCE' || invoiceIds) onOutdated()
+      if (amountError || paidAt || invoiceIds) showErrors(error.errors)
       else setFailure(error)
     } finally {
       saving.current = false
       setBusy(false)
     }
   }
+
+  const after = (
+    <div className="flex flex-wrap items-center justify-between gap-3 border border-line px-4 py-3.5">
+      <span className="font-semibold">الرصيد بعد الدفعة</span>
+      <Money
+        amount={hasNoneChosen ? remaining : balanceAfter(amount, remaining, payable)}
+        className="text-xl font-bold"
+      />
+    </div>
+  )
 
   return (
     <Card>
@@ -135,13 +189,13 @@ export function PaymentForm({ customer, onSaved, onOutdated, onRestart }: Paymen
           onChange={editAmount}
           error={
             errors.amount ??
-            (exceedsRemaining(amount, remaining) && checkPaymentAmount(amount, remaining))
+            (exceedsRemaining(amount, payable) && checkPaymentAmount(amount, payable, isLimited))
           }
           action={
             <Button
               variant="secondary"
               className="min-h-16! border-green! text-lg! text-green!"
-              onClick={() => editAmount(remaining)}
+              onClick={payInFull}
             >
               سداد كامل
             </Button>
@@ -169,10 +223,20 @@ export function PaymentForm({ customer, onSaved, onOutdated, onRestart }: Paymen
             </div>
           </div>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-3 border border-line px-4 py-3.5">
-          <span className="font-semibold">الرصيد بعد الدفعة</span>
-          <Money amount={balanceAfter(amount, remaining)} className="text-xl font-bold" />
-        </div>
+        {invoices ? (
+          <div className="flex flex-col gap-2 border-t border-line pt-5">
+            <PaymentInvoices
+              invoices={invoices}
+              chosenIds={chosenIds}
+              shares={distribute(amount, chosen ?? invoices)}
+              error={errors.invoiceIds}
+              onChange={choose}
+            />
+            {after}
+          </div>
+        ) : (
+          after
+        )}
         {failure && <SaveFailure error={failure} onRestart={onRestart} />}
         <Button type="submit" busy={busy} className="min-h-13! text-lg!">
           حفظ الدفعة

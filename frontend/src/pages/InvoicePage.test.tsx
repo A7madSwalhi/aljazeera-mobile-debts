@@ -192,7 +192,7 @@ it.each([
 it('takes the payment button to the payment of this customer', async () => {
   await open(partial)
   await heading('فاتورة 1036')
-  expect(payButton()).toHaveAttribute('href', '/payments/new?customer=5')
+  expect(payButton()).toHaveAttribute('href', '/payments/new?customer=5&invoice=36')
 })
 
 it.each([
