@@ -168,9 +168,13 @@ it('shows a total of nine digits smaller, so that it stays inside its card', asy
   await fill()
   const debt = () => screen.getByText('يُسجل دينًا').nextElementSibling
   expect(debt()).toHaveClass('text-[36px]')
+  const price = () => field(PRICE).closest('.w-28, .w-36')
+  expect(price()).toHaveClass('w-28')
   await retype(PRICE, '999999000.125')
   expect(debt()).toHaveTextContent('999999013.225')
   expect(debt()).toHaveClass('text-2xl')
+  // And the whole price shows in its field
+  expect(price()).toHaveClass('w-36')
 })
 
 it('reviews the invoice, saves it once and shows its number', async () => {

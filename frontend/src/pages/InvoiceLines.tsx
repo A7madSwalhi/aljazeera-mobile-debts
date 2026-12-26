@@ -75,7 +75,8 @@ export function InvoiceLines({
             label={`سعر ${line.name}`}
             hideLabel
             kind="amount"
-            className={errors[line.id]?.unitPrice ? 'w-36' : 'w-28'}
+            // Wide enough for the whole price, or for the message under it
+            className={errors[line.id]?.unitPrice || line.unitPrice.length > 8 ? 'w-36' : 'w-28'}
             value={line.unitPrice}
             error={errors[line.id]?.unitPrice}
             onChange={(value) => onEdit(line.id, { unitPrice: value })}
