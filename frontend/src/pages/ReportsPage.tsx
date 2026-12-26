@@ -6,6 +6,7 @@ import { Card } from '../components/Card.tsx'
 import { Pagination } from '../components/Pagination.tsx'
 import { EmptyState, ErrorState, LoadingState } from '../components/states.tsx'
 import { Page } from '../layout/Page.tsx'
+import { useLeaving } from '../leaving.ts'
 import { can } from '../permissions.ts'
 import {
   checkFilters,
@@ -236,6 +237,10 @@ function useFilters(otherwise: ReportType) {
   const typing = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   useEffect(() => () => clearTimeout(typing.current), [])
+  const leaving = useLeaving()
+  useEffect(() => {
+    if (leaving) clearTimeout(typing.current)
+  }, [leaving])
 
   useEffect(() => {
     if (address === known.current) return
