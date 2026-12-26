@@ -242,6 +242,10 @@ function allocation({ invoiceNo, amount, ...others }: Values) {
   return [inline(invoiceNo), `المبلغ ${inline(amount)}`, ...rest(others)].join('، ')
 }
 
+function chosenInvoice({ invoiceNo, ...others }: Values) {
+  return [inline(invoiceNo), ...rest(others)].join('، ')
+}
+
 /** The fields of a part that this version does not know. */
 function rest(values: Values): string[] {
   const names = Object.keys(values).filter((name) => !hidden.has(name) && !isEmpty(values[name]))
@@ -311,6 +315,7 @@ const fields: Record<string, Field> = {
   amount: text('المبلغ'),
   method: { label: 'طريقة الدفع', words: oneOf(methodNames) },
   paidAt: text('تاريخ الدفعة'),
+  chosenInvoices: { label: 'اختار الفواتير', words: listOf(chosenInvoice) },
   allocations: { label: 'على الفاتورة', words: listOf(allocation) },
   remaining: text('المتبقي'),
   replacementNo: {
