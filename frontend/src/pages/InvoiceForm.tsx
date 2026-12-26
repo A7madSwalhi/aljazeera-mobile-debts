@@ -13,6 +13,7 @@ import { PaymentMethods } from '../components/PaymentMethods.tsx'
 import {
   checkDueDate,
   checkFirstPayment,
+  checkInvoiceDate,
   checkQuantity,
   checkTotal,
   checkUnitPrice,
@@ -50,6 +51,7 @@ type Errors = {
   customerId?: string
   items?: string
   firstPayment?: string
+  invoiceDate?: string
   dueDate?: string
   /** By the id of the product, which stays the same when another line is removed. */
   lines: Record<number, LineErrors>
@@ -58,6 +60,9 @@ type Errors = {
 /** The warning of the server, and the answer to it. */
 const PRICE_DIFFERS = 'PRICE_DIFFERS'
 type CurrentPrice = { productId: number; listPrice: string }
+
+/** As the server says it to an ADMIN. */
+const STOPPED_TODAY = 'هذا الزبون موقوف. اختر تاريخًا قبل اليوم، أو فعّله أولًا'
 
 const NO_ERRORS: Errors = { lines: {} }
 
@@ -69,12 +74,15 @@ type InvoiceFormProps = {
 
 /** Everything typed stays here until the server answers that the invoice is saved. */
 export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
+  /** BR-17 */
+  const canChooseDate = usePermission('ADMIN')
   const canAddCustomer = usePermission('CUSTOMERS:create')
   const canAddPayment = usePermission('PAYMENTS:create')
   const canSeeProducts = usePermission('PRODUCTS:view')
   const form = useRef<HTMLDivElement>(null)
   const customerBox = useRef<HTMLDivElement>(null)
   const productBox = useRef<HTMLDivElement>(null)
+  const dueDateBox = useRef<HTMLDivElement>(null)
   const reviewBox = useRef<HTMLDivElement>(null)
   const newCustomerButton = useRef<HTMLButtonElement>(null)
   const reviewButton = useRef<HTMLButtonElement>(null)
@@ -84,6 +92,8 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
   const [lines, setLines] = useState<InvoiceLine[]>([])
   const [firstPayment, setFirstPayment] = useState('')
   const [method, setMethod] = useState<PaymentMethod>('CASH')
+  /** Null for today, also when midnight passes while the form is open. */
+  const [chosenDate, setChosenDate] = useState<string | null>(null)
   const [dueDate, setDueDate] = useState('')
   const [errors, setErrors] = useState(NO_ERRORS)
   const [isAddingCustomer, setAddingCustomer] = useState(false)
@@ -92,8 +102,12 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
   const [failure, setFailure] = useState<ApiError | null>(null)
 
   const today = todayInShop()
+  const date = chosenDate ?? today
+  const isPast = date !== '' && date < today
+  const customerError =
+    errors.customerId ?? (customer?.active === false && date === today ? STOPPED_TODAY : undefined)
   const total = invoiceTotal(lines)
-  const hasOtherPrices = lines.some(priceDifference)
+  const hasOtherPrices = !isPast && lines.some(priceDifference)
   const debt = debtAmount(firstPayment, lines)
   /** Null when the customer pays nothing now. */
   const paid = firstPaymentAmount(firstPayment)
@@ -124,6 +138,17 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
       setNotice('')
     })
     focusField(customerBox)
+  }
+
+  function chooseDate(chosen: string) {
+    setChosenDate(chosen === today ? null : chosen)
+    // They depend on the date
+    setErrors((current) => ({
+      ...current,
+      customerId: undefined,
+      invoiceDate: undefined,
+      dueDate: undefined,
+    }))
   }
 
   // ---- the lines
@@ -193,7 +218,8 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
       return
     }
     const found: Errors = {
-      customerId: customer ? undefined : 'اختر الزبون',
+      customerId: customer ? customerError : 'اختر الزبون',
+      invoiceDate: checkInvoiceDate(date, today),
       items: lines.length === 0 ? 'أضف سلعة واحدة على الأقل' : checkTotal(lines),
       firstPayment: checkFirstPayment(firstPayment, lines),
       dueDate: checkTypedDueDate(),
@@ -214,9 +240,9 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
 
   function checkTypedDueDate() {
     // A half-typed date reads as empty, and would be saved as no date at all
-    const input = form.current?.querySelector<HTMLInputElement>('input[type=date]')
+    const input = dueDateBox.current?.querySelector('input')
     if (input?.validity.badInput) return 'أكمل تاريخ الاستحقاق أو امسحه'
-    return checkDueDate(dueDate, today)
+    return checkDueDate(dueDate, date)
   }
 
   function backToForm() {
@@ -255,6 +281,8 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
       const answer = await api.post<Omit<SavedInvoice, 'customerName'>>('/api/invoices', {
         requestKey,
         customerId: buyer.id,
+        // The server knows today better
+        invoiceDate: isPast ? date : null,
         dueDate: dueDate || null,
         firstPayment: paid && { amount: paid, method },
         // Only for the original prices of these lines, which are the ones on the screen
@@ -289,7 +317,7 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
           onBack={backToForm}
         >
           <p className="text-lg wrap-anywhere">
-            <bdi>{customer.fullName}</bdi>، بتاريخ {formatDate(today)}، مجموع الفاتورة{' '}
+            <bdi>{customer.fullName}</bdi>، بتاريخ {formatDate(date)}، مجموع الفاتورة{' '}
             <Money amount={total} className="font-bold" />
             {canAddPayment && '، والدفعة الأولى '}
             {canAddPayment && !paid && 'لا يوجد'}
@@ -326,7 +354,13 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
                 <CustomerPicker
                   value={customer}
                   onChange={chooseCustomer}
-                  error={errors.customerId}
+                  error={customerError}
+                  withStopped={canChooseDate && isPast}
+                  emptyMessage={
+                    canChooseDate && !isPast
+                      ? 'لا يوجد زبون مطابق. إذا كان الزبون موقوفًا، اختر تاريخًا سابقًا للفاتورة أولًا.'
+                      : undefined
+                  }
                 />
                 {canAddCustomer && (
                   <button
@@ -339,10 +373,26 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
                   </button>
                 )}
               </div>
-              <div>
-                <div className="font-semibold">تاريخ الفاتورة</div>
-                <div className="tabular-nums">{formatDate(today)}، اليوم</div>
-              </div>
+              {canChooseDate ? (
+                <Field
+                  label="تاريخ الفاتورة"
+                  type="date"
+                  max={today}
+                  value={date}
+                  error={errors.invoiceDate}
+                  hint={
+                    isPast
+                      ? 'فاتورة بتاريخ سابق. وقت إدخالها اليوم يُحفظ في سجل العمليات.'
+                      : 'اليوم. اختر تاريخًا سابقًا لفاتورة قديمة من الدفتر.'
+                  }
+                  onChange={chooseDate}
+                />
+              ) : (
+                <div>
+                  <div className="font-semibold">تاريخ الفاتورة</div>
+                  <div className="tabular-nums">{formatDate(today)}، اليوم</div>
+                </div>
+              )}
             </div>
           </Card>
         )}
@@ -366,6 +416,7 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
           {lines.length > 0 ? (
             <InvoiceLines
               lines={lines}
+              comparesPrices={!isPast}
               errors={errors.lines}
               onEdit={editLine}
               onRemove={removeLine}
@@ -395,19 +446,21 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
             />
           )}
           {firstPayment && <PaymentMethods value={method} onChange={setMethod} />}
-          <Field
-            label="تاريخ الاستحقاق (اختياري)"
-            type="date"
-            min={today}
-            // Or the browser accepts years of six digits
-            max="9999-12-31"
-            value={dueDate}
-            error={errors.dueDate}
-            onChange={(value) => {
-              setDueDate(value)
-              setErrors((current) => ({ ...current, dueDate: undefined }))
-            }}
-          />
+          <div ref={dueDateBox}>
+            <Field
+              label="تاريخ الاستحقاق (اختياري)"
+              type="date"
+              min={date}
+              // Or the browser accepts years of six digits
+              max="9999-12-31"
+              value={dueDate}
+              error={errors.dueDate}
+              onChange={(value) => {
+                setDueDate(value)
+                setErrors((current) => ({ ...current, dueDate: undefined }))
+              }}
+            />
+          </div>
           <div className="border-t border-line pt-4">
             <Debt amount={debt ?? '...'} className="text-[36px]" />
           </div>
@@ -459,6 +512,7 @@ function fromServer(errors: Record<string, string>, sent: InvoiceLine[]): Errors
     customerId: errors.customerId,
     items: errors.items,
     firstPayment: errors['firstPayment.amount'],
+    invoiceDate: errors.invoiceDate,
     dueDate: errors.dueDate,
     lines: {},
   }
