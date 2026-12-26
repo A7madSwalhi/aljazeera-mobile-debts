@@ -215,7 +215,7 @@ it('says who voided it, when and why, and opens the replacement', async () => {
   answers[40] = () => Response.json({ ...unpaid, id: 40, invoiceNo: 1040 })
   await heading('فاتورة 1036')
   expect(screen.getByText('سعر خاطئ')).toBeInTheDocument()
-  expect(fact('ألغاها')).toHaveTextContent('سارة')
+  expect(fact('من ألغى')).toHaveTextContent('سارة')
   expect(fact('وقت الإلغاء')).toHaveTextContent('10/12/2026، 13:00')
   expect(screen.queryByText('المتبقي')).not.toBeInTheDocument()
 
@@ -228,7 +228,7 @@ it('says who voided it, when and why, and opens the replacement', async () => {
 it('names no replacement when there is none', async () => {
   await open(voided)
   await heading('فاتورة 1036')
-  expect(screen.queryByText('سُجل بدلها')).not.toBeInTheDocument()
+  expect(screen.queryByText('البديل')).not.toBeInTheDocument()
 })
 
 it('shows an old debt with its note and without items', async () => {
@@ -242,6 +242,7 @@ it('shows an old debt with its note and without items', async () => {
   await heading('دين قديم 1036')
   expect(screen.getByText(/تاريخ الدين 15\/11\/2026/)).toBeInTheDocument()
   expect(fact('مجموع الدين')).toHaveTextContent('70.000 د.أ')
+  expect(screen.getByText('مدفوع جزئيًا')).toBeInTheDocument()
   expect(fact('ملاحظة')).toHaveTextContent('من الدفتر')
   expect(screen.queryByRole('table', { name: 'السلع في الفاتورة' })).not.toBeInTheDocument()
   expect(screen.getByRole('table', { name: 'الدفعات' })).toBeInTheDocument()

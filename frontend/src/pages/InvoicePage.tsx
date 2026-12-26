@@ -103,12 +103,15 @@ function InvoiceView({ id }: { id: string }) {
       back={
         canSeeCustomers && (
           // Leads to the account of the customer once it exists (S-30)
-          <Link to="/customers" className="self-start py-2 font-medium">
+          <Link
+            to="/customers"
+            className="-my-2 inline-flex min-h-11 items-center self-start font-medium"
+          >
             العودة إلى الزبائن
           </Link>
         )
       }
-      badge={<StatusBadge status={status} />}
+      badge={<StatusBadge invoice={invoice} />}
       subtitle={
         <>
           <bdi>{invoice.customerName}</bdi>، {datesOf(invoice)}
@@ -209,18 +212,19 @@ function dueText(dueDate: string | null) {
 
 const methods: Record<Receipt['method'], string> = { CASH: 'نقدًا', CLIQ: 'كليك', OTHER: 'أخرى' }
 
+/** Of an invoice, and of an old debt, whose name is masculine. */
 const statuses = {
-  UNPAID: ['warn', 'غير مدفوعة'],
-  PARTIALLY_PAID: ['warn', 'مدفوعة جزئيًا'],
-  PAID: ['ok', 'مسددة'],
-  VOIDED: ['danger', 'ملغاة'],
+  UNPAID: ['warn', 'غير مدفوعة', 'غير مدفوع'],
+  PARTIALLY_PAID: ['warn', 'مدفوعة جزئيًا', 'مدفوع جزئيًا'],
+  PAID: ['ok', 'مسددة', 'مسدد'],
+  VOIDED: ['danger', 'ملغاة', 'ملغى'],
 } as const
 
-function StatusBadge({ status }: { status: Invoice['status'] }) {
-  const [tone, label] = statuses[status]
+function StatusBadge({ invoice }: { invoice: Invoice }) {
+  const [tone, ofInvoice, ofDebt] = statuses[invoice.status]
   return (
     <Badge tone={tone} large>
-      {label}
+      {isOldDebt(invoice) ? ofDebt : ofInvoice}
     </Badge>
   )
 }
@@ -239,9 +243,11 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
+type FactProps = { label: string; className?: string; children: ReactNode }
+
+function Fact({ label, className = '', children }: FactProps) {
   return (
-    <div className="min-w-0">
+    <div className={`min-w-0 ${className}`}>
       <dt className="text-sm text-muted">{label}</dt>
       <dd className="wrap-anywhere">{children}</dd>
     </div>
@@ -255,7 +261,7 @@ function Summary({ invoice }: { invoice: Invoice }) {
       <dl className="flex flex-wrap items-end gap-x-14 gap-y-4">
         {remaining !== null && (
           <Fact label="المتبقي">
-            <Money amount={remaining} className="text-[40px] leading-tight font-bold" />
+            <Money amount={remaining} className="text-[min(40px,9.5vw)] leading-tight font-bold" />
           </Fact>
         )}
         <Fact label={isOldDebt(invoice) ? 'مجموع الدين' : 'مجموع الفاتورة'}>
@@ -272,9 +278,9 @@ function Summary({ invoice }: { invoice: Invoice }) {
           </Fact>
         )}
         {notes && (
-          <div className="basis-full">
-            <Fact label="ملاحظة">{notes}</Fact>
-          </div>
+          <Fact label="ملاحظة" className="basis-full">
+            {notes}
+          </Fact>
         )}
       </dl>
     </Card>
@@ -288,12 +294,12 @@ function VoidedCard({ voided: { at, by, reason, replacement }, name }: VoidedCar
     <Card title="سبب الإلغاء">
       <p className="mb-4 text-lg font-semibold wrap-anywhere">{reason}</p>
       <dl className="flex flex-wrap gap-x-14 gap-y-4">
-        <Fact label="ألغاها">
+        <Fact label="من ألغى">
           <bdi>{by}</bdi>
         </Fact>
         <Fact label="وقت الإلغاء">{formatMoment(at)}</Fact>
         {replacement && (
-          <Fact label="سُجل بدلها">
+          <Fact label="البديل">
             <Link
               to={`/invoices/${replacement.id}`}
               className="inline-flex min-h-11 items-center font-semibold"
