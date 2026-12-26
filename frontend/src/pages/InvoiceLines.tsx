@@ -12,6 +12,8 @@ export type InvoiceLine = {
   unitPrice: string
   /** The price of the product when it was last shown. The user may sell for another one (BR-18). */
   listPrice: string
+  /** False only for a line of a draft whose product was stopped since. */
+  active?: boolean
 }
 
 /** Named as in the request. */

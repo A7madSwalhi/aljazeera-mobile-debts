@@ -10,6 +10,7 @@ import { toAmountText } from '../components/digits.ts'
 import { Field } from '../components/Field.tsx'
 import { Money } from '../components/Money.tsx'
 import { PaymentMethods } from '../components/PaymentMethods.tsx'
+import { forgetCopy, isEmptyDraft, type DraftContent, type OpenedDraft } from '../invoice-draft.ts'
 import {
   checkDueDate,
   checkFirstPayment,
@@ -26,13 +27,15 @@ import {
 import { methodNames, type PaymentMethod } from '../payment-methods.ts'
 import { usePermission } from '../permissions.ts'
 import { newRequestKey } from '../request-key.ts'
-import { formatDate, todayInShop } from '../shop-date.ts'
+import { dayInShop, formatDate, todayInShop } from '../shop-date.ts'
 import { checkReason, cleanReason } from '../void-reason.ts'
 import { CustomerForm } from './CustomerForm.tsx'
 import { CustomerPicker, type CustomerChoice } from './CustomerPicker.tsx'
+import { DraftChanges } from './DraftChanges.tsx'
 import { InvoiceLines, type InvoiceLine, type LineErrors } from './InvoiceLines.tsx'
 import { PriceWarning } from './PriceWarning.tsx'
 import { ProductPicker, type ProductChoice } from './ProductPicker.tsx'
+import { useLeaveQuestion } from './use-leave-question.tsx'
 
 /** The answer of POST /api/invoices, with the name of the customer. */
 export type SavedInvoice = {
@@ -67,6 +70,9 @@ type CurrentPrice = { productId: number; listPrice: string }
 
 /** As the server says it to an ADMIN. */
 const STOPPED_TODAY = 'هذا الزبون موقوف. اختر تاريخًا قبل اليوم، أو فعّله أولًا'
+/** And to the others, who meet him only in a draft. */
+const STOPPED = 'هذا الزبون موقوف. فعّله أو اختر زبونًا آخر'
+const STOPPED_PRODUCT = 'هذه السلعة موقوفة. أزلها من الفاتورة'
 
 const NO_ERRORS: Errors = { lines: {} }
 
@@ -85,6 +91,8 @@ export type WrongInvoice = {
 type InvoiceFormProps = {
   /** Undefined for a new invoice. */
   correcting?: WrongInvoice
+  /** What was typed before, to go on with. It is gone when this form is saved (BR-26). */
+  draft?: OpenedDraft
   /** Already chosen, and may still be changed. */
   customer?: CustomerChoice
   onSaved: (invoice: SavedInvoice) => void
@@ -95,6 +103,7 @@ type InvoiceFormProps = {
 /** Everything typed stays here until the server answers that the invoice is saved. */
 export function InvoiceForm({
   correcting,
+  draft,
   customer: chosen,
   onSaved,
   onRestart,
@@ -115,18 +124,29 @@ export function InvoiceForm({
   const newCustomerButton = useRef<HTMLButtonElement>(null)
   const reviewButton = useRef<HTMLButtonElement>(null)
   // One for the life of the form, also after an edit: an answer that was lost may have been a save
-  const [requestKey] = useState(newRequestKey)
+  // Also for its draft, so that two tabs with the same draft never save two invoices
+  const [requestKey] = useState(() => draft?.requestKey ?? newRequestKey())
   const [customer, setCustomer] = useState<CustomerChoice | null>(
-    correcting?.customer ?? chosen ?? null,
+    correcting?.customer ?? draft?.customer ?? chosen ?? null,
   )
-  const [lines, setLines] = useState<InvoiceLine[]>(correcting?.lines ?? [])
-  const [dueDate, setDueDate] = useState(correcting?.dueDate ?? '')
+  const [lines, setLines] = useState<InvoiceLine[]>(
+    () =>
+      correcting?.lines ??
+      draft?.items.map(({ productId, ...line }) => ({ id: productId, ...line })) ??
+      [],
+  )
+  const [dueDate, setDueDate] = useState(correcting?.dueDate ?? draft?.dueDate ?? '')
   const [reason, setReason] = useState('')
-  const [firstPayment, setFirstPayment] = useState('')
-  const [method, setMethod] = useState<PaymentMethod>('CASH')
+  // The permission may be gone since the draft was saved
+  const [firstPayment, setFirstPayment] = useState(
+    (canAddPayment && draft?.firstPayment?.amount) || '',
+  )
+  const [method, setMethod] = useState<PaymentMethod>(draft?.firstPayment?.method ?? 'CASH')
   /** Null for today, also when midnight passes while the form is open. */
-  const [chosenDate, setChosenDate] = useState<string | null>(null)
-  const [errors, setErrors] = useState(NO_ERRORS)
+  const [chosenDate, setChosenDate] = useState<string | null>(
+    (canChooseDate && draft?.invoiceDate) || null,
+  )
+  const [errors, setErrors] = useState<Errors>(() => ({ lines: stoppedProducts(lines) }))
   const [isAddingCustomer, setAddingCustomer] = useState(false)
   const [notice, setNotice] = useState('')
   const [isReviewing, setReviewing] = useState(false)
@@ -136,13 +156,40 @@ export function InvoiceForm({
   const date = correcting?.invoiceDate ?? chosenDate ?? today
   const isPast = date !== '' && date < today
   const customerError =
-    errors.customerId ?? (customer?.active === false && date === today ? STOPPED_TODAY : undefined)
+    errors.customerId ??
+    (customer?.active === false && date === today
+      ? canChooseDate
+        ? STOPPED_TODAY
+        : STOPPED
+      : undefined)
   const total = invoiceTotal(lines)
   // The price of a past day is not known, so there is nothing to compare with
   const hasOtherPrices = !isPast && lines.some(priceDifference)
   const debt = debtAmount(firstPayment, lines)
   /** Null when the customer pays nothing now. */
   const paid = firstPaymentAmount(firstPayment)
+
+  // ---- the draft
+
+  const content: DraftContent = {
+    customerId: customer?.id ?? null,
+    invoiceDate: chosenDate,
+    dueDate: dueDate || null,
+    firstPayment: firstPayment.trim() ? { amount: firstPayment, method } : null,
+    items: lines.map(({ id, quantity, unitPrice, listPrice }) => ({
+      productId: id,
+      quantity,
+      unitPrice,
+      listPrice,
+    })),
+  }
+  const [opened] = useState(() => JSON.stringify(content))
+  // A correction would lose the invoice that it voids, so it has no draft
+  const isUnsaved = !correcting && !isEmptyDraft(content) && JSON.stringify(content) !== opened
+  const leaveQuestion = useLeaveQuestion(
+    { ...content, requestKey, version: draft?.version ?? null },
+    isUnsaved,
+  )
 
   function focusField(box: React.RefObject<HTMLElement | null>) {
     box.current?.querySelector('input')?.focus()
@@ -258,9 +305,13 @@ export function InvoiceForm({
       firstPayment: checkFirstPayment(firstPayment, lines),
       dueDate: checkTypedDueDate(),
       lines: Object.fromEntries(
-        lines.map(({ id, quantity, unitPrice }) => [
+        lines.map(({ id, quantity, unitPrice, active }) => [
           id,
-          { quantity: checkQuantity(quantity), unitPrice: checkUnitPrice(unitPrice) },
+          {
+            productId: active === false ? STOPPED_PRODUCT : undefined,
+            quantity: checkQuantity(quantity),
+            unitPrice: checkUnitPrice(unitPrice),
+          },
         ]),
       ),
     }
@@ -334,6 +385,7 @@ export function InvoiceForm({
             replacement: invoice,
           })
         : api.post<Answer>('/api/invoices', invoice))
+      forgetCopy(requestKey)
       onSaved({ ...answer, customerName: buyer.fullName })
     } catch (error) {
       if (!(error instanceof ApiError)) throw error
@@ -349,6 +401,7 @@ export function InvoiceForm({
   if (isReviewing && customer && total && debt) {
     return (
       <div ref={reviewBox} className="max-w-165">
+        {leaveQuestion}
         <ConfirmStep
           title={correcting ? 'تأكد من التصحيح قبل الحفظ' : 'تأكد من الفاتورة قبل الحفظ'}
           confirmLabel={
@@ -389,7 +442,10 @@ export function InvoiceForm({
             <SaveFailure
               error={failure}
               restartLabel={correcting ? 'فتح الفاتورة' : 'بدء فاتورة جديدة'}
-              onRestart={onRestart}
+              onRestart={() => {
+                forgetCopy(requestKey)
+                onRestart()
+              }}
             />
           )}
         </ConfirmStep>
@@ -399,6 +455,24 @@ export function InvoiceForm({
 
   return (
     <div ref={form} className="flex flex-wrap items-start gap-5 tablet:gap-7">
+      {leaveQuestion}
+      {draft && (
+        <div className="basis-full empty:hidden">
+          <DraftChanges
+            draft={draft}
+            productIds={lines.map(({ id }) => id)}
+            isCustomerStopped={customer?.active === false && !isPast}
+            writtenOn={
+              chosenDate === null && !draft.invoiceDate && dayInShop(draft.createdAt) < today
+                ? dayInShop(draft.createdAt)
+                : null
+            }
+            comparesPrices={!isPast}
+            lostPayment={!canAddPayment && draft.firstPayment !== null}
+            lostDate={!canChooseDate && draft.invoiceDate !== null}
+          />
+        </div>
+      )}
       <div className="flex min-w-0 flex-[999_1_540px] flex-col gap-5 tablet:gap-7">
         {isAddingCustomer ? (
           <CustomerForm onSaved={customerAdded} onClose={closeCustomerForm} />
@@ -594,6 +668,14 @@ function SaveFailure({ error, restartLabel, onRestart }: SaveFailureProps) {
     </Alert>
   )
 }
+
+/** In a draft that was opened again. */
+const stoppedProducts = (lines: InvoiceLine[]): Errors['lines'] =>
+  Object.fromEntries(
+    lines
+      .filter(({ active }) => active === false)
+      .map(({ id }) => [id, { productId: STOPPED_PRODUCT }]),
+  )
 
 const hasErrors = ({ lines, ...others }: Errors) =>
   [others, ...Object.values(lines)].some((group) => Object.values(group).some(Boolean))

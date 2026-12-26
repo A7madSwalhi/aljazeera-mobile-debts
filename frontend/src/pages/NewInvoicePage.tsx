@@ -1,26 +1,34 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
+import { useAnswer } from '../api/use-answer.ts'
 import { buttonClass } from '../components/button-class.ts'
 import { Card } from '../components/Card.tsx'
 import { Money } from '../components/Money.tsx'
 import { ErrorState, LoadingState } from '../components/states.tsx'
 import { isId } from '../ids.ts'
+import type { OpenedDraft } from '../invoice-draft.ts'
 import { BackToAccount } from '../layout/BackToAccount.tsx'
 import { Page } from '../layout/Page.tsx'
 import { usePermission } from '../permissions.ts'
+import { FORCED, useCurrentUser } from '../session.ts'
 import type { CustomerChoice } from './CustomerPicker.tsx'
 import { InvoiceForm, type SavedInvoice } from './InvoiceForm.tsx'
 import { useCustomer } from './use-customer.ts'
 
 /**
  * Selling on credit: the form, its review, and the number of the saved invoice. From the account of
- * a customer, who is then in the address and already chosen: /invoices/new?customer=5
+ * a customer, who is then in the address and already chosen: /invoices/new?customer=5. From the
+ * list of the drafts it goes on with one of them: /invoices/new?draft=7
  */
 export function NewInvoicePage({ title }: { title: string }) {
   const [parameters] = useSearchParams()
+  const { key } = useLocation()
+  const draft = parameters.get('draft') ?? ''
   const id = parameters.get('customer') ?? ''
   // The account is closed to everyone else, who then chooses the customer in the form
   const isFromAccount = usePermission('CUSTOMERS:view') && isId(id)
+  // The draft of this address may have been saved again since, so every visit reads it
+  if (isId(draft)) return <InvoiceOfDraft key={key} id={draft} title={title} />
   return isFromAccount ? (
     <InvoiceOf key={id} id={id} title={title} />
   ) : (
@@ -48,7 +56,36 @@ function InvoiceOf({ id, title }: { id: string; title: string }) {
   )
 }
 
-function NewInvoice({ title, customer }: { title: string; customer?: CustomerChoice }) {
+function InvoiceOfDraft({ id, title }: { id: string; title: string }) {
+  const { answer: draft, failure, reload } = useAnswer<OpenedDraft>(`/api/invoices/drafts/${id}`)
+  if (draft) return <NewInvoice title={title} draft={draft} />
+  return (
+    <Page title={title} action={<DraftsLink />}>
+      <Card>
+        {failure ? (
+          <ErrorState
+            message={failure.message}
+            onRetry={failure.status === 404 ? undefined : reload}
+          />
+        ) : (
+          <LoadingState />
+        )}
+      </Card>
+    </Page>
+  )
+}
+
+const DraftsLink = () => (
+  <Link to="/invoices/drafts" className={buttonClass('secondary')}>
+    المسودات
+  </Link>
+)
+
+type NewInvoiceProps = { title: string; customer?: CustomerChoice; draft?: OpenedDraft }
+
+function NewInvoice({ title, customer, draft }: NewInvoiceProps) {
+  const navigate = useNavigate()
+  const user = useCurrentUser()
   const { key } = useLocation()
   const [visit, setVisit] = useState(key)
   const [saved, setSaved] = useState<SavedInvoice | null>(null)
@@ -64,6 +101,18 @@ function NewInvoice({ title, customer }: { title: string; customer?: CustomerCho
     <Page
       title={title}
       back={customer && <BackToAccount id={customer.id} name={customer.fullName} />}
+      subtitle={
+        draft &&
+        !saved &&
+        (draft.createdBy.id === user.id ? (
+          'من مسودة محفوظة. تُحذف المسودة عند حفظ الفاتورة.'
+        ) : (
+          <>
+            من مسودة كتبها <bdi>{draft.createdBy.fullName}</bdi>. تُحذف المسودة عند حفظ الفاتورة.
+          </>
+        ))
+      }
+      action={<DraftsLink />}
     >
       {saved ? (
         <SavedMessage invoice={saved} />
@@ -71,8 +120,13 @@ function NewInvoice({ title, customer }: { title: string; customer?: CustomerCho
         <InvoiceForm
           key={formNumber}
           customer={customer}
+          draft={draft}
           onSaved={setSaved}
-          onRestart={() => setFormNumber(formNumber + 1)}
+          onRestart={() => {
+            // The invoice of this draft is saved, so an empty form is at another address
+            if (draft) void navigate('/invoices/new', { state: FORCED })
+            else setFormNumber(formNumber + 1)
+          }}
         />
       )}
     </Page>
