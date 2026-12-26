@@ -87,7 +87,7 @@ CUSTOMER وCATEGORY وPRODUCT وINVOICE وPAYMENT وUSER وSETTINGS وBACKUP. ا
 
 ## الوقت
 
-`Clock` واحد في `common/ClockConfiguration` بتوقيت `Asia/Amman`. احقنه في أي خدمة: `LocalDate.now(clock)` هو "اليوم"، و`clock.instant()` لوقت الإنشاء. لا تستخدم `Instant.now()` أو `LocalDate.now()` دون `clock`. في الاختبار:
+`Clock` واحد في `common/ClockConfiguration` بتوقيت `Asia/Amman`. احقنه في أي خدمة: `LocalDate.now(clock)` هو "اليوم"، و`clock.instant()` لوقت الإنشاء. دقته ميكروثانية مثل PostgreSQL، فالوقت في رد الحفظ هو نفسه عند قراءته لاحقًا. لا تستخدم `Instant.now()` أو `LocalDate.now()` دون `clock`. في الاختبار:
 
 ```java
 @TestBean private Clock clock;
