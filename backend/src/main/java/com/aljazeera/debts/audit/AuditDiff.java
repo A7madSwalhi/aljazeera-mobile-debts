@@ -127,7 +127,7 @@ record AuditDiff(boolean changed, Map<String, Object> oldValues, Map<String, Obj
     return safe.isEmpty() ? null : safe;
   }
 
-  private static Map<String, Object> withoutSecrets(Map<?, ?> map) {
+  static Map<String, Object> withoutSecrets(Map<?, ?> map) {
     Map<String, Object> result = new LinkedHashMap<>();
     map.forEach((key, value) -> {
       String name = (String) key;
