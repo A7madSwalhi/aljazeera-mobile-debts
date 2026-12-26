@@ -1,4 +1,5 @@
-import { useEffect, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
+import { useDocumentTitle } from './use-document-title.ts'
 
 type PageProps = {
   title: string
@@ -15,9 +16,7 @@ type PageProps = {
 
 /** A page inside the layout: sets the browser tab title and shows the heading. */
 export function Page({ title, back, badge, subtitle, action, children }: PageProps) {
-  useEffect(() => {
-    document.title = `${title} | الجزيرة موبيل`
-  }, [title])
+  useDocumentTitle(title)
 
   return (
     <>

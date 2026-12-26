@@ -267,18 +267,18 @@ it('shows only the invoice to whoever may see nothing else', async () => {
   const items = partial.items.map((item) => ({ ...item, category: null }))
   await open({ ...partial, items, payments: null }, custom('INVOICES:view'))
   await heading('فاتورة 1036')
-  expect(screen.queryByRole('link', { name: 'العودة إلى الزبائن' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: /^العودة/ })).not.toBeInTheDocument()
   expect(screen.queryByText('التصنيف')).not.toBeInTheDocument()
   expect(screen.queryByText('الدفعات على هذه الفاتورة')).not.toBeInTheDocument()
   expect(fact('المدفوع')).toHaveTextContent('50.000 د.أ')
 })
 
-it('leads back to the customers', async () => {
+it('leads back to the account of the customer', async () => {
   await open(partial)
   await heading('فاتورة 1036')
-  expect(screen.getByRole('link', { name: 'العودة إلى الزبائن' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: 'العودة إلى حساب محمد العلي' })).toHaveAttribute(
     'href',
-    '/customers',
+    '/customers/5',
   )
 })
 

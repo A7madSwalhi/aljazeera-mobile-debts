@@ -11,6 +11,7 @@ import { AuditLogPage } from './pages/AuditLogPage.tsx'
 import { CategoriesPage } from './pages/CategoriesPage.tsx'
 import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx'
 import { CorrectInvoicePage } from './pages/CorrectInvoicePage.tsx'
+import { CustomerPage } from './pages/CustomerPage.tsx'
 import { CustomersPage } from './pages/CustomersPage.tsx'
 import { InvoicePage } from './pages/InvoicePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
@@ -101,6 +102,14 @@ export function createRoutes(groups: SectionGroup[]): RouteObject[] {
                   ),
                 }
               }),
+            {
+              path: '/customers/:id',
+              element: (
+                <RequireAccess access="CUSTOMERS:view">
+                  <CustomerPage />
+                </RequireAccess>
+              ),
+            },
             {
               path: '/invoices/:id',
               element: (
