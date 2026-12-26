@@ -5,6 +5,8 @@ import com.aljazeera.debts.audit.AuditActor;
 import com.aljazeera.debts.audit.AuditEntityType;
 import com.aljazeera.debts.audit.AuditService;
 import com.aljazeera.debts.audit.AuditValues;
+import com.aljazeera.debts.auth.CurrentUser;
+import com.aljazeera.debts.auth.Permission;
 import com.aljazeera.debts.common.ApiException;
 import com.aljazeera.debts.common.ConfirmationRequiredException;
 import com.aljazeera.debts.common.FieldErrors;
@@ -132,17 +134,18 @@ class InvoiceService {
   }
 
   @Transactional
-  Saved create(Long actorId, InvoiceRequest request) {
-    return save(actorId, request, Optional.empty());
+  Saved create(CurrentUser actor, InvoiceRequest request) {
+    return save(actor, request, Optional.empty());
   }
 
   /** The same sale once more, right this time, in the transaction that voids the wrong one. */
   @Transactional(propagation = Propagation.MANDATORY)
-  Saved replace(Long actorId, InvoiceRequest request, Correction correction) {
-    return save(actorId, request, Optional.of(correction));
+  Saved replace(CurrentUser actor, InvoiceRequest request, Correction correction) {
+    return save(actor, request, Optional.of(correction));
   }
 
-  private Saved save(Long actorId, InvoiceRequest request, Optional<Correction> correction) {
+  private Saved save(CurrentUser actor, InvoiceRequest request, Optional<Correction> correction) {
+    Long actorId = actor.id();
     Typed typed = checkTyped(request);
     List<Line> lines = typed.lines();
     Optional<Customer> customer = customers.findByIdForUpdate(request.customerId());
@@ -155,11 +158,11 @@ class InvoiceService {
     Instant now = clock.instant();
     LocalDate today = LocalDate.ofInstant(now, clock.getZone());
     Optional<Invoice> wrong = correction.map(change -> change.voidWrong().apply(now));
-    // A correction does not move the sale to another day
-    LocalDate date = wrong.map(Invoice::getInvoiceDate).orElse(today);
+    LocalDate date = dateOf(request, wrong, actor, today);
     boolean isPast = date.isBefore(today);
+    boolean canChooseDate = wrong.isEmpty() && actor.can(Permission.ADMIN);
     Map<Long, Product> sold = lockProducts(lines);
-    checkCurrent(request, customer, sold, date, isPast);
+    checkCurrent(request, customer, sold, date, today, canChooseDate);
     if (!isPast) {
       warnOfPrices(request, lines, sold);
     }
@@ -232,6 +235,7 @@ class InvoiceService {
     Optional<Invoice> wrong = Optional.ofNullable(earlier.getReplaces());
     if (earlier.getCreatedBy().getId().equals(actorId)
         && earlier.getCustomer().getId().equals(request.customerId())
+        && isDateOf(earlier, request)
         && Objects.equals(earlier.getDueDate(), request.dueDate())
         && areSavedAs(typed.lines(), items.findByInvoiceIdOrderById(earlier.getId()))
         && isSavedAs(typed.firstPayment(), firstPayment)
@@ -244,6 +248,18 @@ class InvoiceService {
         "REQUEST_KEY_USED",
         "حُفظت هذه الفاتورة سابقًا برقم %d وبمحتوى مختلف، ولم يُحفظ التعديل."
             .formatted(earlier.getInvoiceNo()));
+  }
+
+  /** Without a date it is the day of the first save, or of the wrong invoice. */
+  private boolean isDateOf(Invoice earlier, InvoiceRequest request) {
+    Invoice wrong = earlier.getReplaces();
+    LocalDate byDefault =
+        wrong == null
+            ? LocalDate.ofInstant(earlier.getCreatedAt(), clock.getZone())
+            : wrong.getInvoiceDate();
+    return earlier
+        .getInvoiceDate()
+        .equals(Objects.requireNonNullElse(request.invoiceDate(), byDefault));
   }
 
   private static boolean areSavedAs(List<Line> lines, List<InvoiceItem> saved) {
@@ -308,17 +324,40 @@ class InvoiceService {
     return typed;
   }
 
+  /**
+   * The day of a sale, or of the wrong invoice: a correction does not move it. A day before today
+   * is for an ADMIN only (BR-17). Only after the locks: the day may end while the request waits.
+   */
+  private static LocalDate dateOf(
+      InvoiceRequest request, Optional<Invoice> wrong, CurrentUser actor, LocalDate today) {
+    LocalDate date =
+        wrong
+            .map(Invoice::getInvoiceDate)
+            .orElseGet(() -> Objects.requireNonNullElse(request.invoiceDate(), today));
+    if (date.isBefore(today) && !actor.can(Permission.ADMIN)) {
+      throw new ApiException(
+          HttpStatus.FORBIDDEN,
+          "ACCESS_DENIED",
+          "%s فاتورة بتاريخ سابق لمن لديه صلاحية كاملة فقط."
+              .formatted(wrong.isPresent() ? "تصحيح" : "تسجيل"));
+    }
+    return date;
+  }
+
   /** What may have changed since the form was opened. Only after the locks. */
   private static void checkCurrent(
       InvoiceRequest request,
       Optional<Customer> customer,
       Map<Long, Product> sold,
-      LocalDate invoiceDate,
-      boolean isPast) {
+      LocalDate date,
+      LocalDate today,
+      boolean canChooseDate) {
     FieldErrors errors =
         new FieldErrors()
-            .add("customerId", checkCustomer(customer, isPast))
-            .add("dueDate", InvoiceRules.checkDueDate(request.dueDate(), invoiceDate));
+            .add("customerId", checkCustomer(customer, date.isBefore(today), canChooseDate))
+            .add("invoiceDate", checkSameDate(request.invoiceDate(), date))
+            .add("invoiceDate", InvoiceRules.checkInvoiceDate(date, today))
+            .add("dueDate", InvoiceRules.checkDueDate(request.dueDate(), date));
     for (int i = 0; i < request.items().size(); i++) {
       Product product = sold.get(request.items().get(i).productId());
       errors.add(field(i, "productId"), checkProduct(Optional.ofNullable(product)));
@@ -330,7 +369,7 @@ class InvoiceService {
   private record CurrentPrice(Long productId, BigDecimal listPrice) {}
 
   /**
-   * BR-18, for an invoice of today. The products are locked, so what was confirmed is what is
+   * BR-18, only for an invoice of today. The products are locked, so what was confirmed is what is
    * saved. A line at the current price needs no question, whatever the page showed.
    */
   private static void warnOfPrices(
@@ -354,14 +393,27 @@ class InvoiceService {
         .toList();
   }
 
+  /** Only a correction has another date than the request, or it would be lost silently. */
+  private static Optional<String> checkSameDate(LocalDate asked, LocalDate date) {
+    return asked == null || asked.equals(date)
+        ? Optional.empty()
+        : Optional.of(
+            "لا يتغير تاريخ الفاتورة في التصحيح. ألغِ الفاتورة وسجّل فاتورة جديدة بالتاريخ الصحيح");
+  }
+
   /** The owner, beside BR-09: a stopped customer gets a debt only if it is from before today. */
-  private static Optional<String> checkCustomer(Optional<Customer> customer, boolean isPast) {
+  private static Optional<String> checkCustomer(
+      Optional<Customer> customer, boolean isPast, boolean canChooseDate) {
     if (customer.isEmpty()) {
       return Optional.of("الزبون غير موجود. اختر زبونًا آخر");
     }
-    return customer.get().isActive() || isPast
-        ? Optional.empty()
-        : Optional.of("هذا الزبون موقوف. فعّله أو اختر زبونًا آخر");
+    if (customer.get().isActive() || isPast) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        canChooseDate
+            ? InvoiceRules.STOPPED_CUSTOMER_TODAY
+            : "هذا الزبون موقوف. فعّله أو اختر زبونًا آخر");
   }
 
   /** BR-13 */

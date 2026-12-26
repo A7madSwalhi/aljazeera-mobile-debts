@@ -17,7 +17,7 @@ export type ComboboxProps<T> = FieldFrameProps & {
   value?: T | null
   /** Null when the user starts to type over the chosen item. */
   onChange: (item: T | null) => void
-  /** The first few items for this text. Must be the same function in every render. */
+  /** The first few items for this text. Another function searches again, so never a new one. */
   load: (text: string, signal: AbortSignal) => Promise<Found<T>>
   /** For Enter without a choice from the list, such as the Enter of a barcode scanner. */
   lookup?: (text: string, signal: AbortSignal) => Promise<LookupAnswer<T>>
