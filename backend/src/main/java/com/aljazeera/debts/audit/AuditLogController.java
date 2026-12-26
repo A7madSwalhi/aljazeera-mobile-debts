@@ -43,7 +43,13 @@ class AuditLogController {
       throw new ApiException(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "اليوم غير صحيح.");
     }
     return logs.search(
-        new AuditLogSearch.Filter(q, userId, action, day, visibleTo(reader)),
+        new AuditLogSearch.Filter(
+            q,
+            userId,
+            action,
+            day,
+            visibleTo(reader),
+            reader.can(Permission.ADMIN) ? null : reader.id()),
         PageView.request(page, size));
   }
 
@@ -68,7 +74,7 @@ class AuditLogController {
     return switch (type) {
       case CUSTOMER -> Permission.CUSTOMERS_VIEW;
       case CATEGORY, PRODUCT -> Permission.PRODUCTS_VIEW;
-      case INVOICE -> Permission.INVOICES_VIEW;
+      case INVOICE, INVOICE_DRAFT -> Permission.INVOICES_VIEW;
       case PAYMENT -> Permission.PAYMENTS_VIEW;
       // No choice of the owner closes these, and the design shows them to a VIEWER
       case USER, SETTINGS, BACKUP -> Permission.AUDIT_LOGS_VIEW;

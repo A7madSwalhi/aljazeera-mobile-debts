@@ -10,7 +10,7 @@ public enum AuditAction {
   UPDATE,
   DEACTIVATE,
   ACTIVATE,
-  /** Only an empty category can be deleted. */
+  /** Only an empty category, a draft or an old backup can be deleted. */
   DELETE,
   VOID,
   /** Voids a document and records its replacement in the same transaction. */

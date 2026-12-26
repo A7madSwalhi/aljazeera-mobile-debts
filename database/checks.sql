@@ -25,6 +25,9 @@ SELECT pg_temp.must_fail(q) FROM (VALUES
   ($q$INSERT INTO user_permissions (user_id, resource, can_create) SELECT id, 'INVOICES', true FROM users$q$),
   ($q$INSERT INTO user_permissions (user_id, resource, can_view, can_edit) SELECT id, 'REPORTS', true, true FROM users$q$),
   ($q$INSERT INTO invoice_items (invoice_id, product_id, description, quantity, unit_price, line_total) SELECT min(i.id), min(p.id), 'x', 2, 5, 9 FROM invoices i, products p$q$),
+  ($q$INSERT INTO invoice_drafts (request_key, content, created_by) SELECT gen_random_uuid(), '[]', id FROM users$q$),
+  ($q$INSERT INTO invoice_drafts (request_key, content, created_by) SELECT gen_random_uuid(), jsonb_build_object('x', repeat('x', 65536)), id FROM users$q$),
+  ($q$INSERT INTO invoice_drafts (request_key, content, created_by) SELECT '00000000-0000-4000-8000-000000000001', '{}', id FROM users, generate_series(1, 2)$q$),
   ($q$INSERT INTO settings (id) VALUES (2)$q$), ($q$DELETE FROM categories WHERE id = (SELECT min(category_id) FROM products)$q$)
 ) t(q);
 SELECT 'all checks passed' AS result, (SELECT count(*) FROM products) AS products;

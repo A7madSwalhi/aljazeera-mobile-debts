@@ -40,6 +40,7 @@ export type PayingCustomer = {
 
 /** The part of the receipt that this page shows. */
 export type SavedPayment = {
+  id: number
   receiptNo: number
   amount: string
   /** What the customer owes after it. */

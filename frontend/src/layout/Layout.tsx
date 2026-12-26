@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { Outlet, ScrollRestoration, useLocation } from 'react-router'
 import type { SectionGroup } from '../sections.ts'
 import { BackupWarning } from './BackupWarning.tsx'
+import { ReturnedInvoice } from './ReturnedInvoice.tsx'
 import { Sidebar } from './Sidebar.tsx'
 
 /** Same as --breakpoint-desktop in tokens.css, which media queries cannot read. */
@@ -50,6 +51,7 @@ export function Layout({ groups }: { groups: SectionGroup[] }) {
           <Outlet />
         </main>
       </div>
+      <ReturnedInvoice />
       <ScrollRestoration />
     </div>
   )

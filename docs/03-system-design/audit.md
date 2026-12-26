@@ -49,6 +49,7 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 - إنشاء فاتورة `CREATE` وفيه `invoiceNo` و`type` و`customerId` و`customerName` و`invoiceDate` و`dueDate` و`totalAmount` و`items`. كل سطر في `items` فيه `productId` و`description` و`quantity` و`unitPrice` و`listPrice` و`lineTotal`، فيظهر سعر البيع والسعر الأصلي معًا. في فاتورة بتاريخ سابق `listPrice` فارغ، ووقت السجل هو وقت الإدخال. إعادة الطلب بالمفتاح نفسه لا تُسجل.
 - الدين القديم `CREATE` على `INVOICE` وفيه `type` بقيمة `OPENING_BALANCE`، و`invoiceNo` و`customerId` و`customerName` و`invoiceDate` و`totalAmount` و`notes`، ودون `dueDate` و`items`. مع زبون جديد يُسجل سطران: الزبون ثم الدين.
 - تسجيل دفعة `CREATE` وفيه `receiptNo` و`customerId` و`customerName` و`amount` و`method` و`paidAt` و`allocations`. كل سطر في `allocations` فيه `invoiceId` و`invoiceNo` و`amount`. إذا اختار المستخدم الفواتير (BR-19) فمعها `chosenInvoices`، وفي كل سطر `invoiceId` و`invoiceNo`. لا تغيّر اسمه: تكرار `requestKey` يُقارن به. الدفعة الأولى لها سجلها هذا بعد سجل فاتورتها.
+- المسودة `INVOICE_DRAFT`: ‏`CREATE` و`UPDATE` و`DELETE` وفيها `customerId` و`customerName` و`invoiceDate` و`dueDate` و`firstPayment` و`items`، والمبالغ نص كما كُتبت. عند حفظ فاتورتها يُسجل `DELETE` ومعه `invoiceNo`. إذا فعلها ADMIN بمسودة غيره فمعها `ownerName`. أسطرها يراها من قام بها وADMIN فقط، لأن كل مستخدم يرى مسوداته فقط.
 - إلغاء فاتورة أو دين قديم `VOID` وفيه `status` من `UNPAID` إلى `VOIDED`، و`remaining` من المجموع إلى `null`، و`reason`.
 - تصحيح فاتورة يكتب سطرين. `CORRECT` على القديمة، وفيه ما تغيّر من حقول الفاتورة وبنودها قبل وبعد، و`replacementId` و`replacementNo` و`reason`. ثم `CREATE` على البديلة كأي فاتورة، ومعه `replacesId` و`replacesNo`.
 - إلغاء دفعة `VOID` وفيه `status` من `ACTIVE` إلى `VOIDED`، و`amount` من قيمتها إلى `null`، و`reason`.
@@ -67,10 +68,10 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 | القيمة | المعنى | تُستخدم مع |
 | --- | --- | --- |
 | CREATE | إضافة | كل الأنواع عدا SETTINGS |
-| UPDATE | تعديل، ومنه السعر والصورة والدور والصلاحيات | CUSTOMER, CATEGORY, PRODUCT, USER, SETTINGS |
+| UPDATE | تعديل، ومنه السعر والصورة والدور والصلاحيات | CUSTOMER, CATEGORY, PRODUCT, INVOICE_DRAFT, USER, SETTINGS |
 | DEACTIVATE | إيقاف | CUSTOMER, PRODUCT, USER |
 | ACTIVATE | إعادة تفعيل | CUSTOMER, PRODUCT, USER |
-| DELETE | حذف تصنيف فارغ أو نسخة احتياطية قديمة | CATEGORY, BACKUP |
+| DELETE | حذف تصنيف فارغ أو نسخة احتياطية قديمة أو مسودة | CATEGORY, BACKUP, INVOICE_DRAFT |
 | VOID | إلغاء | INVOICE, PAYMENT |
 | CORRECT | تصحيح، ويُسجل على العملية القديمة | INVOICE, PAYMENT |
 | LOGIN | دخول ناجح | USER |
@@ -81,13 +82,13 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 
 ## الأنواع (`AuditEntityType`)
 
-CUSTOMER وCATEGORY وPRODUCT وINVOICE وPAYMENT وUSER وSETTINGS وBACKUP. الرصيد الافتتاحي نوعه INVOICE، ويميّزه الحقل `type`.
+CUSTOMER وCATEGORY وPRODUCT وINVOICE وINVOICE_DRAFT وPAYMENT وUSER وSETTINGS وBACKUP. الرصيد الافتتاحي نوعه INVOICE، ويميّزه الحقل `type`.
 
 القيم مخزنة كنص في سجل لا يُعدّل، فلا يُغيّر اسم قيمة مستخدمة. قيمة جديدة تُضاف في الـ enum وفي هذا الملف.
 
 ## الوقت
 
-`Clock` واحد في `common/ClockConfiguration` بتوقيت `Asia/Amman`. احقنه في أي خدمة: `LocalDate.now(clock)` هو "اليوم"، و`clock.instant()` لوقت الإنشاء. لا تستخدم `Instant.now()` أو `LocalDate.now()` دون `clock`. في الاختبار:
+`Clock` واحد في `common/ClockConfiguration` بتوقيت `Asia/Amman`. احقنه في أي خدمة: `LocalDate.now(clock)` هو "اليوم"، و`clock.instant()` لوقت الإنشاء. دقته ميكروثانية مثل PostgreSQL، فالوقت في رد الحفظ هو نفسه عند قراءته لاحقًا. لا تستخدم `Instant.now()` أو `LocalDate.now()` دون `clock`. في الاختبار:
 
 ```java
 @TestBean private Clock clock;

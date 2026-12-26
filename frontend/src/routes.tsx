@@ -14,6 +14,7 @@ import { CorrectInvoicePage } from './pages/CorrectInvoicePage.tsx'
 import { CustomerPage } from './pages/CustomerPage.tsx'
 import { CustomersPage } from './pages/CustomersPage.tsx'
 import { DebtorsPage } from './pages/DebtorsPage.tsx'
+import { InvoiceDraftsPage } from './pages/InvoiceDraftsPage.tsx'
 import { InvoicePage } from './pages/InvoicePage.tsx'
 import { InvoicesPage } from './pages/InvoicesPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
@@ -115,6 +116,14 @@ export function createRoutes(groups: SectionGroup[]): RouteObject[] {
               element: (
                 <RequireAccess access="CUSTOMERS:view">
                   <CustomerPage />
+                </RequireAccess>
+              ),
+            },
+            {
+              path: '/invoices/drafts',
+              element: (
+                <RequireAccess access="INVOICES:create">
+                  <InvoiceDraftsPage />
                 </RequireAccess>
               ),
             },

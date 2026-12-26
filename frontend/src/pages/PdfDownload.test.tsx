@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { saveFile } from '../save-file.ts'
-import { ReportDownload } from './ReportDownload.tsx'
+import { PdfDownload } from './PdfDownload.tsx'
 
 vi.mock('../save-file.ts', () => ({ saveFile: vi.fn() }))
 
@@ -27,7 +27,7 @@ const pdf = () =>
   })
 
 it('downloads once with the keyboard, and keeps the focus', async () => {
-  render(<ReportDownload path={PATH} disabled={false} />)
+  render(<PdfDownload path={PATH} />)
   await userEvent.tab()
   await userEvent.keyboard('{Enter}')
   expect(screen.getByText('جارٍ تجهيز الملف…')).toBeInTheDocument()
@@ -44,7 +44,7 @@ it('downloads once with the keyboard, and keeps the focus', async () => {
 })
 
 it('says why there is no file, until the next try', async () => {
-  render(<ReportDownload path={PATH} disabled={false} />)
+  render(<PdfDownload path={PATH} />)
   await userEvent.click(button())
   await act(async () =>
     answer(
@@ -62,7 +62,7 @@ it('says why there is no file, until the next try', async () => {
 })
 
 it('stops when the page is closed', async () => {
-  const { unmount } = render(<ReportDownload path={PATH} disabled={false} />)
+  const { unmount } = render(<PdfDownload path={PATH} />)
   await userEvent.click(button())
   const { signal } = fetchMock.mock.calls[0][1]!
   unmount()
@@ -71,7 +71,7 @@ it('stops when the page is closed', async () => {
 })
 
 it('does nothing when there is nothing to print', async () => {
-  render(<ReportDownload path={PATH} disabled />)
+  render(<PdfDownload path={PATH} disabled />)
   await userEvent.click(button())
   expect(button()).toBeDisabled()
   expect(fetchMock).not.toHaveBeenCalled()

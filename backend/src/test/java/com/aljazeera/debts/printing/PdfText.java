@@ -1,4 +1,4 @@
-package com.aljazeera.debts.reports;
+package com.aljazeera.debts.printing;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -14,14 +14,14 @@ import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.text.PDFTextStripper;
 
 /** Reads a PDF back as a program for reading PDF does, one list of lines for each page. */
-final class PdfText {
+public final class PdfText {
 
   /** This reader leaves the letters of one glyph as they are drawn. The others turn them around. */
   private static final Pattern MARKS_FIRST = Pattern.compile("(\\p{Mn}+)(\\p{L})");
 
   private PdfText() {}
 
-  static List<List<String>> pages(byte[] pdf) throws IOException {
+  public static List<List<String>> pages(byte[] pdf) throws IOException {
     try (PDDocument document = Loader.loadPDF(pdf)) {
       return IntStream.rangeClosed(1, document.getNumberOfPages())
           .mapToObj(page -> lines(document, page))
@@ -30,12 +30,12 @@ final class PdfText {
   }
 
   /** All the pages as one text, with one space between the words. */
-  static String of(byte[] pdf) throws IOException {
+  public static String of(byte[] pdf) throws IOException {
     return String.join(" ", pages(pdf).stream().flatMap(List::stream).toList());
   }
 
   /** Links and other parts that react to a click. */
-  static int linkCount(byte[] pdf) throws IOException {
+  public static int linkCount(byte[] pdf) throws IOException {
     try (PDDocument document = Loader.loadPDF(pdf)) {
       int count = 0;
       for (PDPage page : document.getPages()) {
@@ -46,7 +46,7 @@ final class PdfText {
   }
 
   /** Leaves the file in target/pdf, to look at it. */
-  static byte[] keep(String name, byte[] pdf) throws IOException {
+  public static byte[] keep(String name, byte[] pdf) throws IOException {
     Path folder = Files.createDirectories(Path.of("target/pdf"));
     Files.write(folder.resolve(name + ".pdf"), pdf);
     return pdf;

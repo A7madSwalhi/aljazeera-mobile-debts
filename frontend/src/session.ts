@@ -1,5 +1,6 @@
 import { useRouteLoaderData, type createBrowserRouter } from 'react-router'
 import { api, ApiError, onPasswordChangeRequired, onUnauthorized } from './api/client.ts'
+import { forgetAllCopies, forgetCopiesOfOthers } from './invoice-draft.ts'
 
 /** The answer of GET /api/auth/me. */
 export type CurrentUser = {
@@ -30,6 +31,7 @@ export async function loadUser(signal?: AbortSignal): Promise<CurrentUser | null
   try {
     const user = await api.get<CurrentUser>('/api/auth/me', signal)
     sessionStorage.setItem(SIGNED_IN, 'yes')
+    forgetCopiesOfOthers(user.id)
     return user
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) return null
@@ -40,7 +42,18 @@ export async function loadUser(signal?: AbortSignal): Promise<CurrentUser | null
 export async function signOut() {
   await api.post('/api/auth/logout')
   sessionStorage.removeItem(SIGNED_IN)
+  // The next user of this device must not find them
+  forgetAllCopies()
 }
+
+/**
+ * The state of a navigation that no page may hold back with a question: the session has ended, or
+ * the user has already answered.
+ */
+export const FORCED = { forced: true }
+
+export const isForced = ({ state }: { state: unknown }) =>
+  (state as typeof FORCED | null)?.forced === true
 
 /** On the login page: the user was signed in and did not sign out, so say why they are here. */
 export const hasSessionEnded = () => sessionStorage.getItem(SIGNED_IN) !== null
@@ -72,7 +85,7 @@ export function openLoginWithoutSession(router: ReturnType<typeof createBrowserR
   onUnauthorized(() => {
     const { location } = router.state
     if (location.pathname !== LOGIN_PATH)
-      void router.navigate(loginPathFrom(location), { replace: true })
+      void router.navigate(loginPathFrom(location), { replace: true, state: FORCED })
   })
 }
 
@@ -81,6 +94,6 @@ export function openPasswordChangeWhenRequired(router: ReturnType<typeof createB
   onPasswordChangeRequired(() => {
     const { location } = router.state
     if (location.pathname !== PASSWORD_PATH)
-      void router.navigate(passwordPathFrom(location), { replace: true })
+      void router.navigate(passwordPathFrom(location), { replace: true, state: FORCED })
   })
 }

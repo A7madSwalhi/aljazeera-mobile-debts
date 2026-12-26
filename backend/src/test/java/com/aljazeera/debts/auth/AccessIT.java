@@ -89,7 +89,12 @@ class AccessIT {
       POST /api/invoices          INVOICES_CREATE
       GET  /api/invoices/customers INVOICES_CREATE
       GET  /api/invoices/products INVOICES_CREATE
+      GET  /api/invoices/drafts   INVOICES_CREATE
+      POST /api/invoices/drafts   INVOICES_CREATE
+      GET  /api/invoices/drafts/{id} INVOICES_CREATE
+      DELETE /api/invoices/drafts/{id} INVOICES_CREATE
       GET  /api/invoices/{id}     INVOICES_VIEW
+      GET  /api/invoices/{id}/pdf INVOICES_VIEW
       GET  /api/debtors           CUSTOMERS_VIEW
       GET  /api/audit-logs        AUDIT_LOGS_VIEW
       GET  /api/audit-logs/users  AUDIT_LOGS_VIEW
@@ -108,6 +113,7 @@ class AccessIT {
       POST /api/payments          PAYMENTS_CREATE
       POST /api/payments/preview  PAYMENTS_CREATE
       GET  /api/payments/{id}     PAYMENTS_VIEW
+      GET  /api/payments/{id}/pdf PAYMENTS_VIEW
       POST /api/payments/{id}/void PAYMENTS_EDIT
       POST /api/payments/{id}/correct PAYMENTS_EDIT
       POST /api/payments/{id}/correct/preview PAYMENTS_EDIT

@@ -19,6 +19,8 @@ import com.aljazeera.debts.users.Role;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -298,20 +300,27 @@ class CustomerManagementIT {
         .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
   }
 
-  /** Two clicks, or two people at the same time. */
-  @Test
-  void ofTwoCustomersWithOnePhoneAtOnceTheSecondIsAsked() throws Exception {
-    long id = insert("سارة حداد", "0780000102");
+  /** Two people add a customer while a third edits one. The first to ask for the table wins. */
+  @ParameterizedTest
+  @ValueSource(ints = {0, 1, 2})
+  void ofThreeWithOnePhoneAtOnceOnlyTheFirstIsNotAsked(int first) throws Exception {
+    long id = insert("سارة", "0780000102");
+    List<Callable<Integer>> requests =
+        Arrays.asList(
+            () -> code(create(body("محمد", PHONE, "", "null"))),
+            () -> code(create(body("أحمد", PHONE, "", "null"))),
+            () -> code(update(id, body("سارة", PHONE, "", "null"))));
+    Collections.swap(requests, 0, first);
 
-    List<Integer> answers =
-        together(
-            List.of(
-                () -> code(create(body("محمد", PHONE, "", "null"))),
-                () -> code(create(body("محمد", PHONE, "", "null"))),
-                () -> code(update(id, body("سارة", PHONE, "", "null")))));
+    List<Integer> answers = together(requests);
 
-    assertThat(answers).containsExactlyInAnyOrder(201, 409, 409);
-    assertThat(customers.findAll()).extracting(Customer::getPhone).containsOnlyOnce(PHONE);
+    // An edit that wins answers 204, and then nobody is added
+    boolean edited = first == 2;
+    assertThat(answers).containsExactly(edited ? 204 : 201, 409, 409);
+    String winner = List.of("محمد ", "أحمد ", "سارة ").get(first) + PHONE;
+    assertThat(jdbc.queryForList("SELECT full_name || ' ' || phone FROM customers", String.class))
+        .containsExactlyInAnyOrderElementsOf(
+            edited ? List.of(winner) : List.of(winner, "سارة 0780000102"));
   }
 
   // ---- update
@@ -609,7 +618,7 @@ class CustomerManagementIT {
             confirmed);
   }
 
-  /** All the requests wait for the table at the same moment, and then go on together. */
+  /** All the requests wait for the table, in their order, and then go on together. */
   private List<Integer> together(List<Callable<Integer>> requests) throws Exception {
     return together(customers::lockTable, requests);
   }
@@ -623,8 +632,10 @@ class CustomerManagementIT {
     try (ExecutorService threads = Executors.newFixedThreadPool(requests.size())) {
       tx.executeWithoutResult(status -> {
         first.run();
-        requests.forEach(request -> answers.add(threads.submit(request)));
-        waitUntilBlocked(requests.size());
+        for (Callable<Integer> request : requests) {
+          answers.add(threads.submit(request));
+          waitUntilBlocked(answers.size());
+        }
       });
       List<Integer> statuses = new ArrayList<>();
       for (Future<Integer> answer : answers) {
