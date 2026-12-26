@@ -148,6 +148,14 @@ export function toRequest(filters: ReportFilters): `/api/${string}` {
   return `/api/reports/${filters.report}?${parameters}`
 }
 
+/** The same report as a file, with all its pages. */
+export function toPdfRequest(filters: ReportFilters): `/api/${string}` {
+  const parameters = new URLSearchParams(toSearch(filters))
+  parameters.delete('report')
+  parameters.delete('page')
+  return `/api/reports/${filters.report}.pdf?${parameters}`
+}
+
 export const isFiltered = (filters: ReportFilters) =>
   toSearch({ ...filters, page: 1 }) !== toSearch(withoutFilters(filters.report))
 

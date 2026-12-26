@@ -97,6 +97,11 @@ class AccessIT {
       GET  /api/reports/collection REPORTS_VIEW
       GET  /api/reports/ageing    REPORTS_VIEW
       GET  /api/reports/customer-details REPORTS_VIEW
+      GET  /api/reports/customers.pdf REPORTS_VIEW
+      GET  /api/reports/invoices.pdf REPORTS_VIEW
+      GET  /api/reports/collection.pdf REPORTS_VIEW
+      GET  /api/reports/ageing.pdf REPORTS_VIEW
+      GET  /api/reports/customer-details.pdf REPORTS_VIEW
       POST /api/invoices/{id}/void INVOICES_EDIT
       POST /api/invoices/{id}/correct INVOICES_EDIT
       POST /api/payments          PAYMENTS_CREATE
