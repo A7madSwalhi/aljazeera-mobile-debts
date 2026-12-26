@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.aljazeera.debts.TestcontainersConfiguration;
+import com.aljazeera.debts.common.MovableClock;
 import com.aljazeera.debts.users.User;
 import com.aljazeera.debts.users.UserRepository;
 import jakarta.servlet.http.Cookie;

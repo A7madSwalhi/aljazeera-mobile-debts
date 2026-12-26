@@ -2,15 +2,17 @@ import { api } from '../api/client.ts'
 import { Combobox, type Found, type LookupAnswer } from '../components/Combobox.tsx'
 import type { FieldFrameProps } from '../components/FieldFrame.tsx'
 import { Money } from '../components/Money.tsx'
-import type { Product } from './ProductForm.tsx'
 
 /** Fits a phone without a scroll bar inside the list. */
 const RESULTS = '6'
 
+/** All that the user of an invoice may see of a product, even without the products page. */
+export type ProductChoice = { id: number; name: string; defaultPrice: string; active: boolean }
+
 type ProductPickerProps = Omit<FieldFrameProps, 'label'> & {
   label?: string
   /** Once for every choice. The field is then empty and ready for the next product. */
-  onSelect: (product: Product) => void
+  onSelect: (product: ProductChoice) => void
 }
 
 /** Finds an active product by a part of its name, or by its barcode with a USB scanner. */
@@ -38,17 +40,23 @@ export function ProductPicker({ label = 'أضف سلعة', onSelect, ...frame }:
 }
 
 function searchProducts(q: string, signal: AbortSignal) {
-  const parameters = new URLSearchParams({ q, active: 'true', size: RESULTS })
-  return api.get<Found<Product>>(`/api/products?${parameters}`, signal)
+  const parameters = new URLSearchParams({ q, size: RESULTS })
+  return api.get<Found<ProductChoice>>(`/api/invoices/products?${parameters}`, signal)
 }
 
 /**
  * The server decides whether the text is a barcode, not how fast it was typed. It compares the
  * whole barcode, so a product with this number inside its name or barcode is never chosen.
  */
-async function findByBarcode(barcode: string, signal: AbortSignal): Promise<LookupAnswer<Product>> {
+async function findByBarcode(
+  barcode: string,
+  signal: AbortSignal,
+): Promise<LookupAnswer<ProductChoice>> {
   const parameters = new URLSearchParams({ barcode })
-  const { items } = await api.get<Found<Product>>(`/api/products?${parameters}`, signal)
+  const { items } = await api.get<Found<ProductChoice>>(
+    `/api/invoices/products?${parameters}`,
+    signal,
+  )
   const product = items.at(0)
   if (!product)
     return {

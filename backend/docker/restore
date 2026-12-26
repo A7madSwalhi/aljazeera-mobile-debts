@@ -1,0 +1,8 @@
+#!/bin/sh
+# Inside the running container: docker compose exec app restore <file>
+# A second, small JVM beside the server, as in reset-admin.
+unset JAVA_TOOL_OPTIONS
+exec java -Xmx128m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 \
+  -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8 \
+  -Dloader.main=com.aljazeera.debts.backup.RestoreCommand \
+  -cp /app/app.jar org.springframework.boot.loader.launch.PropertiesLauncher "$@"

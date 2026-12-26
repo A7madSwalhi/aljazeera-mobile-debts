@@ -23,6 +23,16 @@ public interface ProductRepository extends BaseRepository<Product, Long> {
   boolean existsByBarcodeAndIdNot(String barcode, Long id);
 
   /**
+   * Until the transaction ends, nobody changes these products, their price or their status. For
+   * selling them: other sales go on. The order of the numbers keeps two of them from waiting for
+   * each other.
+   */
+  @Query(
+      value = "SELECT * FROM products WHERE id IN (:ids) ORDER BY id FOR SHARE",
+      nativeQuery = true)
+  List<Product> findAllByIdForShare(List<Long> ids);
+
+  /**
    * One change of the products at a time, so that a name or a barcode stays free after it was
    * checked. Reading them and selling them are still possible.
    */

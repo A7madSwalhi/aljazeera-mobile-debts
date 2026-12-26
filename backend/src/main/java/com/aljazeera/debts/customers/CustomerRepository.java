@@ -24,6 +24,12 @@ public interface CustomerRepository extends BaseRepository<Customer, Long> {
             or locate(:phone, c.phone) > 0)
           """;
 
+  String OWES =
+      """
+      and exists (select b.invoiceId from InvoiceBalance b
+        where b.customerId = c.id and b.remaining > 0)
+      """;
+
   /**
    * The customers with the number of their invoices and what they owe, the largest debt first. The
    * view leaves out voided invoices. An opening balance is a debt but not an invoice (BR-25).
@@ -48,6 +54,32 @@ public interface CustomerRepository extends BaseRepository<Customer, Long> {
               """,
       countQuery = "select count(c) from Customer c " + MATCHES)
   Page<CustomerView> search(String name, String phone, Boolean active, Pageable page);
+
+  /**
+   * The same search over the active customers, for an invoice. By name and not by debt, because
+   * even the order would tell who owes more to a user who may not see it.
+   */
+  @Query(
+      value =
+          "select new com.aljazeera.debts.customers.CustomerChoice(c.id, c.fullName, c.phone)"
+              + " from Customer c "
+              + MATCHES
+              + " order by c.fullName, c.id",
+      countQuery = "select count(c) from Customer c " + MATCHES)
+  Page<CustomerChoice> searchChoices(String name, String phone, Boolean active, Pageable page);
+
+  /**
+   * The same search over the customers who owe, for a payment. A stopped one may owe an old debt.
+   */
+  @Query(
+      value =
+          "select new com.aljazeera.debts.customers.CustomerChoice(c.id, c.fullName, c.phone)"
+              + " from Customer c "
+              + MATCHES
+              + OWES
+              + " order by c.fullName, c.id",
+      countQuery = "select count(c) from Customer c " + MATCHES + OWES)
+  Page<CustomerChoice> searchOwing(String name, String phone, Boolean active, Pageable page);
 
   /** The first other customer with this phone. */
   Optional<Customer> findFirstByPhoneAndIdNotOrderById(String phone, Long id);

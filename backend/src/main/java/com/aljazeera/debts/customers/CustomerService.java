@@ -11,10 +11,17 @@ import com.aljazeera.debts.common.FieldErrors;
 import com.aljazeera.debts.common.PageView;
 import com.aljazeera.debts.common.TypedText;
 import com.aljazeera.debts.common.Warning;
+import com.aljazeera.debts.customers.PayingCustomer.OpenInvoice;
+import com.aljazeera.debts.invoices.Invoice;
 import com.aljazeera.debts.invoices.InvoiceBalanceRepository;
+import com.aljazeera.debts.invoices.OpeningBalanceRequest;
+import com.aljazeera.debts.invoices.OpeningBalanceService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,7 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Finding, adding, editing and deactivating customers (UC-02). A change locks the row of its
  * customer first. One that depends on the other customers then locks the table, always in this
- * order, so that two changes never wait for each other.
+ * order, so that two changes never wait for each other. A new customer has no row to lock, and with
+ * an old debt the request key comes before the table.
  */
 @Service
 class CustomerService {
@@ -30,18 +38,26 @@ class CustomerService {
   /** No row has it: the numbers start from 1. */
   private static final long NOT_SAVED_YET = 0;
 
+  /**
+   * @param isNew false when an earlier request with the same key saved it
+   */
+  record Saved(Long id, boolean isNew) {}
+
   private final CustomerRepository customers;
   private final InvoiceBalanceRepository balances;
+  private final OpeningBalanceService openingBalances;
   private final AuditService auditService;
   private final Clock clock;
 
   CustomerService(
       CustomerRepository customers,
       InvoiceBalanceRepository balances,
+      OpeningBalanceService openingBalances,
       AuditService auditService,
       Clock clock) {
     this.customers = customers;
     this.balances = balances;
+    this.openingBalances = openingBalances;
     this.auditService = auditService;
     this.clock = clock;
   }
@@ -60,9 +76,53 @@ class CustomerService {
             PageView.request(page, size)));
   }
 
+  /** The active customers for a new invoice, found by the same rules. */
+  @Transactional(readOnly = true)
+  PageView<CustomerChoice> searchChoices(String q, int page, int size) {
+    return PageView.of(
+        customers.searchChoices(
+            TypedText.toSearchText(q),
+            TypedText.toNumberText(q),
+            true,
+            PageView.request(page, size)));
+  }
+
+  /** Those who owe, active or stopped, for a payment. */
+  @Transactional(readOnly = true)
+  PageView<CustomerChoice> searchOwing(String q, int page, int size) {
+    return PageView.of(
+        customers.searchOwing(
+            TypedText.toSearchText(q),
+            TypedText.toNumberText(q),
+            null,
+            PageView.request(page, size)));
+  }
+
+  /** What remains is added up from the same invoices, so that the two always agree. */
+  @Transactional(readOnly = true)
+  PayingCustomer findPaying(Long id, boolean withInvoices) {
+    Customer customer = customers.findById(id).orElseThrow(CustomerService::notFound);
+    List<OpenInvoice> open =
+        balances.findOpenByCustomerId(id).stream().map(OpenInvoice::of).toList();
+    return new PayingCustomer(
+        id,
+        customer.getFullName(),
+        open.stream().map(OpenInvoice::remaining).reduce(BigDecimal.ZERO, BigDecimal::add),
+        withInvoices ? open : null);
+  }
+
+  /** Both the customer and the old debt are saved, or neither is. */
   @Transactional
-  void create(Long actorId, CustomerRequest request) {
-    CustomerRequest checked = check(request);
+  Saved create(Long actorId, CustomerRequest request) {
+    CustomerRequest checked = check(request, request.openingBalance());
+    OpeningBalanceRequest oldDebt = checked.openingBalance();
+    if (oldDebt != null) {
+      Optional<Invoice> earlier = openingBalances.findEarlier(actorId, oldDebt);
+      // Before the phone: the earlier request saved the same one
+      if (earlier.isPresent()) {
+        return new Saved(sameOrRefuse(earlier.get(), checked), false);
+      }
+    }
     customers.lockTable();
     warnOfDuplicatePhone(checked, NOT_SAVED_YET);
     Customer customer =
@@ -75,11 +135,26 @@ class CustomerService {
         customer,
         AuditValues.none(),
         describe(customer).with("active", customer.isActive()));
+    if (oldDebt != null) {
+      openingBalances.save(actorId, customer, oldDebt);
+    }
+    return new Saved(customer.getId(), true);
+  }
+
+  /** The debt is the same already. A customer who was edited since then counts as another one. */
+  private static Long sameOrRefuse(Invoice earlier, CustomerRequest request) {
+    Customer saved = earlier.getCustomer();
+    if (saved.getFullName().equals(request.fullName())
+        && saved.getPhone().equals(request.phone())
+        && Objects.equals(saved.getAddress(), request.address())) {
+      return saved.getId();
+    }
+    throw OpeningBalanceService.usedKey(earlier);
   }
 
   @Transactional
   void update(Long actorId, Long id, CustomerRequest request) {
-    CustomerRequest checked = check(request);
+    CustomerRequest checked = check(request, null);
     Customer customer = lock(id);
     customers.lockTable();
     warnOfDuplicatePhone(checked, id);
@@ -108,10 +183,11 @@ class CustomerService {
   }
 
   private Customer lock(Long id) {
-    return customers
-        .findByIdForUpdate(id)
-        .orElseThrow(
-            () -> new ApiException(HttpStatus.NOT_FOUND, "CUSTOMER_NOT_FOUND", "الزبون غير موجود"));
+    return customers.findByIdForUpdate(id).orElseThrow(CustomerService::notFound);
+  }
+
+  private static ApiException notFound() {
+    return new ApiException(HttpStatus.NOT_FOUND, "CUSTOMER_NOT_FOUND", "الزبون غير موجود");
   }
 
   /** BR-09. Read after the lock, so an invoice that was being saved is already counted. */
@@ -128,18 +204,26 @@ class CustomerService {
     }
   }
 
-  /** The same request with clean values. An empty address becomes null. */
-  private static CustomerRequest check(CustomerRequest request) {
+  /**
+   * The same request with clean values. An empty address becomes null.
+   *
+   * @param oldDebt null for none
+   */
+  private CustomerRequest check(CustomerRequest request, OpeningBalanceRequest oldDebt) {
     String fullName = TypedText.clean(request.fullName());
     String phone = TypedText.toNumberText(request.phone());
     String address = TypedText.clean(request.address());
-    new FieldErrors()
-        .add("fullName", CustomerRules.checkFullName(fullName))
-        .add("phone", CustomerRules.checkPhone(phone))
-        .add("address", CustomerRules.checkAddress(address))
-        .throwIfAny();
+    FieldErrors errors =
+        new FieldErrors()
+            .add("fullName", CustomerRules.checkFullName(fullName))
+            .add("phone", CustomerRules.checkPhone(phone))
+            .add("address", CustomerRules.checkAddress(address));
+    if (oldDebt != null) {
+      openingBalances.check(oldDebt, "openingBalance.", errors);
+    }
+    errors.throwIfAny();
     return new CustomerRequest(
-        fullName, phone, address.isEmpty() ? null : address, request.confirmed());
+        fullName, phone, address.isEmpty() ? null : address, request.confirmed(), oldDebt);
   }
 
   /** A family may share a phone, so this is a question and not a refusal. */

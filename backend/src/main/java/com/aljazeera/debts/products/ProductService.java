@@ -15,6 +15,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.Map;
 import java.util.Optional;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -65,21 +66,30 @@ class ProductService {
   @Transactional(readOnly = true)
   ProductPage search(
       String q, Long categoryId, String brand, String barcode, Boolean active, int page, int size) {
-    Pageable request = PageView.request(page, size);
-    PageView<ProductView> found =
-        PageView.of(
-            products
-                .findAll(
-                    new ProductFilter(
-                        q,
-                        categoryId,
-                        TypedText.clean(brand),
-                        TypedText.toNumberText(barcode),
-                        active),
-                    PageRequest.of(request.getPageNumber(), request.getPageSize(), Sort.by("id")))
-                .map(ProductView::of));
+    ProductFilter filter =
+        new ProductFilter(
+            q, categoryId, TypedText.clean(brand), TypedText.toNumberText(barcode), active);
+    PageView<ProductView> found = PageView.of(find(filter, page, size).map(ProductView::of));
     return new ProductPage(
         found.items(), found.page(), found.size(), found.total(), products.findBrands());
+  }
+
+  /**
+   * The products for a new invoice, found by the same rules. Only a barcode also finds a stopped
+   * one, or the seller would think that it is unknown.
+   */
+  @Transactional(readOnly = true)
+  PageView<ProductChoice> searchChoices(String q, String barcode, int page, int size) {
+    String wanted = TypedText.toNumberText(barcode);
+    ProductFilter filter =
+        new ProductFilter(q, null, "", wanted, wanted.isEmpty() ? Boolean.TRUE : null);
+    return PageView.of(find(filter, page, size).map(ProductChoice::of));
+  }
+
+  private Page<Product> find(ProductFilter filter, int page, int size) {
+    Pageable request = PageView.request(page, size);
+    return products.findAll(
+        filter, PageRequest.of(request.getPageNumber(), request.getPageSize(), Sort.by("id")));
   }
 
   /** Returns the number of the new product. */

@@ -14,7 +14,9 @@ import { Phone } from '../components/Phone.tsx'
 import { EmptyState, ErrorState, LoadingState } from '../components/states.tsx'
 import { Page } from '../layout/Page.tsx'
 import { usePermission } from '../permissions.ts'
+import { formatDate } from '../shop-date.ts'
 import { CustomerForm, type Customer } from './CustomerForm.tsx'
+import { OldDebtForm } from './OldDebtForm.tsx'
 
 /** After the last key, so that a word is one request. */
 const SEARCH_DELAY = 300
@@ -23,9 +25,12 @@ const SEARCH_DELAY = 300
 export function CustomersPage({ title }: { title: string }) {
   const canAdd = usePermission('CUSTOMERS:create')
   const canEdit = usePermission('CUSTOMERS:edit')
+  const isAdmin = usePermission('ADMIN')
   const { list, failure, search, reload } = useCustomers()
   const [text, setText] = useState('')
   const [editing, setEditing] = useState<Customer | 'new' | null>(null)
+  /** The customer whose old debt is being typed. Moves to the account page with S-30. */
+  const [debtor, setDebtor] = useState<Customer | null>(null)
   const [message, setMessage] = useState('')
   const messageBox = useRef<HTMLDivElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
@@ -44,11 +49,24 @@ export function CustomersPage({ title }: { title: string }) {
   function open(customer: Customer | 'new') {
     opener.current = document.activeElement
     setMessage('')
+    setDebtor(null)
     setEditing(customer)
   }
 
+  function openOldDebt(customer: Customer) {
+    opener.current = document.activeElement
+    setMessage('')
+    setEditing(null)
+    setDebtor(customer)
+  }
+
   function close() {
-    flushSync(() => setEditing(null))
+    flushSync(() => {
+      setEditing(null)
+      setDebtor(null)
+    })
+    // A save whose answer was lost shows in the list
+    reload()
     // The add button was replaced by the form, and the button of a row is still there
     const back = opener.current?.isConnected ? opener.current : addButton.current
     if (back instanceof HTMLElement) back.focus()
@@ -59,11 +77,12 @@ export function CustomersPage({ title }: { title: string }) {
     flushSync(() => {
       setMessage(text)
       setEditing(null)
+      setDebtor(null)
     })
     messageBox.current?.focus()
   }
 
-  function saved(fullName: string) {
+  function saved({ fullName }: Pick<Customer, 'fullName'>) {
     done(`${editing === 'new' ? 'أُضيف' : 'حُفظ تعديل'} ${fullName}`)
     clearTimeout(typing.current)
     setText('')
@@ -73,6 +92,14 @@ export function CustomersPage({ title }: { title: string }) {
   /** The list stays on the same search and page, and shows the new status. */
   function statusChanged({ active, fullName }: Customer) {
     done(`${active ? 'أُوقف' : 'فُعّل'} ${fullName}`)
+    reload()
+  }
+
+  /** As after a change of status: the next debt of the notebook may be a line below. */
+  function oldDebtSaved({ fullName }: Customer, debt: { amount: string; date: string }) {
+    done(
+      `أُضيف دين قديم بقيمة ${debt.amount} د.أ بتاريخ ${formatDate(debt.date)} إلى حساب ${fullName}`,
+    )
     reload()
   }
 
@@ -88,7 +115,8 @@ export function CustomersPage({ title }: { title: string }) {
       title={title}
       action={
         canAdd &&
-        !editing && (
+        !editing &&
+        !debtor && (
           <Button ref={addButton} onClick={() => open('new')}>
             إضافة زبون
           </Button>
@@ -104,10 +132,19 @@ export function CustomersPage({ title }: { title: string }) {
         <CustomerForm
           key={editing === 'new' ? 'new' : editing.id}
           customer={editing === 'new' ? undefined : editing}
+          withOldDebt={isAdmin}
           onClose={close}
           onSaved={saved}
           onStatusChanged={() => editing !== 'new' && statusChanged(editing)}
           onStatusRefused={reload}
+        />
+      )}
+      {debtor && (
+        <OldDebtForm
+          key={debtor.id}
+          customer={debtor}
+          onClose={close}
+          onSaved={(debt) => oldDebtSaved(debtor, debt)}
         />
       )}
       <Card flush>
@@ -133,7 +170,11 @@ export function CustomersPage({ title }: { title: string }) {
           ) : (
             <>
               {list.items.length > 0 ? (
-                <CustomerTable customers={list.items} onEdit={canEdit ? open : undefined} />
+                <CustomerTable
+                  customers={list.items}
+                  onEdit={canEdit ? open : undefined}
+                  onAddOldDebt={isAdmin ? openOldDebt : undefined}
+                />
               ) : (
                 <EmptyState
                   message={list.q.trim() ? 'لا يوجد زبون مطابق.' : 'لا يوجد زبائن بعد.'}
@@ -226,21 +267,35 @@ type CustomerTableProps = {
   customers: Customer[]
   /** Undefined for a user who may not edit: the column is then left out. */
   onEdit?: (customer: Customer) => void
+  /** Undefined for everyone but an ADMIN, who may also edit. */
+  onAddOldDebt?: (customer: Customer) => void
 }
 
-function CustomerTable({ customers, onEdit }: CustomerTableProps) {
+function CustomerTable({ customers, onEdit, onAddOldDebt }: CustomerTableProps) {
   const actions: LedgerColumn<Customer> = {
     key: 'actions',
     header: 'الإجراء',
     cell: (customer) => (
-      <Button
-        variant="secondary"
-        className={rowButton}
-        aria-label={`تعديل ${customer.fullName}`}
-        onClick={() => onEdit?.(customer)}
-      >
-        تعديل
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="secondary"
+          className={rowButton}
+          aria-label={`تعديل ${customer.fullName}`}
+          onClick={() => onEdit?.(customer)}
+        >
+          تعديل
+        </Button>
+        {onAddOldDebt && (
+          <Button
+            variant="secondary"
+            className={rowButton}
+            aria-label={`دين قديم على ${customer.fullName}`}
+            onClick={() => onAddOldDebt(customer)}
+          >
+            دين قديم
+          </Button>
+        )}
+      </div>
     ),
   }
   return (

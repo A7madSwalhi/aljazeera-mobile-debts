@@ -10,43 +10,28 @@ import {
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { Customer } from './CustomerForm.tsx'
-import { CustomerPicker } from './CustomerPicker.tsx'
-import type { Product } from './ProductForm.tsx'
-import { ProductPicker } from './ProductPicker.tsx'
+import { CustomerPicker, type CustomerChoice } from './CustomerPicker.tsx'
+import { ProductPicker, type ProductChoice } from './ProductPicker.tsx'
 
-const product = (id: number, name: string, barcode: string | null = null): Product => ({
+/** The barcode stays in the server of these tests: the real one does not send it. */
+type Stocked = ProductChoice & { barcode: string | null }
+const product = (id: number, name: string, barcode: string | null = null): Stocked => ({
   id,
   name,
-  categoryId: 1,
-  categoryName: 'أجهزة خلوية',
-  brand: null,
-  barcode,
-  faceValue: null,
   defaultPrice: '199.000',
   active: true,
-  image: null,
+  barcode,
 })
 const a17 = product(1, 'Samsung Galaxy A17', '6251001')
 const a17Case = product(2, 'غطاء Galaxy A17', '62510011')
 const a17Pro = product(3, 'Samsung Galaxy A17 Pro')
 const stopped = { ...product(4, 'Nokia 105', '777'), active: false }
-const sara: Customer = {
-  id: 2,
-  fullName: 'سارة حداد',
-  phone: '0780000102',
-  address: null,
-  active: true,
-  invoiceCount: 0,
-  remaining: '0.000',
-}
-
-const stoppedCustomer = { ...sara, id: 9, fullName: 'سارة قاسم', active: false }
+const sara: CustomerChoice = { id: 2, fullName: 'سارة حداد', phone: '0780000102' }
 
 const fetchMock = vi.fn<typeof fetch>()
 /** Every address that was asked for, without /api. */
 let asked: string[]
-let products: Product[]
+let products: Stocked[]
 /** Answers waiting for release(), in the order they were asked, when `holding`. */
 let held: { path: string; release: () => void }[]
 let holding: boolean
@@ -78,17 +63,13 @@ afterEach(() => {
 function answerTo({ pathname, searchParams }: URL) {
   const q = (searchParams.get('q') ?? '').toLowerCase()
   const barcode = searchParams.get('barcode')
-  // As the server: without the filter the stopped ones come too
-  const isWanted = ({ active }: { active: boolean }) =>
-    !searchParams.has('active') || String(active) === searchParams.get('active')
   const all =
-    pathname === '/api/customers'
-      ? [stoppedCustomer, sara].filter(
-          (customer) => isWanted(customer) && customer.fullName.includes(q),
-        )
+    pathname === '/api/invoices/customers'
+      ? [sara].filter((customer) => customer.fullName.includes(q))
       : products.filter((one) =>
           barcode === null
-            ? isWanted(one) && `${one.name} ${one.barcode}`.toLowerCase().includes(q)
+            ? // As the server: only a barcode finds a stopped one
+              one.active && `${one.name} ${one.barcode}`.toLowerCase().includes(q)
             : one.barcode === barcode,
         )
   return Response.json({ items: all.slice(0, 6), page: 0, size: 6, total: all.length })
@@ -102,7 +83,7 @@ async function release(index: number) {
   })
 }
 
-const onSelect = vi.fn<(product: Product) => void>()
+const onSelect = vi.fn<(product: ProductChoice) => void>()
 const onSubmit = vi.fn()
 beforeEach(() => {
   onSelect.mockReset()
@@ -143,7 +124,7 @@ it('shows the active products while the user types, with one request for a word'
   showProducts()
   expect(field()).toHaveAttribute('aria-expanded', 'false')
   await find('a17', 3)
-  expect(asked).toEqual(['/products?q=a17&active=true&size=6'])
+  expect(asked).toEqual(['/invoices/products?q=a17&size=6'])
   expect(options()[0]).toBe('Samsung Galaxy A17199.000 د.أ')
   expect(field()).toHaveAttribute('aria-expanded', 'true')
   expect(field()).toHaveAttribute('aria-controls', screen.getByRole('listbox').id)
@@ -324,7 +305,7 @@ it('chooses the product of a scanned barcode before any results', async () => {
   await waitFor(() => expect(selected()).toEqual(['Samsung Galaxy A17']))
   expect(field()).toHaveValue('')
   expect(field()).toHaveFocus()
-  expect(asked).toEqual(['/products?barcode=6251001'])
+  expect(asked).toEqual(['/invoices/products?barcode=6251001'])
   expect(onSubmit).not.toHaveBeenCalled()
 })
 
@@ -453,7 +434,7 @@ it('stops everything when the page closes', async () => {
 
 // ---- the customer
 
-function showCustomers(initial: Customer | null = null) {
+function showCustomers(initial: CustomerChoice | null = null) {
   function Invoice() {
     const [customer, setCustomer] = useState(initial)
     return (
@@ -476,7 +457,7 @@ it('keeps the chosen customer in the field, until the user types another', async
   expect(field()).toHaveAccessibleDescription('اختر الزبون')
   await type('سارة')
   const option = await screen.findByRole('option')
-  expect(asked).toEqual(['/customers?q=سارة&active=true&size=6'])
+  expect(asked).toEqual(['/invoices/customers?q=سارة&size=6'])
   expect(within(option).getByText('078 000 0102')).toBeInTheDocument()
   await press('{ArrowDown}{Enter}')
   expect(field()).toHaveValue('سارة حداد، 0780000102')
@@ -489,12 +470,9 @@ it('keeps the chosen customer in the field, until the user types another', async
   expect(document.querySelector('#chosen')).toHaveTextContent('لا أحد')
 })
 
-it('never offers a stopped customer', async () => {
+it('says when no customer matches', async () => {
   showCustomers()
-  await find('سارة', 1)
-  expect(options()).toEqual([expect.stringContaining('سارة حداد')])
-  await userEvent.clear(field())
-  await find('سارة قاسم', 0)
+  await find('خالد', 0)
   expect(screen.getByRole('status')).toHaveTextContent('لا يوجد زبون مطابق.')
 })
 

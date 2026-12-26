@@ -12,6 +12,7 @@ public class ApiException extends RuntimeException {
   private final HttpStatus status;
   private final String code;
   private final Map<String, String> errors;
+  private final transient Map<String, Object> data;
 
   /**
    * @param code fixed name for the frontend, such as AMOUNT_EXCEEDS_BALANCE
@@ -25,10 +26,23 @@ public class ApiException extends RuntimeException {
    * @param errors Arabic message for each field, by its name in the request
    */
   public ApiException(HttpStatus status, String code, String detail, Map<String, String> errors) {
+    this(status, code, detail, errors, Map.of());
+  }
+
+  /**
+   * @param data what the page needs to show the refusal, as fields of {@code data} in the answer
+   */
+  public ApiException(
+      HttpStatus status,
+      String code,
+      String detail,
+      Map<String, String> errors,
+      Map<String, Object> data) {
     super(detail);
     this.status = status;
     this.code = code;
     this.errors = Map.copyOf(errors);
+    this.data = Map.copyOf(data);
   }
 
   public HttpStatus getStatus() {
@@ -41,5 +55,9 @@ public class ApiException extends RuntimeException {
 
   public Map<String, String> getErrors() {
     return errors;
+  }
+
+  Map<String, Object> getData() {
+    return data;
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Button } from './Button.tsx'
 import { Card } from './Card.tsx'
 
@@ -28,8 +28,10 @@ export function ConfirmStep({
   // The form with the focused button is gone, so move the focus to what replaced it
   useEffect(() => container.current?.focus(), [])
 
-  async function confirm() {
-    // A ref, because a double click arrives before the state changes
+  async function confirm({ detail }: MouseEvent) {
+    // The second half of a double click on the button that opened the review would accept it unread
+    if (detail > 1) return
+    // A ref, because a second click arrives before the state changes
     if (saving.current) return
     saving.current = true
     setBusy(true)

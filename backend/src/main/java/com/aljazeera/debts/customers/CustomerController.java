@@ -4,7 +4,9 @@ import com.aljazeera.debts.auth.Access;
 import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.auth.Permission;
 import com.aljazeera.debts.common.PageView;
+import com.aljazeera.debts.customers.CustomerService.Saved;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -37,11 +39,20 @@ class CustomerController {
     return customers.search(q, active, page, size);
   }
 
+  /**
+   * The answer has the number, to choose the new customer in the invoice that added it. An old debt
+   * is only for an ADMIN (BR-17). It brings a request key, and the same request again answers 200.
+   */
   @PostMapping
   @Access(Permission.CUSTOMERS_CREATE)
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  void create(@RequestBody CustomerRequest request, @AuthenticationPrincipal CurrentUser actor) {
-    customers.create(actor.id(), request);
+  ResponseEntity<Created> create(
+      @RequestBody CustomerRequest request, @AuthenticationPrincipal CurrentUser actor) {
+    if (request.openingBalance() != null) {
+      actor.require(Permission.ADMIN);
+    }
+    Saved saved = customers.create(actor.id(), request);
+    return ResponseEntity.status(saved.isNew() ? HttpStatus.CREATED : HttpStatus.OK)
+        .body(new Created(saved.id()));
   }
 
   @PutMapping("/{id}")
@@ -63,6 +74,8 @@ class CustomerController {
       @AuthenticationPrincipal CurrentUser actor) {
     customers.changeStatus(actor.id(), id, request.active());
   }
+
+  record Created(Long id) {}
 
   record StatusRequest(boolean active) {}
 }

@@ -1,6 +1,7 @@
 package com.aljazeera.debts.customers;
 
 import com.aljazeera.debts.common.Warning;
+import com.aljazeera.debts.invoices.OpeningBalanceRequest;
 import java.util.Set;
 
 /**
@@ -8,8 +9,15 @@ import java.util.Set;
  *
  * @param address optional
  * @param confirmed the warnings that the user has seen and accepted. Null means none
+ * @param openingBalance an old debt to save with a new customer, by an ADMIN only. Null means none,
+ *     and an edit ignores it
  */
-record CustomerRequest(String fullName, String phone, String address, Set<Warning> confirmed) {
+record CustomerRequest(
+    String fullName,
+    String phone,
+    String address,
+    Set<Warning> confirmed,
+    OpeningBalanceRequest openingBalance) {
 
   boolean confirms(Warning warning) {
     return confirmed != null && confirmed.contains(warning);
