@@ -62,6 +62,8 @@ async function answer(path: string): Promise<Response> {
         status: { lastSuccessAt: null, problem: null, reason: null },
         backups: [],
       })
+    case '/api/backups/status':
+      return Response.json({ lastSuccessAt: null, problem: null, reason: null })
     case '/api/auth/logout':
       if (server.logout === 204) server.user = null
       return new Response(null, { status: server.logout })
@@ -173,6 +175,10 @@ describe('page protection', () => {
   it('asks nothing while the page is idle', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     await open('/')
+    // The page itself asks this once, after it appears
+    await vi.waitFor(() =>
+      expect(fetchMock.mock.calls.map(([path]) => path)).toContain('/api/backups/status'),
+    )
     const requests = fetchMock.mock.calls.length
     await act(() => vi.advanceTimersByTimeAsync(60 * 60 * 1000))
     vi.useRealTimers()
