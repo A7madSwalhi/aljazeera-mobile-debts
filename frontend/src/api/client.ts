@@ -1,7 +1,7 @@
 /** The only way the app talks to the server. Amounts are strings in both directions. */
 
 type Path = `/api/${string}`
-type Method = 'GET' | 'POST' | 'PUT' | 'DELETE'
+type Method = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'DELETE'
 
 export class ApiError extends Error {
   /** HTTP status, or 0 when no answer arrived. */
@@ -65,6 +65,8 @@ export function onPasswordChangeRequired(handler: () => void) {
 
 export const api = {
   get: <T>(path: Path, signal?: AbortSignal) => send<T>('GET', path, undefined, signal),
+  /** Whether a GET would succeed, without its content. A refusal has a status but no message. */
+  head: (path: Path) => send<void>('HEAD', path),
   post: <T>(path: Path, body?: unknown) => change<T>('POST', path, body),
   put: <T>(path: Path, body?: unknown) => change<T>('PUT', path, body),
   delete: <T>(path: Path) => change<T>('DELETE', path),

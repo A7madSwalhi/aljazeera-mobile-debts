@@ -1,5 +1,6 @@
 import { methodNames } from './payment-methods.ts'
 import { actionNames as permissionNames, permissionSections } from './pages/user-permissions.ts'
+import { backupKinds } from './backups.ts'
 import { roleNames } from './permissions.ts'
 import { formatDate, formatMoment } from './shop-date.ts'
 
@@ -336,6 +337,7 @@ const fields: Record<string, Field> = {
   backupKeep: text('عدد النسخ المحفوظة'),
   // A backup
   fileName: text('اسم الملف'),
+  kind: { label: 'نوع النسخة', words: oneOf(backupKinds) },
 }
 
 /** Not one of the names every object has, such as constructor. */
