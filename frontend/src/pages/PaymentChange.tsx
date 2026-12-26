@@ -41,7 +41,7 @@ export function PaymentButtons({ payment, onStart }: PaymentButtonsProps) {
     </Button>
   )
   return (
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap items-start gap-2">
       {/* The replacement keeps the day, and a past day is for an ADMIN only (BR-17) */}
       {canEdit && (isAdmin || payment.paidAt >= todayInShop()) && button('correct', 'تصحيح')}
       {canEdit && button('void', 'إلغاء')}

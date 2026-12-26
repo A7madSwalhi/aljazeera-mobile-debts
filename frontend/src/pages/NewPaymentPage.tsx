@@ -155,7 +155,7 @@ function SavedMessage({ name, payment, onAnother }: SavedMessageProps) {
             دفع <bdi>{name}</bdi> <Money amount={payment.amount} className="font-bold" />، والمتبقي
             عليه <Money amount={payment.customerBalance} className="font-bold" />.
           </p>
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap items-start gap-3">
             {canSeeDebtors && (
               <Link to="/" className={buttonClass('primary', 'hover:text-paper')}>
                 قائمة المدينين
