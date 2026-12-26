@@ -11,6 +11,9 @@ const swap = (date: string, from: string, to: string) => date.split(from).revers
 /** Today in the shop as YYYY-MM-DD, like the dates of the API. The server decides with its own. */
 export const todayInShop = () => swap(shopDay.format(new Date()), '/', '-')
 
+/** The day in the shop of a moment from the API, as YYYY-MM-DD. */
+export const dayInShop = (moment: string) => swap(shopDay.format(new Date(moment)), '/', '-')
+
 /** 2026-12-25 as 25/12/2026. */
 export const formatDate = (date: string) => swap(date, '-', '/')
 

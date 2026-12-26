@@ -289,7 +289,7 @@ class RestoreIT {
     assertThat(
             jdbc.queryForObject(
                 "SELECT max(version::int) FROM flyway_schema_history", Integer.class))
-        .isEqualTo(3);
+        .isEqualTo(4);
     assertThat(count("products")).isPositive().isLessThanOrEqualTo(products);
 
     restore(current, new ArrayList<>());
@@ -314,8 +314,8 @@ class RestoreIT {
     }
     Files.createSymbolicLink(folder().resolve("link.zip"), folder().resolve(good));
     rewrite(good, "format.zip", text -> text.replace("\"format\" : 1", "\"format\" : 2"));
-    rewrite(good, "schema.zip", text -> text.replace("\"3\"", "\"3.1\""));
-    rewrite(good, "words.zip", text -> text.replace("\"3\"", "\"x\""));
+    rewrite(good, "schema.zip", text -> text.replace("\"4\"", "\"4.1\""));
+    rewrite(good, "words.zip", text -> text.replace("\"4\"", "\"x\""));
     rewrite(good, "nothing.zip", _ -> "null");
 
     Map<String, String> reasons = new TreeMap<>();

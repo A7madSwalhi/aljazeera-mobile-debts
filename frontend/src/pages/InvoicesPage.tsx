@@ -76,9 +76,14 @@ export function InvoicesPage({ title }: { title: string }) {
       title={title}
       action={
         canCreate && (
-          <Link to="/invoices/new" className={buttonClass('primary', 'hover:text-paper')}>
-            فاتورة جديدة
-          </Link>
+          <div className="flex flex-wrap gap-3">
+            <Link to="/invoices/new" className={buttonClass('primary', 'hover:text-paper')}>
+              فاتورة جديدة
+            </Link>
+            <Link to="/invoices/drafts" className={buttonClass('secondary')}>
+              المسودات
+            </Link>
+          </div>
         )
       }
     >

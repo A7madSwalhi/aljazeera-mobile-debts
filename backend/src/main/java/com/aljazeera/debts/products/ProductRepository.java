@@ -18,6 +18,9 @@ public interface ProductRepository extends BaseRepository<Product, Long> {
   @Query("select distinct p.brand from Product p where p.brand is not null order by p.brand")
   List<String> findBrands();
 
+  /** To show them. {@link #findAllByIdForShare} is for selling them. */
+  List<Product> findByIdIn(List<Long> ids);
+
   boolean existsByNameAndIdNot(String name, Long id);
 
   boolean existsByBarcodeAndIdNot(String barcode, Long id);
