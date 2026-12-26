@@ -86,6 +86,8 @@ export function subjectOf({ action, entityType, entityId, subject }: AuditEntry)
       return `زبون: ${called}`
     case 'PRODUCT':
       return `سلعة: ${called}`
+    case 'BRAND':
+      return `أسماء شركة: ${called}`
     case 'CATEGORY':
       return `تصنيف: ${called}`
     case 'USER':
@@ -156,6 +158,7 @@ const isEmpty = (value: unknown) =>
 const emptyWords = (name: string) => emptyNames[name] ?? EMPTY
 const emptyNames: Record<string, string | undefined> = {
   image: 'دون صورة',
+  searchNames: 'لا أسماء',
   // Only a CUSTOM user has a list
   permissions: 'حسب الدور',
   // A voided invoice or payment does not count any more
@@ -308,6 +311,8 @@ const fields: Record<string, Field> = {
   card: text('بطاقات شحن'),
   brand: text('الشركة'),
   barcode: text('الباركود'),
+  // Other names of a brand, for the search
+  searchNames: text('أسماء البحث'),
   defaultPrice: text('السعر'),
   faceValue: text('قيمة الرصيد'),
   // The name of the file says nothing to people
