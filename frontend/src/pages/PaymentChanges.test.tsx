@@ -171,6 +171,8 @@ it.each([
   await open(as)
   expect(button(VOID) !== null).toBe(canVoid)
   expect(button(CORRECT) !== null).toBe(canCorrect)
+  // Seeing the payment is enough to print it
+  expect(button('تنزيل PDF للإيصال R-2094')).toBeInTheDocument()
 })
 
 it('shows the voided payment and its replacement, each with the other', async () => {
@@ -186,6 +188,8 @@ it('shows the voided payment and its replacement, each with the other', async ()
   ])
   expect(button(VOID)).not.toBeInTheDocument()
   expect(button(CORRECT)).not.toBeInTheDocument()
+  expect(button('تنزيل PDF للإيصال R-2095')).toBeInTheDocument()
+  expect(button('تنزيل PDF للإيصال R-2094')).not.toBeInTheDocument()
 })
 
 it('shows a voided payment also when none is left', async () => {

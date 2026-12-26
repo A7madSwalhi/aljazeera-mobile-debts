@@ -471,6 +471,17 @@ class InvoiceDraftIT {
     assertThat(invoiceNumbers()).as("no invoice number was used").isEqualTo(numbers);
   }
 
+  /** A paper with the name of the shop would look like an invoice. */
+  @Test
+  void aDraftIsNeverPrinted() throws Exception {
+    long id = draft(owner, key(), customer, item(phone, "1", "250", "250"));
+    as(owner, get(DRAFTS + "/{id}/pdf", id)).andExpect(status().isNotFound());
+    // Its number is not the number of an invoice
+    as(owner, get("/api/invoices/{id}/pdf", id))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("INVOICE_NOT_FOUND"));
+  }
+
   /** BR-09 looks only at debts. */
   @Test
   void aCustomerWithADraftCanBeStopped() throws Exception {

@@ -1,4 +1,4 @@
-package com.aljazeera.debts.reports;
+package com.aljazeera.debts.printing;
 
 import static com.aljazeera.debts.pdf.PageCanvas.WIDTH;
 
@@ -7,21 +7,21 @@ import com.aljazeera.debts.pdf.PageCanvas;
 import com.aljazeera.debts.pdf.PdfFile;
 import com.aljazeera.debts.pdf.TextLine;
 import com.aljazeera.debts.pdf.Typeface;
-import com.aljazeera.debts.reports.ReportSheet.Column;
-import com.aljazeera.debts.reports.ReportSheet.Heading;
-import com.aljazeera.debts.reports.ReportSheet.Section;
-import com.aljazeera.debts.reports.ReportSheet.Table;
-import com.aljazeera.debts.reports.ReportSheet.Total;
+import com.aljazeera.debts.printing.Sheet.Column;
+import com.aljazeera.debts.printing.Sheet.Heading;
+import com.aljazeera.debts.printing.Sheet.Section;
+import com.aljazeera.debts.printing.Sheet.Table;
+import com.aljazeera.debts.printing.Sheet.Total;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
 
 /**
- * Draws one report on A4 pages, with the sizes of design/pdf/report-samples.pdf. A table that
+ * Draws one sheet on A4 pages, with the sizes of design/pdf/report-samples.pdf. A table that
  * continues on another page starts there with its header, and no row is divided between two pages.
  */
-final class ReportPdfWriter {
+final class SheetWriter {
 
   /**
    * @param details lines under the logo: the name of the shop first, then what it has of the phone
@@ -58,6 +58,7 @@ final class ReportPdfWriter {
 
   private static final String CONTINUED = " (تابع)";
 
+  private static final float NUMBER = 20;
   private static final float DETAILS_HEADING = 10.5f;
   private static final float HEADING_HEIGHT = 9.4f * MM;
   private static final float AFTER_HEADING = 1.8f * MM;
@@ -72,14 +73,14 @@ final class ReportPdfWriter {
   /** How far the page is filled. */
   private float y;
 
-  private ReportPdfWriter(PdfFile file, Letterhead letterhead) {
+  private SheetWriter(PdfFile file, Letterhead letterhead) {
     this.file = file;
     this.letterhead = letterhead;
   }
 
-  static byte[] write(ReportSheet sheet, Letterhead letterhead) throws IOException {
-    try (PdfFile file = new PdfFile(sheet.title())) {
-      ReportPdfWriter writer = new ReportPdfWriter(file, letterhead);
+  static byte[] write(Sheet sheet, Letterhead letterhead) throws IOException {
+    try (PdfFile file = new PdfFile((sheet.title() + " " + sheet.number()).strip())) {
+      SheetWriter writer = new SheetWriter(file, letterhead);
       writer.newPage();
       writer.letterhead();
       writer.title(sheet);
@@ -89,7 +90,7 @@ final class ReportPdfWriter {
         writer.section(section);
       }
       writer.note(sheet.note());
-      writer.footers();
+      writer.footers(sheet);
       return file.save();
     }
   }
@@ -120,7 +121,7 @@ final class ReportPdfWriter {
     page.line(LEFT, y, RIGHT, y, THICK, Color.GREEN);
   }
 
-  private void title(ReportSheet sheet) {
+  private void title(Sheet sheet) {
     TextLine period = file.line(Typeface.REGULAR, sheet.period());
     page.text(period, LEFT, y + 16.6f * MM, 11.25f, Color.INK);
 
@@ -128,11 +129,19 @@ final class ReportPdfWriter {
     boolean isHeading = Typeface.HEADING.has(sheet.title());
     Typeface typeface = isHeading ? Typeface.HEADING : Typeface.BOLD;
     float size = isHeading ? 24 : 18;
-    float room = RIGHT - LEFT - period.width(11.25f) - 8 * MM;
+    // The digits of the heading font are not used, as on the pages
+    TextLine number = file.line(Typeface.BOLD, sheet.number());
+    float besideIt = number.width() == 0 ? 0 : number.width(NUMBER) + 2 * MM;
+    float room = RIGHT - LEFT - period.width(11.25f) - besideIt - 8 * MM;
     y += 4.3f * MM;
-    for (TextLine line : file.wrap(typeface, sheet.title(), size, room)) {
+    List<TextLine> lines = file.wrap(typeface, sheet.title(), size, room);
+    for (TextLine line : lines) {
       y += 10.8f * MM;
       float x = RIGHT - line.width(size);
+      // First what is on the left, or a reader joins the two into one word
+      if (line == lines.getLast()) {
+        page.text(number, x - besideIt, y, NUMBER, Color.GREEN);
+      }
       if (isHeading) {
         page.heading(line, file.line(Typeface.REGULAR, line.text()), x, y, size, Color.GREEN);
       } else {
@@ -410,12 +419,14 @@ final class ReportPdfWriter {
     right(Typeface.REGULAR, note, 9.75f, RIGHT, baseline, RIGHT - LEFT);
   }
 
-  private void footers() throws IOException {
+  private void footers(Sheet sheet) throws IOException {
     int count = file.pageCount();
+    // The pages of an invoice may come apart
+    String whose = sheet.number().isEmpty() ? "" : sheet.title() + " " + sheet.number() + "، ";
     file.onEachPage((number, footer) -> {
       footer.line(LEFT, FOOTER, RIGHT, FOOTER, THIN, Color.LINE);
       float baseline = FOOTER + 6 * MM;
-      TextLine pages = file.line(Typeface.REGULAR, "صفحة " + number + " من " + count);
+      TextLine pages = file.line(Typeface.REGULAR, whose + "صفحة " + number + " من " + count);
       footer.text(pages, LEFT, baseline, 9, Color.INK);
       TextLine issued = file.line(Typeface.REGULAR, letterhead.issued());
       float size = issued.sizeFor(9, RIGHT - LEFT - pages.width(9) - 8 * MM);
