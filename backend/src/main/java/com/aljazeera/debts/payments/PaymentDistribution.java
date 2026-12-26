@@ -29,6 +29,11 @@ final class PaymentDistribution {
           balance.getInvoiceDate(),
           balance.getRemaining());
     }
+
+    /** With this much of it unpaid again. */
+    Open plus(BigDecimal amount) {
+      return new Open(id, invoiceNo, type, date, remaining.add(amount));
+    }
   }
 
   /** What one invoice gets. Never zero, and never more than what remains on it (BR-04). */

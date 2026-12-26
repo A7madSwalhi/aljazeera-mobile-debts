@@ -238,6 +238,7 @@
 | `GET /api/payments/customers?q=&page=&size=` | البحث عن زبون عليه دين | PAYMENTS إضافة | S-26 |
 | `GET /api/payments/customers/{id}` | اسم الزبون والمتبقي عليه | PAYMENTS إضافة | S-26 |
 | `POST /api/payments/{id}/void` | إلغاء مع السبب | PAYMENTS تعديل | S-29 |
+| `POST /api/payments/{id}/correct/preview` | معاينة التصحيح | PAYMENTS تعديل | S-29 |
 | `POST /api/payments/{id}/correct` | تصحيح: إلغاء وبديل معًا | PAYMENTS تعديل | S-29 |
 
 إنشاء فاتورة، `POST /api/invoices`:
@@ -310,16 +311,18 @@
 ```json
 { "id": 12, "invoiceNo": 1036, "type": "SALE", "status": "PARTIALLY_PAID", "customerId": 5, "customerName": "محمد العلي", "invoiceDate": "2026-11-15", "dueDate": null, "notes": null, "totalAmount": "46.000", "paid": "20.000", "remaining": "26.000", "discountTotal": "4.000",
   "items": [{ "id": 31, "productId": 26, "description": "شاحن سريع", "category": "إكسسوارات", "quantity": 2, "unitPrice": "23.000", "listPrice": "25.000", "discount": "2.000", "lineTotal": "46.000" }],
-  "payments": [{ "id": 8, "receiptNo": 2094, "paidAt": "2026-12-25", "method": "CASH", "amount": "20.000", "remainingAfter": "26.000", "first": false }],
+  "payments": [{ "id": 8, "receiptNo": 2094, "paidAt": "2026-12-25", "method": "CASH", "amount": "20.000", "remainingAfter": "26.000", "first": false, "replacesNo": null }],
+  "voidedPayments": [{ "id": 7, "receiptNo": 2090, "paidAt": "2026-12-24", "method": "CASH", "amount": "46.000", "reason": "خطأ في المبلغ", "replacementNo": null }],
   "voided": null, "replaces": null }
 ```
 
 - `status`: ‏`UNPAID` أو `PARTIALLY_PAID` أو `PAID` أو `VOIDED`. الحالة والمدفوع والمتبقي والخصم تُحسب عند القراءة، وكلها من لحظة واحدة.
 - `discount` للقطعة الواحدة، من سعري البند المحفوظين (BR-20)، و`null` إذا لم يكن `unitPrice` أقل من `listPrice` أو كان `listPrice` فارغًا. `discountTotal` لكل القطع، و`null` دون خصم.
-- `payments` من الأقدم، ودون الملغاة. `amount` هو ما ذهب إلى هذه الفاتورة من الدفعة، و`remainingAfter` المتبقي عليها بعدها. `first` للدفعة الأولى، والطريقة في [database.md](database.md).
+- `payments` من الأقدم، ودون الملغاة. `amount` هو ما ذهب إلى هذه الفاتورة من الدفعة، و`remainingAfter` المتبقي عليها بعدها. `first` للدفعة الأولى، والطريقة في [database.md](database.md). `replacesNo` رقم الإيصال الملغى الذي صححته هذه الدفعة.
+- `voidedPayments` الدفعات الملغاة التي كانت على هذه الفاتورة، من الأقدم. لا تدخل في أي مجموع. `amount` ما كان عليها من الدفعة، و`replacementNo` رقم الإيصال البديل.
 - الملغاة: `paid` و`remaining` فارغان، و`voided` فيه `{ "at", "by", "reason", "replacement": { "id", "invoiceNo" } }`، و`replacement` فارغ إذا أُلغيت دون تصحيح. البديلة فيها `replaces` بالشكل `{ "id", "invoiceNo" }` للفاتورة التي حلّت محلها.
 - الرصيد الافتتاحي بالشكل نفسه، و`items` فيه قائمة فارغة.
-- من لا يملك مشاهدة الدفعات يصله `payments` فارغًا (`null`)، ومن لا يملك مشاهدة السلع يصله `category` فارغًا. اسم الزبون والمدفوع والمتبقي جزء من الفاتورة، فتظهر لكل من يشاهدها.
+- من لا يملك مشاهدة الدفعات يصله `payments` و`voidedPayments` فارغين (`null`)، ومن لا يملك مشاهدة السلع يصله `category` فارغًا. اسم الزبون والمدفوع والمتبقي جزء من الفاتورة، فتظهر لكل من يشاهدها.
 - فاتورة غير موجودة: 404 `INVOICE_NOT_FOUND`.
 
 إلغاء فاتورة، `POST /api/invoices/{id}/void`:
@@ -387,11 +390,11 @@
 ```json
 { "id": 8, "receiptNo": 2096, "customerId": 5, "customerName": "محمد العلي", "amount": "70.000", "method": "CASH", "paidAt": "2026-12-26", "createdAt": "2026-12-26T09:30:00Z", "createdBy": "سارة", "customerBalance": "80.000",
   "allocations": [{ "invoiceId": 12, "invoiceNo": 1036, "type": "SALE", "amount": "40.000" }, { "invoiceId": 15, "invoiceNo": 1042, "type": "SALE", "amount": "30.000" }],
-  "voided": null }
+  "voided": null, "replaces": null }
 ```
 
 - الخادم يوزع المبلغ من الأقدم: `invoiceDate` ثم `invoiceNo`، والدين القديم في مكانه بتاريخه، دون الفواتير الملغاة والمسددة. مجموع `allocations` يساوي `amount` تمامًا. الخوارزمية في `payments/PaymentDistribution`.
-- `customerBalance` رصيد الزبون الآن، وليس وقت الدفعة. `null` لمن لا يملك إضافة الدفعات ولا مشاهدة الزبائن. `voided` للدفعة الملغاة: `{ "at", "by", "reason" }`.
+- `customerBalance` رصيد الزبون الآن، وليس وقت الدفعة. `null` لمن لا يملك إضافة الدفعات ولا تعديلها ولا مشاهدة الزبائن. `voided` للدفعة الملغاة: `{ "at", "by", "reason", "replacement" }`. `replacement` للملغاة بتصحيح، و`replaces` في البديلة، بالشكل `{ "id", "receiptNo" }`.
 - الزبون الموقوف يدفع مثل غيره، ويبقى موقوفًا.
 - `amount` أكبر من صفر بثلاث منازل على الأكثر. أكبر من المتبقي على الزبون يعيد 422 `AMOUNT_EXCEEDS_BALANCE`، والمتبقي في `errors.amount`، ولا يُحفظ شيء. الخادم لا يغيّر المبلغ أبدًا: "سداد كامل" في الواجهة يعبّئ الحقل فقط، ويُرسل المبلغ الظاهر.
 - `invoiceIds` أرقام صفوف الفواتير المختارة (BR-19)، و`null` يعني كل المفتوحة. التوزيع على المختارة فقط ومن أقدمها، مهما كان ترتيبها في الطلب. مبلغ أكبر من المتبقي عليها معًا يعيد `AMOUNT_EXCEEDS_BALANCE` ولو كان دين الزبون أكبر.
@@ -403,6 +406,31 @@
 - تكرار `requestKey` من المستخدم نفسه وبالمحتوى نفسه يعيد 200 والإيصال الأول دون أي سؤال، ولو انتهى اليوم بينهما. `reviewed` و`confirmed` ليسا من المحتوى. الفواتير المختارة من المحتوى، دون ترتيبها، وتُقرأ من سجل الدفعة لأن `allocations` لا تُظهر مختارة لم يصلها المبلغ. محتوى مختلف أو مستخدم آخر يعيد 409 `REQUEST_KEY_USED`، ورقم الإيصال المحفوظ في `detail`. مفتاح فاتورة أو دين قديم لا يصلح لدفعة، ولا مفتاح دفعة لفاتورة، حتى لو كان للفاتورة دفعة أولى بالمبلغ نفسه.
 - دفعة غير موجودة: 404 `PAYMENT_NOT_FOUND`.
 - القواعد في `payments/PaymentRules`، وتكررها الواجهة في `payment-rules.ts`.
+
+إلغاء دفعة، `POST /api/payments/{id}/void`:
+
+```json
+{ "reason": "خطأ في المبلغ" }
+```
+
+- يعيد 200 مع الإيصال ملغى، و`customerBalance` فيه الرصيد بعد الإلغاء. تُكتب أعمدة الإلغاء فقط. يعود المبلغ دينًا على كل فاتورة وصل إليها، ولا يتغير توزيع الدفعات الأخرى.
+- `reason` كما في إلغاء الفاتورة. ملغاة سابقًا: 409 `PAYMENT_ALREADY_VOIDED`، ويبقى السبب الأول، فلا يحتاج الإلغاء `requestKey`.
+- كل من يملك تعديل الدفعات يلغي دفعة بأي تاريخ، ومنها الدفعة الأولى ودفعة زبون موقوف. بعد إلغاء كل دفعات الفاتورة يمكن إلغاؤها (BR-06).
+
+تصحيح دفعة خطوتان مثل التسجيل: `POST /api/payments/{id}/correct/preview` ثم `POST /api/payments/{id}/correct` مع `reviewed` و`confirmed`:
+
+```json
+{ "requestKey": "6f1d3a52-8c1e-4d0b-a7a5-3f0c9f3f5a11", "amount": "5.000", "reason": "خطأ في المبلغ",
+  "reviewed": { "paidAt": "2026-12-25", "balance": "150.000", "allocations": [{ "invoiceId": 12, "amount": "5.000" }], "similarReceiptNo": null }, "confirmed": [] }
+```
+
+- المعاينة بشكل معاينة الدفعة. `balanceBefore` الرصيد الآن والدفعة الخاطئة محسوبة، و`balanceAfter` بعد التصحيح. الحفظ يعيد 201 مع إيصال البديلة، و200 لتكرار الطلب نفسه.
+- تُلغى القديمة وتُحفظ البديلة مع `replaces_id` في transaction واحدة، أو لا يتغير شيء.
+- يتغير المبلغ فقط. الزبون والتاريخ وطريقة الدفع من الدفعة القديمة، وليست في الطلب. إذا كان التاريخ قبل اليوم فالتصحيح لـ ADMIN فقط (BR-17)، وغيره 403.
+- التوزيع والمتبقي يُحسبان كأن الدفعة القديمة ملغاة. إذا اختار المستخدم فواتيرها (BR-19) تبقى البديلة عليها وحدها، والدفعة الأولى تبقى على فاتورتها. غير ذلك من الأقدم.
+- مبلغ أكبر من المتاح: 422 `AMOUNT_EXCEEDS_BALANCE`، والمتاح في `errors.amount`، وتبقى القديمة فعالة. مبلغ يصل إلى فاتورة بعد تاريخ الدفعة (BR-16): 422 `VALIDATION_FAILED` مع `errors.amount`.
+- `REVIEW_OUTDATED` والدفعة المشابهة (BR-11) كما في التسجيل. الدفعة التي تُصحح لا تُحسب مشابهة.
+- المقارنة عند تكرار `requestKey` تشمل المبلغ والسبب والدفعة القديمة والمستخدم. مفتاح دفعة جديدة لا يصلح لتصحيح، ولا العكس.
 
 زبون الدفعة، لمن يملك إضافة الدفعات ولو لم يملك مشاهدة الزبائن:
 

@@ -51,6 +51,8 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 - تسجيل دفعة `CREATE` وفيه `receiptNo` و`customerId` و`customerName` و`amount` و`method` و`paidAt` و`allocations`. كل سطر في `allocations` فيه `invoiceId` و`invoiceNo` و`amount`. إذا اختار المستخدم الفواتير (BR-19) فمعها `chosenInvoices`، وفي كل سطر `invoiceId` و`invoiceNo`. لا تغيّر اسمه: تكرار `requestKey` يُقارن به. الدفعة الأولى لها سجلها هذا بعد سجل فاتورتها.
 - إلغاء فاتورة أو دين قديم `VOID` وفيه `status` من `UNPAID` إلى `VOIDED`، و`remaining` من المجموع إلى `null`، و`reason`.
 - تصحيح فاتورة يكتب سطرين. `CORRECT` على القديمة، وفيه ما تغيّر من حقول الفاتورة وبنودها قبل وبعد، و`replacementId` و`replacementNo` و`reason`. ثم `CREATE` على البديلة كأي فاتورة، ومعه `replacesId` و`replacesNo`.
+- إلغاء دفعة `VOID` وفيه `status` من `ACTIVE` إلى `VOIDED`، و`amount` من قيمتها إلى `null`، و`reason`.
+- تصحيح دفعة يكتب سطرين مثل الفاتورة: `CORRECT` على القديمة وفيه `amount` و`allocations` قبل وبعد، و`replacementId` و`replacementNo` و`reason`، و`CREATE` على البديلة ومعه `replacesId` و`replacesNo`. إذا كانت البديلة محصورة بفواتير القديمة، ومنها فاتورة الدفعة الأولى، فهي في `chosenInvoices`.
 - `LOGIN` و`LOGIN_FAILED` دون قيم. المحاولة أثناء القفل أو لمستخدم موقوف تُسجل `LOGIN_FAILED` أيضًا.
 - تعديل مستخدم يُسجل `UPDATE` وفيه `username` و`fullName` و`role` و`permissions`، والمتغير منها فقط. كلمة السر المؤقتة تُسجل وحدها `PASSWORD_CHANGE`، ويظهر أن ADMIN عيّنها لأن من قام بالعملية ليس صاحب الحساب.
 - تعديل الإعدادات `UPDATE` على الصف 1، وفيه المتغير فقط من `shopName` و`shopPhone` و`shopAddress` و`lateDays` و`backupTime` و`backupKeep`.
