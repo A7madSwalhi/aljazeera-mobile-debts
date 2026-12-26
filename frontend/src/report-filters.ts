@@ -2,7 +2,7 @@ import { toAmountText, toLatinDigits } from './components/digits.ts'
 import type { Access } from './permissions.ts'
 import { todayInShop } from './shop-date.ts'
 
-export type ReportType = 'customers' | 'invoices' | 'collection'
+export type ReportType = 'customers' | 'invoices' | 'collection' | 'ageing' | 'customer-details'
 
 /**
  * The filters of a report as in the address of its page, which has the names and the values of the
@@ -25,25 +25,37 @@ export type ReportFilters = {
 
 type FilterName = Exclude<keyof ReportFilters, 'report' | 'page'>
 
-/** In the order of the design, each with the section that it lists (permissions.md). */
-export const reports: Record<ReportType, { name: string; access: Access; filters: FilterName[] }> =
-  {
-    customers: {
-      name: 'الزبائن',
-      access: 'CUSTOMERS:view',
-      filters: ['period', 'from', 'to', 'count', 'amount', 'basis', 'status'],
-    },
-    invoices: {
-      name: 'الفواتير',
-      access: 'INVOICES:view',
-      filters: ['period', 'from', 'to', 'customerId', 'amount', 'basis', 'status'],
-    },
-    collection: {
-      name: 'التحصيل',
-      access: 'PAYMENTS:view',
-      filters: ['period', 'from', 'to', 'customerId', 'amount', 'method'],
-    },
-  }
+/** In the order of the design, each with the sections that it lists (permissions.md). */
+export const reports: Record<
+  ReportType,
+  { name: string; access: Access[]; filters: FilterName[] }
+> = {
+  customers: {
+    name: 'الزبائن',
+    access: ['CUSTOMERS:view'],
+    filters: ['period', 'from', 'to', 'count', 'amount', 'basis', 'status'],
+  },
+  invoices: {
+    name: 'الفواتير',
+    access: ['INVOICES:view'],
+    filters: ['period', 'from', 'to', 'customerId', 'amount', 'basis', 'status'],
+  },
+  collection: {
+    name: 'التحصيل',
+    access: ['PAYMENTS:view'],
+    filters: ['period', 'from', 'to', 'customerId', 'amount', 'method'],
+  },
+  ageing: {
+    name: 'أعمار الديون',
+    access: ['CUSTOMERS:view'],
+    filters: ['customerId', 'amount'],
+  },
+  'customer-details': {
+    name: 'تفاصيل زبون',
+    access: ['CUSTOMERS:view', 'INVOICES:view'],
+    filters: ['period', 'from', 'to', 'customerId'],
+  },
+}
 
 /** The first of each is what a report has without a choice, and is left out of the address. */
 export const choices = {
@@ -138,6 +150,10 @@ export function toRequest(filters: ReportFilters): `/api/${string}` {
 
 export const isFiltered = (filters: ReportFilters) =>
   toSearch({ ...filters, page: 1 }) !== toSearch(withoutFilters(filters.report))
+
+/** The details are of one customer, who is not chosen yet. This is a question and not an error. */
+export const needsCustomer = ({ report, customerId }: ReportFilters) =>
+  report === 'customer-details' && customerId === ''
 
 /** Between two days starts with this month, so that it is a report from its first moment. */
 export function changePeriod(filters: ReportFilters, period: string): ReportFilters {

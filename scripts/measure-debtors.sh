@@ -62,6 +62,11 @@ measure "تقرير الفواتير بكل الفلاتر" "reports/invoices?pe
 measure "تقرير الفواتير: صفحة بعيدة" "reports/invoices?page=2400"
 measure "تقرير التحصيل" "reports/collection"
 measure "تقرير التحصيل بكل الفلاتر" "reports/collection?period=YEAR&customerId=20&amount=1&method=CASH"
+measure "أعمار الديون" "reports/ageing"
+measure "أعمار الديون بكل الفلاتر" "reports/ageing?customerId=20&amount=1"
+measure "أعمار الديون: صفحة بعيدة" "reports/ageing?page=200"
+measure "تفاصيل زبون" "reports/customer-details?customerId=20"
+measure "تفاصيل زبون في فترة" "reports/customer-details?customerId=20&period=YEAR"
 
 if [ "${keep:-}" = 1 ]; then
   echo "$url  المستخدم $user وكلمة السر $password"

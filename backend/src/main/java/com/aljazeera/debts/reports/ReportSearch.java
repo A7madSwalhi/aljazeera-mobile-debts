@@ -4,12 +4,17 @@ import com.aljazeera.debts.customers.CustomerChoice;
 import com.aljazeera.debts.debtors.CustomerDebts;
 import com.aljazeera.debts.invoices.InvoiceType;
 import com.aljazeera.debts.payments.PaymentMethod;
+import com.aljazeera.debts.reports.Report.AgeingLine;
+import com.aljazeera.debts.reports.Report.AgeingTotals;
 import com.aljazeera.debts.reports.Report.CollectionTotals;
 import com.aljazeera.debts.reports.Report.CustomerLine;
 import com.aljazeera.debts.reports.Report.CustomerTotals;
 import com.aljazeera.debts.reports.Report.InvoiceLine;
 import com.aljazeera.debts.reports.Report.InvoiceTotals;
+import com.aljazeera.debts.reports.Report.InvoiceWithDetails;
+import com.aljazeera.debts.reports.Report.Item;
 import com.aljazeera.debts.reports.Report.PaidInvoice;
+import com.aljazeera.debts.reports.Report.PaidPart;
 import com.aljazeera.debts.reports.Report.PaymentLine;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -87,6 +92,27 @@ class ReportSearch {
       """;
 
   /**
+   * The balance is that of the home page, and the ages are added up from the invoices and the old
+   * debts, by their own day.
+   */
+  private static final String AGEING =
+      """
+      WITH found AS MATERIALIZED (
+        SELECT c.id, c.full_name, d.remaining, d.late,
+               coalesce(sum(b.remaining) FILTER (WHERE b.age <= 30), 0) AS up_to_30,
+               coalesce(sum(b.remaining) FILTER (WHERE b.age BETWEEN 31 AND 60), 0) AS from_31_to_60,
+               coalesce(sum(b.remaining) FILTER (WHERE b.age > 60), 0) AS over_60
+        FROM (%s) d
+        JOIN customers c ON c.id = d.customer_id
+        JOIN (
+          SELECT customer_id, remaining, CAST(:today AS date) - invoice_date AS age
+          FROM invoice_balances) b ON b.customer_id = d.customer_id
+        WHERE %%s AND %%s
+        GROUP BY c.id, c.full_name, d.remaining, d.late)
+      """
+          .formatted(CustomerDebts.SQL);
+
+  /**
    * One statement, so that the totals and the lines are from one moment. A row without a line still
    * carries the totals when the page is empty.
    */
@@ -161,6 +187,78 @@ class ReportSearch {
             filters.customer("b.customer_id", customer),
             filters.amount(),
             filters.status());
+    return readInvoices(found, filters, customer, page);
+  }
+
+  /**
+   * The invoices and the old debts of one customer, active or stopped, each with its items and its
+   * payments.
+   *
+   * @param withPayments false for a reader who may not see payments
+   */
+  Report<InvoiceTotals, InvoiceWithDetails> customerDetails(
+      ReportRequest request, Pageable page, boolean withPayments) {
+    ReportFilters filters = new ReportFilters(request, LocalDate.now(clock));
+    Optional<CustomerChoice> customer = findCustomer(request.customerId());
+    String found =
+        INVOICES.formatted(
+            filters.period("b.invoice_date"),
+            filters.oneCustomer("b.customer_id", customer),
+            "true",
+            "true");
+    Report<InvoiceTotals, InvoiceLine> report = readInvoices(found, filters, customer, page);
+    List<Long> ids = report.items().stream().map(InvoiceLine::id).toList();
+    Map<Long, List<Item>> items = itemsOf(ids);
+    Map<Long, List<PaidPart>> payments = withPayments ? paymentsOf(ids) : Map.of();
+    return report.withItems(
+        report.items().stream()
+            .map(invoice ->
+                new InvoiceWithDetails(
+                    invoice,
+                    items.getOrDefault(invoice.id(), List.of()),
+                    withPayments ? payments.getOrDefault(invoice.id(), List.of()) : null))
+            .toList());
+  }
+
+  /** What every customer owes today by the age of the debt, the largest debt first (BR-25). */
+  Report<AgeingTotals, AgeingLine> ageing(ReportRequest request, Pageable page) {
+    ReportFilters filters = new ReportFilters(request, LocalDate.now(clock));
+    Optional<CustomerChoice> customer = findCustomer(request.customerId());
+    filters.untilToday();
+    String found =
+        AGEING.formatted(
+            filters.customer("d.customer_id", customer),
+            filters.amount("d.remaining", AmountBasis.REMAINING.words));
+    return read(
+        found,
+        """
+        coalesce(sum(up_to_30), 0) AS sum_up_to_30,
+        coalesce(sum(from_31_to_60), 0) AS sum_from_31_to_60,
+        coalesce(sum(over_60), 0) AS sum_over_60, coalesce(sum(remaining), 0) AS sum_remaining
+        """,
+        "remaining DESC, full_name, id",
+        filters,
+        customer,
+        page,
+        (row, number) ->
+            new AgeingTotals(
+                row.getBigDecimal("sum_up_to_30"),
+                row.getBigDecimal("sum_from_31_to_60"),
+                row.getBigDecimal("sum_over_60"),
+                row.getBigDecimal("sum_remaining")),
+        (row, number) ->
+            new AgeingLine(
+                row.getLong("id"),
+                row.getString("full_name"),
+                row.getBigDecimal("up_to_30"),
+                row.getBigDecimal("from_31_to_60"),
+                row.getBigDecimal("over_60"),
+                row.getBigDecimal("remaining"),
+                row.getBoolean("late")));
+  }
+
+  private Report<InvoiceTotals, InvoiceLine> readInvoices(
+      String found, ReportFilters filters, Optional<CustomerChoice> customer, Pageable page) {
     return read(
         found,
         """
@@ -274,32 +372,20 @@ class ReportSearch {
   /** Only for the payments of the page. */
   private Report<CollectionTotals, PaymentLine> withInvoices(
       Report<CollectionTotals, PaymentLine> report) {
-    if (report.items().isEmpty()) {
-      return report;
-    }
     Map<Long, List<PaidInvoice>> paid =
-        jdbc
-            .sql(
-                """
-                SELECT a.payment_id, i.id, i.invoice_no, i.type
-                FROM payment_allocations a JOIN invoices i ON i.id = a.invoice_id
-                WHERE a.payment_id IN (:ids)
-                ORDER BY i.invoice_date, i.invoice_no
-                """)
-            .param("ids", report.items().stream().map(PaymentLine::id).toList())
-            .query((row, number) ->
-                Map.entry(
-                    row.getLong("payment_id"),
-                    new PaidInvoice(
-                        row.getLong("id"),
-                        row.getLong("invoice_no"),
-                        InvoiceType.valueOf(row.getString("type")))))
-            .list()
-            .stream()
-            .collect(
-                Collectors.groupingBy(
-                    Map.Entry::getKey,
-                    Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
+        listsOf(
+            """
+            SELECT a.payment_id AS owner_id, i.id, i.invoice_no, i.type
+            FROM payment_allocations a JOIN invoices i ON i.id = a.invoice_id
+            WHERE a.payment_id IN (:ids)
+            ORDER BY i.invoice_date, i.invoice_no
+            """,
+            report.items().stream().map(PaymentLine::id).toList(),
+            (row, number) ->
+                new PaidInvoice(
+                    row.getLong("id"),
+                    row.getLong("invoice_no"),
+                    InvoiceType.valueOf(row.getString("type"))));
     List<PaymentLine> lines =
         report.items().stream()
             .map(line ->
@@ -312,14 +398,64 @@ class ReportSearch {
                     line.method(),
                     line.amount()))
             .toList();
-    return new Report<>(
-        report.filters(),
-        report.customer(),
-        report.totals(),
-        lines,
-        report.page(),
-        report.size(),
-        report.total());
+    return report.withItems(lines);
+  }
+
+  private Map<Long, List<Item>> itemsOf(List<Long> invoices) {
+    return listsOf(
+        """
+        SELECT invoice_id AS owner_id, id, description, quantity, unit_price, line_total
+        FROM invoice_items
+        WHERE invoice_id IN (:ids)
+        ORDER BY id
+        """,
+        invoices,
+        (row, number) ->
+            new Item(
+                row.getLong("id"),
+                row.getString("description"),
+                row.getInt("quantity"),
+                row.getBigDecimal("unit_price"),
+                row.getBigDecimal("line_total")));
+  }
+
+  /** Each payment with only the part that went to the invoice. */
+  private Map<Long, List<PaidPart>> paymentsOf(List<Long> invoices) {
+    return listsOf(
+        """
+        SELECT a.invoice_id AS owner_id, p.id, p.receipt_no, p.method, p.paid_at, a.amount
+        FROM payment_allocations a JOIN payments p ON p.id = a.payment_id
+        WHERE a.invoice_id IN (:ids) AND p.voided_at IS NULL
+        ORDER BY p.paid_at, p.created_at, p.id
+        """,
+        invoices,
+        (row, number) ->
+            new PaidPart(
+                row.getLong("id"),
+                row.getLong("receipt_no"),
+                PaymentMethod.valueOf(row.getString("method")),
+                row.getObject("paid_at", LocalDate.class),
+                row.getBigDecimal("amount")));
+  }
+
+  /**
+   * What belongs to the lines of the page, in the order of the query.
+   *
+   * @param sql with {@code :ids}, and the line of each row as {@code owner_id}
+   */
+  private <V> Map<Long, List<V>> listsOf(String sql, List<Long> ids, RowMapper<V> valueOf) {
+    if (ids.isEmpty()) {
+      return Map.of();
+    }
+    return jdbc
+        .sql(sql)
+        .param("ids", ids)
+        .query((row, number) -> Map.entry(row.getLong("owner_id"), valueOf.mapRow(row, number)))
+        .list()
+        .stream()
+        .collect(
+            Collectors.groupingBy(
+                Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
   }
 
   /** Active or stopped. */

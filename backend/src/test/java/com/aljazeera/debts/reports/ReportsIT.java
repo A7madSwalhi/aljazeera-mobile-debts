@@ -13,10 +13,14 @@ import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.common.MovableClock;
 import com.aljazeera.debts.users.Role;
 import com.jayway.jsonpath.JsonPath;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,7 +40,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
-/** The reports of the customers, the invoices and the collection (FR-14, UC-10). */
+/** All the reports (FR-14, UC-10). */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -51,6 +55,8 @@ class ReportsIT {
   private static final String CUSTOMERS = "customers";
   private static final String INVOICES = "invoices";
   private static final String COLLECTION = "collection";
+  private static final String AGEING = "ageing";
+  private static final String DETAILS = "customer-details";
 
   @TestBean private Clock clock;
 
@@ -63,6 +69,8 @@ class ReportsIT {
   static Clock clock() {
     return CLOCK;
   }
+
+  private static final List<String> AGES = List.of("upTo30", "from31To60", "over60");
 
   /** In a transaction that is rolled back, so the other tests see only the seed. */
   @BeforeEach
@@ -185,12 +193,85 @@ class ReportsIT {
         .andExpect(jsonPath("$.items[2].invoices[0].type").value("SALE"));
   }
 
+  /** design/screens/states/report-ageing.png */
+  @Test
+  void theAgesOfTheDesign() throws Exception {
+    Design design = new Design();
+    report(AGEING)
+        .andExpect(
+            content()
+                .json(
+                    """
+                    {"filters": ["حتى اليوم"], "customer": null,
+                     "totals": {"upTo30": "237.750", "from31To60": "110.000",
+                                "over60": "320.000", "remaining": "667.750"},
+                     "items": [
+                       {"id": %d, "fullName": "خالد النمر", "upTo30": "0.000",
+                        "from31To60": "0.000", "over60": "320.000", "remaining": "320.000",
+                        "late": true},
+                       {"id": %d, "fullName": "محمد العلي", "upTo30": "110.000",
+                        "from31To60": "40.000", "over60": "0.000", "remaining": "150.000",
+                        "late": false},
+                       {"id": %d, "fullName": "سارة حداد", "upTo30": "85.500",
+                        "from31To60": "0.000", "over60": "0.000", "remaining": "85.500",
+                        "late": false},
+                       {"id": %d, "fullName": "رنا عودة", "upTo30": "0.000",
+                        "from31To60": "70.000", "over60": "0.000", "remaining": "70.000",
+                        "late": true},
+                       {"id": %d, "fullName": "ليث قاسم", "upTo30": "42.250",
+                        "from31To60": "0.000", "over60": "0.000", "remaining": "42.250",
+                        "late": false}],
+                     "page": 0, "size": 20, "total": 5}
+                    """
+                        .formatted(
+                            design.khaled, design.mohammad, design.sara, design.rana, design.layth),
+                    JsonCompareMode.STRICT));
+  }
+
+  /** design/screens/states/report-customer-details.png */
+  @Test
+  void theDetailsOfTheDesign() throws Exception {
+    Design design = new Design();
+    ResultActions details = details(design.mohammad);
+    details
+        .andExpect(jsonPath("$.filters.length()").value(2))
+        .andExpect(jsonPath("$.filters[0]").value("كل الفترات"))
+        .andExpect(jsonPath("$.filters[1]").value("الزبون محمد العلي"))
+        .andExpect(jsonPath("$.customer.phone").value("0790000002"))
+        .andExpect(jsonPath("$.totals.invoiceCount").value(3))
+        .andExpect(jsonPath("$.totals.totalAmount").value("385.000"))
+        .andExpect(jsonPath("$.totals.paid").value("235.000"))
+        .andExpect(jsonPath("$.totals.remaining").value("150.000"))
+        .andExpect(jsonPath("$.items[1].invoice.id").value(design.i1036))
+        .andExpect(jsonPath("$.items[1].invoice.type").value("SALE"));
+    assertThat(sheets(details))
+        .containsExactly(
+            "9042 2026-12-01 260.000 150.000 110.000",
+            "Tecno Camon 40 Pro 5G 1 235.000 235.000",
+            "شاحن سريع 1 25.000 25.000",
+            "CASH 2026-12-01 150.000",
+            "9036 2026-11-15 90.000 50.000 40.000",
+            "شاحن سريع 2 23.000 46.000",
+            "سماعات سلكية 2 12.000 24.000",
+            "لاصقة حماية للشاشة 4 5.000 20.000",
+            "CASH 2026-12-25 50.000",
+            "9018 2026-10-10 35.000 35.000 0.000",
+            "سماعات سلكية 1 12.000 12.000",
+            "شاحن سريع 1 23.000 23.000",
+            "CLIQ 2026-11-05 15.000",
+            "CASH 2026-11-20 20.000");
+  }
+
   @Test
   void aReportWithoutResults() throws Exception {
-    customer("هبة ناصر");
-    for (String type : List.of(CUSTOMERS, INVOICES, COLLECTION)) {
+    long customer = customer("هبة ناصر");
+    for (String type : List.of(CUSTOMERS, INVOICES, COLLECTION, AGEING)) {
       report(type).andExpect(jsonPath("$.total").value(0)).andExpect(jsonPath("$.items").isEmpty());
     }
+    details(customer)
+        .andExpect(jsonPath("$.items").isEmpty())
+        .andExpect(jsonPath("$.totals.remaining").value("0.000"));
+    report(AGEING).andExpect(jsonPath("$.totals.over60").value("0.000"));
     report(INVOICES)
         .andExpect(jsonPath("$.totals.invoiceCount").value(0))
         .andExpect(jsonPath("$.totals.remaining").value("0.000"));
@@ -224,6 +305,25 @@ class ReportsIT {
         .hasSize(JsonPath.<Integer>read(home, "$.totals.debtors") + 1);
     assertThat(JsonPath.<String>read(body(report(INVOICES)), "$.totals.remaining")).isEqualTo(debt);
 
+    // The ages have the same customers and debts as the home page, in the same order
+    String ageing = body(report(AGEING));
+    for (String field : List.of("fullName", "remaining", "late")) {
+      assertThat(JsonPath.<List<Object>>read(ageing, "$.items[*]." + field))
+          .isEqualTo(JsonPath.<List<Object>>read(home, "$.items[*]." + field));
+    }
+    assertThat(JsonPath.<String>read(ageing, "$.totals.remaining")).isEqualTo(debt);
+    assertThat(agesOf(JsonPath.read(ageing, "$.totals"))).isEqualByComparingTo(debt);
+    List<Map<String, Object>> debtors = JsonPath.read(ageing, "$.items");
+    assertThat(debtors)
+        .allSatisfy(debtor ->
+            assertThat(agesOf(debtor)).isEqualByComparingTo((String) debtor.get("remaining")));
+    for (String age : AGES) {
+      assertThat(debtors.stream().map(debtor -> amount(debtor, age)).reduce(BigDecimal::add))
+          .hasValueSatisfying(sum ->
+              assertThat(sum)
+                  .isEqualByComparingTo(JsonPath.<String>read(ageing, "$.totals." + age)));
+    }
+
     // The same customers are late, by the same rule
     for (List<String> debtor : List.of(names(home, true), names(home, false))) {
       assertThat(debtor).isNotEmpty();
@@ -232,6 +332,14 @@ class ReportsIT {
         .containsExactlyInAnyOrderElementsOf(names(home, true));
     assertThat(names(body(report(CUSTOMERS, "status", "OPEN")), false))
         .containsExactlyInAnyOrderElementsOf(names(home, false));
+  }
+
+  private static BigDecimal amount(Map<String, Object> line, String field) {
+    return new BigDecimal((String) line.get(field));
+  }
+
+  private static BigDecimal agesOf(Map<String, Object> line) {
+    return AGES.stream().map(age -> amount(line, age)).reduce(BigDecimal.ZERO, BigDecimal::add);
   }
 
   private static List<String> names(String json, boolean late) {
@@ -249,6 +357,12 @@ class ReportsIT {
     expect(report(INVOICES, "customerId", id), "remaining", "13.000")
         .andExpect(jsonPath("$.customer.fullName").value("عمر زيدان"));
     expect(report(COLLECTION, "customerId", id), "amount", "7.000");
+    expect(report(AGEING, "customerId", id), "over60", "13.000")
+        .andExpect(jsonPath("$.filters[1]").value("الزبون عمر زيدان"));
+    details(stopped)
+        .andExpect(jsonPath("$.customer.fullName").value("عمر زيدان"))
+        .andExpect(jsonPath("$.items[0].invoice.remaining").value("13.000"))
+        .andExpect(jsonPath("$.items[0].payments[0].amount").value("7.000"));
   }
 
   /** BR-01, BR-25: an old debt is in the amounts and not in the number of invoices. */
@@ -288,6 +402,220 @@ class ReportsIT {
     expect(report(INVOICES), "paid", "10.000");
     expect(report(COLLECTION), "amount", "10.000")
         .andExpect(jsonPath("$.totals.amount").value("10.000"));
+  }
+
+  // ---- the ages
+
+  /** On both sides of the two borders. 25/11 is 30 days before 25/12, and 26/10 is 60. */
+  @Test
+  void theAgeIsInDaysFromTheInvoice() throws Exception {
+    long customer = customer("محمد العلي");
+    invoice(customer, "2026-12-25", "1");
+    invoice(customer, "2026-11-25", "2");
+    invoice(customer, "2026-11-24", "4");
+    invoice(customer, "2026-10-26", "8");
+    invoice(customer, "2026-10-25", "16");
+    oldDebt(customer, "2020-01-01", "32");
+    ages("3.000", "12.000", "48.000");
+
+    // 24:00 in Amman, and still 25/12 in UTC
+    CLOCK.now = Instant.parse("2026-12-25T21:00:00Z");
+    ages("1.000", "6.000", "56.000");
+  }
+
+  private void ages(String upTo30, String from31To60, String over60) throws Exception {
+    report(AGEING)
+        .andExpect(jsonPath("$.items.length()").value(1))
+        .andExpect(jsonPath("$.items[0].upTo30").value(upTo30))
+        .andExpect(jsonPath("$.items[0].from31To60").value(from31To60))
+        .andExpect(jsonPath("$.items[0].over60").value(over60))
+        .andExpect(jsonPath("$.items[0].remaining").value("63.000"));
+  }
+
+  /** Only what remains has an age, and a payment does not make the debt newer. */
+  @Test
+  void onlyWhatRemainsHasAnAge() throws Exception {
+    long customer = customer("محمد العلي");
+    pay(oldDebt(customer, "2026-01-01", "40"), "2026-12-24", "15.001");
+    pay(invoice(customer, "2026-11-10", "10"), "2026-12-24", "10");
+    long sale = invoice(customer, "2026-12-20", "5");
+    voidRow("payments", pay(sale, "2026-12-21", "5"));
+    voidRow("invoices", invoice(customer, "2026-11-11", "99"));
+
+    expect(report(AGEING), "over60", "24.999")
+        .andExpect(jsonPath("$.items[0].from31To60").value("0.000"))
+        .andExpect(jsonPath("$.items[0].upTo30").value("5.000"))
+        .andExpect(jsonPath("$.items[0].remaining").value("29.999"))
+        // BR-21 counts from the last payment, so an old debt is not always late
+        .andExpect(jsonPath("$.items[0].late").value(false));
+  }
+
+  @Test
+  void theFiltersOfTheAgesWorkTogether() throws Exception {
+    long customer = customer("محمد العلي");
+    invoice(customer, "2026-12-01", "30");
+    invoice(customer, "2026-10-01", "30.001");
+    invoice(customer("سارة حداد"), "2026-12-01", "70");
+    invoice(customer("رنا عودة"), "2026-12-01", "60");
+
+    // The whole debt is measured, and not each age
+    expect(report(AGEING, "amount", "60"), "fullName", "سارة حداد", "محمد العلي")
+        .andExpect(jsonPath("$.filters[1]").value("المتبقي أكثر من 60 د.أ"))
+        .andExpect(jsonPath("$.totals.over60").value("30.001"))
+        .andExpect(jsonPath("$.totals.remaining").value("130.001"));
+    String id = String.valueOf(customer);
+    expect(report(AGEING, "amount", "60", "customerId", id), "fullName", "محمد العلي")
+        .andExpect(jsonPath("$.filters.length()").value(3))
+        .andExpect(jsonPath("$.totals.remaining").value("60.001"));
+    expect(report(AGEING, "amount", "60.001", "customerId", id), "fullName");
+    // It has no period, no basis and no status
+    expect(
+        report(AGEING, "period", "TODAY", "basis", "TOTAL", "status", "LATE", "count", "5"),
+        "fullName",
+        "سارة حداد",
+        "محمد العلي",
+        "رنا عودة");
+    refused("amount", "اكتب المبلغ رقمًا، بثلاث منازل عشرية كحد أقصى", AGEING, "amount", "-1");
+  }
+
+  // ---- the details of a customer
+
+  /** A payment on many invoices is under each of them, with only what went to it. */
+  @Test
+  void eachInvoiceHasItsPartOfThePayment() throws Exception {
+    long customer = customer("محمد العلي");
+    long debt = numbered(oldDebt(customer, "2026-10-01", "40"), 9001);
+    long sale = numbered(invoice(customer, "2026-12-02", "100"), 9002);
+    item(sale, 4, "25", "25");
+    long payment = pay(sale, "2026-12-05", "70");
+    jdbc.update("UPDATE payment_allocations SET amount = 30 WHERE payment_id = ?", payment);
+    jdbc.update(
+        "INSERT INTO payment_allocations (payment_id, invoice_id, amount) VALUES (?, ?, 40)",
+        payment,
+        debt);
+    voidRow("payments", pay(sale, "2026-12-06", "9"));
+    voidRow("invoices", invoice(customer, "2026-12-07", "99"));
+    pay(invoice(customer("سارة حداد"), "2026-12-01", "20"), "2026-12-01", "3");
+
+    ResultActions details = details(customer);
+    assertThat(sheets(details))
+        .containsExactly(
+            "9002 2026-12-02 100.000 30.000 70.000",
+            "سلعة 4 25.000 100.000",
+            "CASH 2026-12-05 30.000",
+            "9001 2026-10-01 40.000 40.000 0.000",
+            "CASH 2026-12-05 40.000");
+    details
+        .andExpect(jsonPath("$.items[0].payments[0].id").value(payment))
+        .andExpect(jsonPath("$.items[1].payments[0].id").value(payment))
+        .andExpect(jsonPath("$.items[1].invoice.type").value("OPENING_BALANCE"))
+        .andExpect(jsonPath("$.items[1].items").isEmpty())
+        // BR-25
+        .andExpect(jsonPath("$.totals.invoiceCount").value(1))
+        .andExpect(jsonPath("$.total").value(2))
+        .andExpect(jsonPath("$.totals.paid").value("70.000"));
+  }
+
+  /** BR-22: the period is of the invoice, and a later payment still counts. */
+  @Test
+  void theDetailsOfAPeriod() throws Exception {
+    long customer = customer("محمد العلي");
+    invoice(customer, "2026-10-31", "1");
+    pay(numbered(invoice(customer, "2026-11-01", "2"), 9001), "2026-12-20", "0.5");
+    numbered(invoice(customer, "2026-11-30", "4"), 9002);
+    invoice(customer, "2026-12-01", "8");
+    String id = String.valueOf(customer);
+
+    ResultActions november =
+        report(
+            DETAILS,
+            "customerId",
+            id,
+            "period",
+            "BETWEEN",
+            "from",
+            "2026-11-01",
+            "to",
+            "2026-11-30");
+    assertThat(sheets(november))
+        .containsExactly(
+            "9002 2026-11-30 4.000 0.000 4.000",
+            "9001 2026-11-01 2.000 0.500 1.500",
+            "CASH 2026-12-20 0.500");
+    november
+        .andExpect(jsonPath("$.filters[0]").value("من 01/11/2026 إلى 30/11/2026"))
+        .andExpect(jsonPath("$.totals.remaining").value("5.500"));
+    // The amount and the status are not filters of this report
+    report(DETAILS, "customerId", id, "amount", "99", "status", "LATE")
+        .andExpect(jsonPath("$.total").value(4))
+        .andExpect(jsonPath("$.filters.length()").value(2));
+    refused(
+        "from",
+        "اختر تاريخ بداية قبل تاريخ النهاية",
+        DETAILS,
+        "customerId",
+        id,
+        "period",
+        "BETWEEN",
+        "from",
+        "2026-12-02",
+        "to",
+        "2026-12-01");
+  }
+
+  @Test
+  void theDetailsNeedACustomer() throws Exception {
+    refused("customerId", "اختر الزبون", DETAILS);
+  }
+
+  @Test
+  void thePagesOfTheDetails() throws Exception {
+    long customer = customer("محمد العلي");
+    for (int i = 1; i <= 3; i++) {
+      long sale = numbered(invoice(customer, "2026-12-0" + i, "10"), 9000 + i);
+      item(sale, 2, "5", "5");
+      pay(sale, "2026-12-10", String.valueOf(i));
+    }
+    String id = String.valueOf(customer);
+    ResultActions second = report(DETAILS, "customerId", id, "size", "2", "page", "1");
+    assertThat(sheets(second))
+        .containsExactly(
+            "9001 2026-12-01 10.000 1.000 9.000", "سلعة 2 5.000 10.000", "CASH 2026-12-10 1.000");
+    second
+        .andExpect(jsonPath("$.total").value(3))
+        .andExpect(jsonPath("$.totals.remaining").value("24.000"));
+    report(DETAILS, "customerId", id, "page", "9")
+        .andExpect(jsonPath("$.items").isEmpty())
+        .andExpect(jsonPath("$.totals.remaining").value("24.000"));
+  }
+
+  /** Each invoice in one line, and under it each item, and then each payment. */
+  private static List<String> sheets(ResultActions answer) throws Exception {
+    List<Map<String, Object>> sheets = JsonPath.read(body(answer), "$.items");
+    List<String> lines = new ArrayList<>();
+    for (Map<String, Object> sheet : sheets) {
+      lines.add(
+          line(
+              sheet.get("invoice"),
+              "invoiceNo",
+              "invoiceDate",
+              "totalAmount",
+              "paid",
+              "remaining"));
+      for (Object item : (List<?>) sheet.get("items")) {
+        lines.add(line(item, "description", "quantity", "unitPrice", "lineTotal"));
+      }
+      for (Object payment : (List<?>) sheet.get("payments")) {
+        lines.add(line(payment, "method", "paidAt", "amount"));
+      }
+    }
+    return lines;
+  }
+
+  private static String line(Object values, String... names) {
+    return Stream.of(names)
+        .map(name -> String.valueOf(((Map<?, ?>) values).get(name)))
+        .collect(Collectors.joining(" "));
   }
 
   // ---- the period (BR-22)
@@ -544,7 +872,7 @@ class ReportsIT {
         .andExpect(jsonPath("$.customer.id").value(customer))
         .andExpect(jsonPath("$.customer.phone").value("0790000001"));
     expect(report(COLLECTION, "customerId", id), "amount", "2.000");
-    for (String type : List.of(INVOICES, COLLECTION)) {
+    for (String type : List.of(INVOICES, COLLECTION, AGEING, DETAILS)) {
       refused("customerId", "هذا الزبون غير موجود. اختر زبونًا آخر.", type, "customerId", "0");
     }
   }
@@ -729,7 +1057,12 @@ class ReportsIT {
 
   /** What is closed to a CUSTOM user in its own section is not opened by a report. */
   @ParameterizedTest
-  @CsvSource({"customers, CUSTOMERS:view", "invoices, INVOICES:view", "collection, PAYMENTS:view"})
+  @CsvSource({
+    "customers, CUSTOMERS:view",
+    "invoices, INVOICES:view",
+    "collection, PAYMENTS:view",
+    "ageing, CUSTOMERS:view"
+  })
   void eachReportNeedsTheSectionThatItLists(String type, String section) throws Exception {
     List<String> others =
         List.of("CUSTOMERS:view", "INVOICES:view", "PAYMENTS:view", "PRODUCTS:view").stream()
@@ -757,6 +1090,33 @@ class ReportsIT {
     mvc.perform(as(reader, "/api/reports/customers"))
         .andExpect(jsonPath("$.items[0].lastPayment").value(nullValue()))
         .andExpect(jsonPath("$.items[0].remaining").value("6.000"));
+  }
+
+  /** They list the invoices, and are found by a customer. */
+  @Test
+  void theDetailsNeedTheCustomersAndTheInvoices() throws Exception {
+    long customer = customer("محمد العلي");
+    pay(invoice(customer, "2026-12-01", "10"), "2026-12-02", "4");
+    String id = String.valueOf(customer);
+    String[] all = {"REPORTS:view", "CUSTOMERS:view", "INVOICES:view"};
+    for (String missing : all) {
+      String[] others =
+          Stream.concat(Stream.of(all), Stream.of("PAYMENTS:view", "PRODUCTS:view"))
+              .filter(permission -> !permission.equals(missing))
+              .toArray(String[]::new);
+      mvc.perform(
+              as(user(Role.CUSTOM, others), "/api/reports/customer-details")
+                  .param("customerId", id))
+          .andExpect(status().isForbidden())
+          .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+    }
+    mvc.perform(as(user(Role.CUSTOM, all), "/api/reports/customer-details").param("customerId", id))
+        .andExpect(status().isOk())
+        // Hidden, and not as if nothing was paid. The page of the invoice does the same
+        .andExpect(jsonPath("$.items[0].payments").value(nullValue()))
+        .andExpect(jsonPath("$.items[0].invoice.paid").value("4.000"));
+    mvc.perform(as(user(Role.VIEWER), "/api/reports/customer-details").param("customerId", id))
+        .andExpect(jsonPath("$.items[0].payments[0].amount").value("4.000"));
   }
 
   /** Its answer has a name and a phone, also of who is in no report. */
@@ -795,7 +1155,13 @@ class ReportsIT {
       long i1018 = numbered(invoice(mohammad, "2026-10-10", "35"), 9018);
       long i1019 = numbered(invoice(khaled, "2026-10-11", "360"), 9019);
       long i1042 = numbered(invoice(mohammad, "2026-12-01", "260"), 9042);
-      item(i1036, 2, "23", "25");
+      item(i1042, "Tecno Camon 40 Pro 5G", 1, "235", "235");
+      item(i1042, "شاحن سريع", 1, "25", "25");
+      item(i1036, "شاحن سريع", 2, "23", "25");
+      item(i1036, "سماعات سلكية", 2, "12", "12");
+      item(i1036, "لاصقة حماية للشاشة", 4, "5", "5");
+      item(i1018, "سماعات سلكية", 1, "12", "12");
+      item(i1018, "شاحن سريع", 1, "23", "23");
       pay(i1019, "2026-11-02", "40");
       method(pay(i1018, "2026-11-05", "15"), "CLIQ");
       pay(i1018, "2026-11-20", "20");
@@ -804,11 +1170,15 @@ class ReportsIT {
       pay(i1040, "2026-12-18", "30");
       pay(i1036, "2026-12-25", "50");
     }
+  }
 
-    private long numbered(long invoice, int number) {
-      jdbc.update("UPDATE invoices SET invoice_no = ? WHERE id = ?", number, invoice);
-      return invoice;
-    }
+  private long numbered(long invoice, int number) {
+    jdbc.update("UPDATE invoices SET invoice_no = ? WHERE id = ?", number, invoice);
+    return invoice;
+  }
+
+  private ResultActions details(long customer) throws Exception {
+    return report(DETAILS, "customerId", String.valueOf(customer));
   }
 
   private ResultActions report(String type, String... parameters) throws Exception {
@@ -905,13 +1275,18 @@ class ReportsIT {
   }
 
   private void item(long invoice, int quantity, String price, String listPrice) {
+    item(invoice, "سلعة", quantity, price, listPrice);
+  }
+
+  private void item(long invoice, String name, int quantity, String price, String listPrice) {
     jdbc.update(
         """
         INSERT INTO invoice_items
           (invoice_id, product_id, description, quantity, unit_price, list_price, line_total)
-        SELECT ?, min(id), 'سلعة', ?, ?::numeric, ?::numeric, ? * ?::numeric FROM products
+        SELECT ?, min(id), ?, ?, ?::numeric, ?::numeric, ? * ?::numeric FROM products
         """,
         invoice,
+        name,
         quantity,
         price,
         listPrice,

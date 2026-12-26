@@ -1,4 +1,3 @@
-import type { Ref } from 'react'
 import { Field } from '../components/Field.tsx'
 import { Select } from '../components/Select.tsx'
 import { usePermission } from '../permissions.ts'
@@ -7,8 +6,6 @@ import { todayInShop } from '../shop-date.ts'
 import { CustomerPicker, type CustomerChoice } from './CustomerPicker.tsx'
 
 type ReportFilterFieldsProps = {
-  /** The period, which every report has. */
-  ref: Ref<HTMLSelectElement>
   filters: ReportFilters
   errors: Partial<Record<string, string>>
   /** The one of `filters.customerId`, once it is known. */
@@ -23,7 +20,6 @@ const short = 'flex-[1_1_150px] tablet:max-w-45'
 
 /** Only the filters that this report has (docs/02-requirements/reports.md). */
 export function ReportFilterFields({
-  ref,
   filters,
   errors,
   customer,
@@ -37,14 +33,15 @@ export function ReportFilterFields({
 
   return (
     <>
-      <Select
-        ref={ref}
-        className={short}
-        label="الفترة"
-        options={choices.period}
-        value={filters.period}
-        onChange={(period) => onChange(changePeriod(filters, period))}
-      />
+      {has('period') && (
+        <Select
+          className={short}
+          label="الفترة"
+          options={choices.period}
+          value={filters.period}
+          onChange={(period) => onChange(changePeriod(filters, period))}
+        />
+      )}
       {filters.period === 'BETWEEN' && (
         <>
           <Field
