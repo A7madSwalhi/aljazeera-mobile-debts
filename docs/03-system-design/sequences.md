@@ -24,8 +24,11 @@ sequenceDiagram
     else طلب جديد
       P2->>P3: قفل السلع وفحص الزبون والسلع والأسعار المؤكدة
       P2->>P3: INSERT invoices, invoice_items
-      P2->>P3: إضافة الدفعة الأولى إن وُجدت
-      P2->>P3: INSERT audit_logs
+      P2->>P3: INSERT audit_logs للفاتورة
+      opt دفعة أولى
+        P2->>P3: INSERT payments, payment_allocations
+        P2->>P3: INSERT audit_logs للدفعة
+      end
       P2->>P3: COMMIT
       P3-->>P2: تم الحفظ
       P2-->>P1: رقم الفاتورة ومجموعها

@@ -9,15 +9,20 @@ import { ConfirmStep } from '../components/ConfirmStep.tsx'
 import { toAmountText } from '../components/digits.ts'
 import { Field } from '../components/Field.tsx'
 import { Money } from '../components/Money.tsx'
+import { PaymentMethods } from '../components/PaymentMethods.tsx'
 import {
   checkDueDate,
+  checkFirstPayment,
   checkQuantity,
   checkTotal,
   checkUnitPrice,
+  debtAmount,
+  firstPaymentAmount,
   invoiceTotal,
   parseQuantity,
   priceDifference,
 } from '../invoice-rules.ts'
+import { methodNames, type PaymentMethod } from '../payment-methods.ts'
 import { usePermission } from '../permissions.ts'
 import { newRequestKey } from '../request-key.ts'
 import { formatDate, todayInShop } from '../shop-date.ts'
@@ -33,6 +38,10 @@ export type SavedInvoice = {
   invoiceNo: number
   /** Text, such as "212.100". */
   totalAmount: string
+  /** The total without the first payment. */
+  debtAmount: string
+  /** Of the first payment, or null without one. */
+  receiptNo: number | null
   customerName: string
 }
 
@@ -40,6 +49,7 @@ export type SavedInvoice = {
 type Errors = {
   customerId?: string
   items?: string
+  firstPayment?: string
   dueDate?: string
   /** By the id of the product, which stays the same when another line is removed. */
   lines: Record<number, LineErrors>
@@ -60,6 +70,7 @@ type InvoiceFormProps = {
 /** Everything typed stays here until the server answers that the invoice is saved. */
 export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
   const canAddCustomer = usePermission('CUSTOMERS:create')
+  const canAddPayment = usePermission('PAYMENTS:create')
   const canSeeProducts = usePermission('PRODUCTS:view')
   const form = useRef<HTMLDivElement>(null)
   const customerBox = useRef<HTMLDivElement>(null)
@@ -71,6 +82,8 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
   const [requestKey] = useState(newRequestKey)
   const [customer, setCustomer] = useState<CustomerChoice | null>(null)
   const [lines, setLines] = useState<InvoiceLine[]>([])
+  const [firstPayment, setFirstPayment] = useState('')
+  const [method, setMethod] = useState<PaymentMethod>('CASH')
   const [dueDate, setDueDate] = useState('')
   const [errors, setErrors] = useState(NO_ERRORS)
   const [isAddingCustomer, setAddingCustomer] = useState(false)
@@ -81,6 +94,9 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
   const today = todayInShop()
   const total = invoiceTotal(lines)
   const hasOtherPrices = lines.some(priceDifference)
+  const debt = debtAmount(firstPayment, lines)
+  /** Null when the customer pays nothing now. */
+  const paid = firstPaymentAmount(firstPayment)
 
   function focusField(box: React.RefObject<HTMLElement | null>) {
     box.current?.querySelector('input')?.focus()
@@ -148,11 +164,12 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
     focusField(productBox)
   }
 
-  /** Also the message about all the lines, such as a total that is too large. */
+  /** Also the messages that depend on the total. */
   function clearLineErrors(id: number, ...names: (keyof LineErrors)[]) {
     setErrors((current) => ({
       ...current,
       items: undefined,
+      firstPayment: undefined,
       lines: {
         ...current.lines,
         [id]: { ...current.lines[id], ...Object.fromEntries(names.map((n) => [n, undefined])) },
@@ -178,6 +195,7 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
     const found: Errors = {
       customerId: customer ? undefined : 'اختر الزبون',
       items: lines.length === 0 ? 'أضف سلعة واحدة على الأقل' : checkTotal(lines),
+      firstPayment: checkFirstPayment(firstPayment, lines),
       dueDate: checkTypedDueDate(),
       lines: Object.fromEntries(
         lines.map(({ id, quantity, unitPrice }) => [
@@ -208,12 +226,17 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
 
   function restorePrices() {
     const restored = lines.map((line) => ({ ...line, unitPrice: line.listPrice }))
-    const problem = checkTotal(restored)
+    // Another total may be too large, or not more than the first payment
+    const found: Errors = {
+      items: checkTotal(restored),
+      firstPayment: checkFirstPayment(firstPayment, restored),
+      lines: {},
+    }
     flushSync(() => {
       setLines(restored)
       setFailure(null)
     })
-    if (problem) showErrors({ items: problem, lines: {} })
+    if (hasErrors(found)) showErrors(found)
     // The button is gone with the warning, and the total is another one
     else reviewBox.current?.querySelector<HTMLElement>('[role=group]')?.focus()
   }
@@ -233,6 +256,7 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
         requestKey,
         customerId: buyer.id,
         dueDate: dueDate || null,
+        firstPayment: paid && { amount: paid, method },
         // Only for the original prices of these lines, which are the ones on the screen
         confirmed: hasOtherPrices ? [PRICE_DIFFERS] : [],
         items: lines.map(({ id, quantity, unitPrice, listPrice }) => ({
@@ -254,7 +278,7 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
 
   const isPriceQuestion = hasOtherPrices && failure?.warning === PRICE_DIFFERS
 
-  if (isReviewing && customer && total) {
+  if (isReviewing && customer && total && debt) {
     return (
       <div ref={reviewBox} className="max-w-165">
         <ConfirmStep
@@ -267,9 +291,16 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
           <p className="text-lg wrap-anywhere">
             <bdi>{customer.fullName}</bdi>، بتاريخ {formatDate(today)}، مجموع الفاتورة{' '}
             <Money amount={total} className="font-bold" />
+            {canAddPayment && '، والدفعة الأولى '}
+            {canAddPayment && !paid && 'لا يوجد'}
+            {paid && (
+              <>
+                <Money amount={paid} className="font-bold" /> {methodNames[method]}
+              </>
+            )}
             {dueDate && `، وتاريخ الاستحقاق ${formatDate(dueDate)}`}.
           </p>
-          <Debt amount={total} className="text-[36px] tablet:text-[48px]" />
+          <Debt amount={debt} className="text-[36px] tablet:text-[48px]" />
           {hasOtherPrices && (
             <PriceWarning
               lines={lines}
@@ -350,6 +381,20 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
             <span className="font-semibold">مجموع الفاتورة</span>
             <Money amount={total ?? '...'} currency={false} className="text-2xl font-bold" />
           </div>
+          {canAddPayment && (
+            <Field
+              label="دفعة أولى (اختياري)"
+              hint="اتركه فارغًا إذا لم يدفع الزبون شيئًا."
+              kind="amount"
+              value={firstPayment}
+              error={errors.firstPayment}
+              onChange={(value) => {
+                setFirstPayment(value)
+                setErrors((current) => ({ ...current, firstPayment: undefined }))
+              }}
+            />
+          )}
+          {firstPayment && <PaymentMethods value={method} onChange={setMethod} />}
           <Field
             label="تاريخ الاستحقاق (اختياري)"
             type="date"
@@ -364,7 +409,7 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
             }}
           />
           <div className="border-t border-line pt-4">
-            <Debt amount={total ?? '...'} className="text-[36px]" />
+            <Debt amount={debt ?? '...'} className="text-[36px]" />
           </div>
           {notice && <Alert tone="danger">{notice}</Alert>}
           <Button ref={reviewButton} onClick={review}>
@@ -379,7 +424,7 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
 const textButton =
   'min-h-11 min-w-11 cursor-pointer text-[15px] underline underline-offset-5 hover:text-gold-text'
 
-/** Every dinar of the invoice until there is a first payment. */
+/** What stays after the first payment. */
 function Debt({ amount, className }: { amount: string; className: string }) {
   return (
     <div>
@@ -413,6 +458,7 @@ function fromServer(errors: Record<string, string>, sent: InvoiceLine[]): Errors
   const found: Errors = {
     customerId: errors.customerId,
     items: errors.items,
+    firstPayment: errors['firstPayment.amount'],
     dueDate: errors.dueDate,
     lines: {},
   }

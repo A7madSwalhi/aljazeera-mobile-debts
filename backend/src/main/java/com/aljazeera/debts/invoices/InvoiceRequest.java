@@ -2,6 +2,7 @@ package com.aljazeera.debts.invoices;
 
 import com.aljazeera.debts.common.TypedAmount;
 import com.aljazeera.debts.common.Warning;
+import com.aljazeera.debts.payments.PaymentMethod;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -14,10 +15,16 @@ import java.util.UUID;
  *
  * @param requestKey made by the form when it opens, and the same in every retry
  * @param dueDate optional
+ * @param firstPayment null when the customer paid nothing
  * @param confirmed the warnings that the user has seen and accepted. Null means none
  */
 record InvoiceRequest(
-    UUID requestKey, Long customerId, LocalDate dueDate, List<Item> items, Set<Warning> confirmed) {
+    UUID requestKey,
+    Long customerId,
+    LocalDate dueDate,
+    List<Item> items,
+    FirstPayment firstPayment,
+    Set<Warning> confirmed) {
 
   /** Only a broken client sends no key, so the answer is MALFORMED_REQUEST and not a field. */
   InvoiceRequest {
@@ -46,5 +53,18 @@ record InvoiceRequest(
     return confirmed != null
         && confirmed.contains(Warning.PRICE_DIFFERS)
         && items.get(line).showed(current);
+  }
+
+  /**
+   * What the customer paid at the sale.
+   *
+   * @param amount as text
+   */
+  record FirstPayment(String amount, PaymentMethod method) {
+
+    /** The form always has a method, so this is MALFORMED_REQUEST too. */
+    FirstPayment {
+      Objects.requireNonNull(method, "method");
+    }
   }
 }

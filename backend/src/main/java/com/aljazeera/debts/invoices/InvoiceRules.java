@@ -48,6 +48,19 @@ final class InvoiceRules {
         : Optional.of("مجموع الفاتورة أكبر من 999999999.999 د.أ. راجع الكميات والأسعار");
   }
 
+  static Optional<String> checkFirstPayment(String typed) {
+    return TypedAmount.parsePositive(typed).isPresent()
+        ? Optional.empty()
+        : Optional.of("أدخل دفعة أولى صحيحة، أو اترك الحقل فارغًا");
+  }
+
+  /** BR-08: a sale that is paid in full is not a debt. */
+  static Optional<String> checkFirstPayment(BigDecimal amount, BigDecimal total) {
+    return amount.compareTo(total) < 0
+        ? Optional.empty()
+        : Optional.of("الدفعة الأولى يجب أن تكون أقل من مجموع الفاتورة");
+  }
+
   static Optional<String> checkDueDate(LocalDate dueDate, LocalDate invoiceDate) {
     return dueDate == null || !dueDate.isBefore(invoiceDate)
         ? Optional.empty()

@@ -108,10 +108,12 @@ class InvoiceIT {
   void anInvoiceIsSavedWithItsItemsAndItsLog() throws Exception {
     createConfirmed(key(), "2027-01-25", item(phone, 1, "250.000"), seen(card, 2, "4.5", "5"))
         .andExpect(status().isCreated())
-        .andExpect(jsonPath("$").value(aMapWithSize(3)))
+        .andExpect(jsonPath("$").value(aMapWithSize(5)))
         .andExpect(jsonPath("$.id").value(only("id")))
         .andExpect(jsonPath("$.invoiceNo").value(only("invoice_no")))
-        .andExpect(jsonPath("$.totalAmount").value("259.000"));
+        .andExpect(jsonPath("$.totalAmount").value("259.000"))
+        .andExpect(jsonPath("$.debtAmount").value("259.000"))
+        .andExpect(jsonPath("$.receiptNo").isEmpty());
 
     long id = only("id");
     assertThat(invoice(id))
