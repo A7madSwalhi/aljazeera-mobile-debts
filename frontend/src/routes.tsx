@@ -7,6 +7,7 @@ import { Layout } from './layout/Layout.tsx'
 import { Page } from './layout/Page.tsx'
 import { RequireAccess } from './layout/RequireAccess.tsx'
 import { RouteError } from './layout/RouteError.tsx'
+import { AuditLogPage } from './pages/AuditLogPage.tsx'
 import { CategoriesPage } from './pages/CategoriesPage.tsx'
 import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx'
 import { CustomersPage } from './pages/CustomersPage.tsx'
@@ -36,6 +37,7 @@ const pages: Record<string, ComponentType<{ title: string }>> = {
   '/invoices/new': NewInvoicePage,
   '/categories': CategoriesPage,
   '/products': ProductsPage,
+  '/audit-log': AuditLogPage,
   '/users': UsersPage,
 }
 
