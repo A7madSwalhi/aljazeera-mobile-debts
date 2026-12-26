@@ -1,4 +1,4 @@
-import type { ChangeEvent, ComponentProps } from 'react'
+import type { ChangeEvent, ComponentProps, ReactNode } from 'react'
 import { toAmountText, toLatinDigits } from './digits.ts'
 import { FieldFrame, type FieldFrameProps } from './FieldFrame.tsx'
 
@@ -12,6 +12,10 @@ const kinds = {
 type FieldProps = FieldFrameProps &
   Omit<ComponentProps<'input'>, 'id' | 'value' | 'onChange' | 'children'> & {
     kind?: 'text' | keyof typeof kinds
+    /** For the one amount that the page is about. */
+    large?: boolean
+    /** A button beside the input, or under it when there is no room. */
+    action?: ReactNode
     value: string
     onChange: (value: string) => void
   }
@@ -23,6 +27,8 @@ export function Field({
   error,
   className,
   kind = 'text',
+  large = false,
+  action,
   onChange,
   ...rest
 }: FieldProps) {
@@ -46,17 +52,26 @@ export function Field({
 
   return (
     <FieldFrame {...{ label, hideLabel, hint, error, className }}>
-      {(control) => (
-        <input
-          autoComplete="off"
-          {...(digits && { inputMode: digits.inputMode, dir: 'ltr' })}
-          {...rest}
-          {...control}
-          // In an LTR input "end" is the right side, where Arabic readers expect the value
-          className={`${control.className} ${ltr ? 'text-end' : ''} ${digits ? 'tabular-nums' : ''}`}
-          onChange={handleChange}
-        />
-      )}
+      {(control) => {
+        const input = (
+          <input
+            autoComplete="off"
+            {...(digits && { inputMode: digits.inputMode, dir: 'ltr' })}
+            {...rest}
+            {...control}
+            // In an LTR input "end" is the right side, where Arabic readers expect the value
+            className={`${control.className} ${ltr ? 'text-end' : ''} ${digits ? 'tabular-nums' : ''} ${large ? 'min-h-16! text-[32px]! font-semibold' : ''} ${action ? 'flex-[1_1_220px]' : ''}`}
+            onChange={handleChange}
+          />
+        )
+        if (!action) return input
+        return (
+          <div className="flex flex-wrap gap-3">
+            {input}
+            {action}
+          </div>
+        )
+      }}
     </FieldFrame>
   )
 }

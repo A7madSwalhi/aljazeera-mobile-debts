@@ -18,7 +18,7 @@
 صيغة واحدة (RFC 9457 `application/problem+json`) مع `code` ثابت و`errors` لكل حقل:
 
 ```json
-{ "status": 422, "code": "AMOUNT_EXCEEDS_BALANCE", "detail": "المبلغ أكبر من المتبقي", "errors": { "amount": "المتبقي 150.000" } }
+{ "status": 422, "code": "AMOUNT_EXCEEDS_BALANCE", "detail": "المبلغ أكبر من المتبقي على الزبون، وهو 150.000 د.أ", "errors": { "amount": "المبلغ أكبر من المتبقي على الزبون، وهو 150.000 د.أ" } }
 ```
 
 | الرمز | متى |
@@ -232,6 +232,8 @@
 | `POST /api/payments/preview` | معاينة التوزيع والرصيد والتكرار | PAYMENTS إضافة | S-28 |
 | `POST /api/payments` | تسجيل | PAYMENTS إضافة | S-26، S-27 |
 | `GET /api/payments/{id}` | الإيصال | PAYMENTS مشاهدة | S-26 |
+| `GET /api/payments/customers?q=&page=&size=` | البحث عن زبون عليه دين | PAYMENTS إضافة | S-26 |
+| `GET /api/payments/customers/{id}` | اسم الزبون والمتبقي عليه | PAYMENTS إضافة | S-26 |
 | `POST /api/payments/{id}/void` | إلغاء مع السبب | PAYMENTS تعديل | S-29 |
 | `POST /api/payments/{id}/correct` | تصحيح: إلغاء وبديل معًا | PAYMENTS تعديل | S-29 |
 
@@ -278,6 +280,41 @@
 - الرصيد الافتتاحي بالشكل نفسه، و`items` فيه قائمة فارغة.
 - من لا يملك مشاهدة الدفعات يصله `payments` فارغًا (`null`)، ومن لا يملك مشاهدة السلع يصله `category` فارغًا. اسم الزبون والمدفوع والمتبقي جزء من الفاتورة، فتظهر لكل من يشاهدها.
 - فاتورة غير موجودة: 404 `INVOICE_NOT_FOUND`.
+
+تسجيل دفعة، `POST /api/payments`:
+
+```json
+{ "requestKey": "0b8f7c1e-5d0a-4c55-9d5e-2f1f6b1f7a10", "customerId": 5, "amount": "70.000", "method": "CASH", "paidAt": null }
+```
+
+يعيد 201 مع الإيصال، وهو رد `GET /api/payments/{id}` نفسه:
+
+```json
+{ "id": 8, "receiptNo": 2096, "customerId": 5, "customerName": "محمد العلي", "amount": "70.000", "method": "CASH", "paidAt": "2026-12-26", "createdAt": "2026-12-26T09:30:00Z", "createdBy": "سارة", "customerBalance": "80.000",
+  "allocations": [{ "invoiceId": 12, "invoiceNo": 1036, "type": "SALE", "amount": "40.000" }, { "invoiceId": 15, "invoiceNo": 1042, "type": "SALE", "amount": "30.000" }],
+  "voided": null }
+```
+
+- الخادم يوزع المبلغ من الأقدم: `invoiceDate` ثم `invoiceNo`، والدين القديم في مكانه بتاريخه، دون الفواتير الملغاة والمسددة. مجموع `allocations` يساوي `amount` تمامًا. الخوارزمية في `payments/PaymentDistribution`.
+- `customerBalance` رصيد الزبون الآن، وليس وقت الدفعة. `null` لمن لا يملك إضافة الدفعات ولا مشاهدة الزبائن. `voided` للدفعة الملغاة: `{ "at", "by", "reason" }`.
+- الزبون الموقوف يدفع مثل غيره، ويبقى موقوفًا.
+- `amount` أكبر من صفر بثلاث منازل على الأكثر. أكبر من المتبقي على الزبون يعيد 422 `AMOUNT_EXCEEDS_BALANCE`، والمتبقي في `errors.amount`، ولا يُحفظ شيء. الخادم لا يغيّر المبلغ أبدًا: "سداد كامل" في الواجهة يعبّئ الحقل فقط، ويُرسل المبلغ الظاهر.
+- `paidAt` اختياري، و`null` يعني اليوم في عمّان عند الحفظ. يوم سابق لـ ADMIN فقط (BR-17)، وغيره 403.
+- الرفض 422 `VALIDATION_FAILED` مع `errors` للحقل `customerId` أو `amount` أو `paidAt`. ‏`paidAt` يُرفض في المستقبل، وقبل تاريخ أي فاتورة يصل إليها المبلغ (BR-16). الفاتورة الأحدث لا تُتجاوز، ورقمها وتاريخها في الرسالة.
+- طلب دون `requestKey` أو دون `method` معروفة يعيد 400.
+- تكرار `requestKey` من المستخدم نفسه وبالمحتوى نفسه يعيد 200 والإيصال الأول، ولو انتهى اليوم بينهما. محتوى مختلف أو مستخدم آخر يعيد 409 `REQUEST_KEY_USED`، ورقم الإيصال المحفوظ في `detail`. مفتاح فاتورة أو دين قديم لا يصلح لدفعة، ولا مفتاح دفعة لفاتورة، حتى لو كان للفاتورة دفعة أولى بالمبلغ نفسه.
+- دفعة غير موجودة: 404 `PAYMENT_NOT_FOUND`.
+- القواعد في `payments/PaymentRules`، وتكررها الواجهة في `payment-rules.ts`.
+
+زبون الدفعة، لمن يملك إضافة الدفعات ولو لم يملك مشاهدة الزبائن:
+
+```json
+{ "items": [{ "id": 5, "fullName": "محمد العلي", "phone": "0790000101" }], "page": 0, "size": 20, "total": 1 }
+{ "id": 5, "fullName": "محمد العلي", "remaining": "150.000" }
+```
+
+- البحث بقواعد `GET /api/customers` نفسها، ويعيد من عليه دين فقط، الفعال والموقوف، مرتبين بالاسم ودون المبلغ.
+- المتبقي في الرد عن زبون واحد، لأن الدفعة لا تُسجل دونه. زبون غير موجود يعيد 404 `CUSTOMER_NOT_FOUND`.
 
 ## المتابعة والإدارة
 

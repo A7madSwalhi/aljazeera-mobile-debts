@@ -8,6 +8,7 @@ import { LedgerTable, type LedgerColumn } from '../components/LedgerTable.tsx'
 import { Money } from '../components/Money.tsx'
 import { EmptyState, ErrorState, LoadingState } from '../components/states.tsx'
 import { Page } from '../layout/Page.tsx'
+import { methodNames, type PaymentMethod } from '../payment-methods.ts'
 import { usePermission } from '../permissions.ts'
 import { formatDate, formatMoment, todayInShop } from '../shop-date.ts'
 import { NotFoundPage } from './NotFoundPage.tsx'
@@ -29,7 +30,7 @@ type Receipt = {
   id: number
   receiptNo: number
   paidAt: string
-  method: 'CASH' | 'CLIQ' | 'OTHER'
+  method: PaymentMethod
   amount: string
   remainingAfter: string
   first: boolean
@@ -210,8 +211,6 @@ function dueText(dueDate: string | null) {
   return `${dueDate < todayInShop() ? 'استحقت في' : 'تستحق في'} ${formatDate(dueDate)}`
 }
 
-const methods: Record<Receipt['method'], string> = { CASH: 'نقدًا', CLIQ: 'كليك', OTHER: 'أخرى' }
-
 /** Of an invoice, and of an old debt, whose name is masculine. */
 const statuses = {
   UNPAID: ['warn', 'غير مدفوعة', 'غير مدفوع'],
@@ -373,7 +372,7 @@ const paymentColumns: LedgerColumn<Receipt>[] = [
   {
     key: 'method',
     header: 'طريقة الدفع',
-    cell: ({ method, first }) => methods[method] + (first ? '، دفعة أولى' : ''),
+    cell: ({ method, first }) => methodNames[method] + (first ? '، دفعة أولى' : ''),
   },
   {
     key: 'amount',
