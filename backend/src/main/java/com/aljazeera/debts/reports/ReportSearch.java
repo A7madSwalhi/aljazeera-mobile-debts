@@ -86,7 +86,7 @@ class ReportSearch {
   private static final String COLLECTION =
       """
       WITH found AS MATERIALIZED (
-        SELECT p.id, p.receipt_no, p.paid_at, c.full_name, p.method, p.amount
+        SELECT p.id, p.receipt_no, p.paid_at, p.customer_id, c.full_name, p.method, p.amount
         FROM payments p JOIN customers c ON c.id = p.customer_id
         WHERE p.voided_at IS NULL AND %s AND %s AND %s AND %s)
       """;
@@ -286,6 +286,7 @@ class ReportSearch {
                 row.getLong("invoice_no"),
                 InvoiceType.valueOf(row.getString("type")),
                 row.getObject("invoice_date", LocalDate.class),
+                row.getLong("customer_id"),
                 row.getString("full_name"),
                 row.getBigDecimal("discount"),
                 row.getBigDecimal("total"),
@@ -327,6 +328,7 @@ class ReportSearch {
                     row.getLong("id"),
                     row.getLong("receipt_no"),
                     row.getObject("paid_at", LocalDate.class),
+                    row.getLong("customer_id"),
                     row.getString("full_name"),
                     List.of(),
                     PaymentMethod.valueOf(row.getString("method")),
@@ -396,6 +398,7 @@ class ReportSearch {
                     line.id(),
                     line.receiptNo(),
                     line.paidAt(),
+                    line.customerId(),
                     line.customerName(),
                     paid.getOrDefault(line.id(), List.of()),
                     line.method(),

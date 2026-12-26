@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.text.PDFTextStripper;
 
 /** Reads a PDF back as a program for reading PDF does, one list of lines for each page. */
@@ -31,6 +32,17 @@ final class PdfText {
   /** All the pages as one text, with one space between the words. */
   static String of(byte[] pdf) throws IOException {
     return String.join(" ", pages(pdf).stream().flatMap(List::stream).toList());
+  }
+
+  /** Links and other parts that react to a click. */
+  static int linkCount(byte[] pdf) throws IOException {
+    try (PDDocument document = Loader.loadPDF(pdf)) {
+      int count = 0;
+      for (PDPage page : document.getPages()) {
+        count += page.getAnnotations().size();
+      }
+      return count;
+    }
   }
 
   /** Leaves the file in target/pdf, to look at it. */

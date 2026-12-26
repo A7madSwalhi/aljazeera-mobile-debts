@@ -5,6 +5,7 @@ import { Badge } from '../components/Badge.tsx'
 import { buttonClass } from '../components/button-class.ts'
 import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
+import { CustomerLink } from '../components/CustomerLink.tsx'
 import { Field } from '../components/Field.tsx'
 import { LedgerTable, type LedgerColumn } from '../components/LedgerTable.tsx'
 import { Money } from '../components/Money.tsx'
@@ -277,8 +278,7 @@ function DebtorTable({ list }: { list: Debtors }) {
       header: 'الزبون',
       rowHeader: true,
       className: 'tablet:w-[24%]',
-      // Leads to the account of the customer once it exists (S-30)
-      cell: ({ fullName }) => <bdi className="min-w-0 wrap-anywhere">{fullName}</bdi>,
+      cell: ({ id, fullName }) => <CustomerLink id={id} name={fullName} />,
     },
     { key: 'phone', header: 'الهاتف', cell: ({ phone }) => <Phone number={phone} /> },
     canSeePayments ? lastPayment : status,

@@ -85,13 +85,20 @@ export type WrongInvoice = {
 type InvoiceFormProps = {
   /** Undefined for a new invoice. */
   correcting?: WrongInvoice
+  /** Already chosen, and may still be changed. */
+  customer?: CustomerChoice
   onSaved: (invoice: SavedInvoice) => void
   /** Leaves this form, whose request key was used, for an empty one or for the wrong invoice. */
   onRestart: () => void
 }
 
 /** Everything typed stays here until the server answers that the invoice is saved. */
-export function InvoiceForm({ correcting, onSaved, onRestart }: InvoiceFormProps) {
+export function InvoiceForm({
+  correcting,
+  customer: chosen,
+  onSaved,
+  onRestart,
+}: InvoiceFormProps) {
   /** BR-17. A correction keeps the date of the wrong invoice. */
   const canChooseDate = usePermission('ADMIN') && !correcting
   const canAddCustomer = usePermission('CUSTOMERS:create')
@@ -109,7 +116,9 @@ export function InvoiceForm({ correcting, onSaved, onRestart }: InvoiceFormProps
   const reviewButton = useRef<HTMLButtonElement>(null)
   // One for the life of the form, also after an edit: an answer that was lost may have been a save
   const [requestKey] = useState(newRequestKey)
-  const [customer, setCustomer] = useState<CustomerChoice | null>(correcting?.customer ?? null)
+  const [customer, setCustomer] = useState<CustomerChoice | null>(
+    correcting?.customer ?? chosen ?? null,
+  )
   const [lines, setLines] = useState<InvoiceLine[]>(correcting?.lines ?? [])
   const [dueDate, setDueDate] = useState(correcting?.dueDate ?? '')
   const [reason, setReason] = useState('')

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -52,6 +52,8 @@ let answer: () => Response | Promise<Response>
 let sent: Body[]
 /** Every address that was read. */
 let asked: Set<string>
+/** The account that the page was opened from. */
+let account: () => Response
 
 beforeEach(() => {
   // 11:00 in Amman. Only the date: the timers of the pickers stay real
@@ -59,6 +61,7 @@ beforeEach(() => {
   sent = []
   asked = new Set()
   answer = savedInvoice
+  account = () => Response.json({ id: 8, fullName: 'هبة ناصر', phone: '0790000108', active: true })
   Element.prototype.scrollIntoView = () => {}
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockImplementation(async (input, init) => {
@@ -72,6 +75,7 @@ beforeEach(() => {
       return answer()
     }
     asked.add(pathname)
+    if (pathname === '/api/customers/8') return account()
     const scanned = barcodes.get(searchParams.get('barcode') ?? '')
     const items =
       pathname === '/api/customers'
@@ -90,7 +94,7 @@ afterEach(() => {
   fetchMock.mockReset()
 })
 
-async function open(user = admin) {
+async function open(user = admin, path = '/invoices/new') {
   const router = createMemoryRouter(
     [
       {
@@ -108,7 +112,7 @@ async function open(user = admin) {
         ],
       },
     ],
-    { initialEntries: ['/invoices/new'] },
+    { initialEntries: [path] },
   )
   render(<RouterProvider router={router} />)
   await screen.findByRole('heading', { name: 'فاتورة جديدة' })
@@ -776,4 +780,56 @@ it('stays in the review after any other refusal', async () => {
   const alert = await screen.findByRole('alert')
   expect(alert).toHaveTextContent('لا تملك صلاحية لهذه العملية.')
   expect(alert).not.toHaveTextContent('قد تكون')
+})
+
+// ---- from the account of a customer
+
+const FROM = '/invoices/new?customer=8'
+
+it('starts with the customer of the account, and leads back to it', async () => {
+  await open(admin, FROM)
+  await waitFor(() => expect(customerField()).toHaveValue('هبة ناصر، 0790000108'))
+  expect(screen.getByRole('link', { name: 'العودة إلى حساب هبة ناصر' })).toHaveAttribute(
+    'href',
+    '/customers/8',
+  )
+  await scan('222')
+  await review()
+  await save()
+  await screen.findByText(/حُفظت الفاتورة/)
+  expect(sent[0].customerId).toBe(8)
+  expect(screen.getByRole('link', { name: 'العودة إلى حساب هبة ناصر' })).toBeInTheDocument()
+
+  // The menu opens an empty form
+  await userEvent.click(screen.getByRole('link', { name: 'القائمة' }))
+  expect(customerField()).toHaveValue('')
+  expect(screen.queryByRole('link', { name: /^العودة/ })).not.toBeInTheDocument()
+})
+
+it('asks for a past date for a stopped customer of an account', async () => {
+  account = () => Response.json({ id: 8, fullName: 'هبة ناصر', phone: '0790000108', active: false })
+  await open(admin, FROM)
+  await waitFor(() => expect(customerField()).toHaveValue('هبة ناصر، 0790000108، موقوف'))
+  expect(customerField()).toHaveAccessibleDescription(/اختر تاريخًا قبل اليوم/)
+  setDate('2026-12-01')
+  expect(customerField()).not.toHaveAccessibleDescription(/اختر تاريخًا قبل اليوم/)
+})
+
+it('does not ask for an account that is closed to the user, nor for a wrong number', async () => {
+  await open({ ...admin, role: 'CUSTOM', permissions: ['INVOICES:view', 'INVOICES:create'] }, FROM)
+  expect(customerField()).toHaveValue('')
+  expect(asked).not.toContain('/api/customers/8')
+  cleanup()
+  await open(admin, '/invoices/new?customer=x')
+  expect(customerField()).toHaveValue('')
+})
+
+it('says why the customer of the account did not open', async () => {
+  account = () => new Response('', { status: 500 })
+  await open(admin, FROM)
+  expect(await screen.findByRole('alert')).toHaveTextContent('حدث خطأ في النظام')
+  account = () => refusal(404, 'CUSTOMER_NOT_FOUND', 'الزبون غير موجود')
+  await click('إعادة المحاولة')
+  expect(await screen.findByText('الزبون غير موجود')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'إعادة المحاولة' })).not.toBeInTheDocument()
 })

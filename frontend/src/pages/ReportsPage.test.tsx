@@ -45,6 +45,7 @@ const invoices = {
       invoiceNo: 1036,
       type: 'SALE',
       invoiceDate: '2026-11-15',
+      customerId: 5,
       customerName: 'محمد العلي',
       discount: '4.000',
       totalAmount: '90.000',
@@ -56,6 +57,7 @@ const invoices = {
       invoiceNo: 1012,
       type: 'OPENING_BALANCE',
       invoiceDate: '2025-01-01',
+      customerId: 5,
       customerName: 'محمد العلي',
       discount: '0.000',
       totalAmount: '40.000',
@@ -71,6 +73,7 @@ const collection = {
       id: 94,
       receiptNo: 2094,
       paidAt: '2026-12-25',
+      customerId: 5,
       customerName: 'محمد العلي',
       invoices: [
         { id: 12, invoiceNo: 1012, type: 'OPENING_BALANCE' },
@@ -244,8 +247,10 @@ it('shows the customers first, with the totals of the server', async () => {
   )
   expect(asked).toEqual(['customers?page=0'])
   expect(address(router)).toBe('')
-  // No account of a customer yet (S-30)
-  expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
+    'خالد النمر',
+    'رنا عودة',
+  ])
   expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
     'تنزيل PDF للطباعة',
     'الزبائن',
@@ -602,6 +607,24 @@ it('says why there is no report without an open section', async () => {
   expect(await screen.findByText(/لا يوجد تقرير متاح لحسابك/)).toBeInTheDocument()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
   expect(asked).toEqual([])
+})
+
+it.each([
+  ['customers', 'خالد النمر', 3],
+  ['invoices', 'محمد العلي', 5],
+  ['collection', 'محمد العلي', 5],
+  ['ageing', 'رنا عودة', 4],
+])('opens the account from the name in the report: %s', async (report, name, id) => {
+  open(`?report=${report}`)
+  for (const link of await screen.findAllByRole('link', { name }))
+    expect(link).toHaveAttribute('href', `/customers/${id}`)
+})
+
+it('has names without links for who may not see customers', async () => {
+  open('?report=invoices', custom('REPORTS:view', 'INVOICES:view'))
+  expect(await screen.findAllByText('محمد العلي')).toHaveLength(2)
+  expect(screen.queryByRole('link', { name: 'محمد العلي' })).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'فاتورة 1036' })).toBeInTheDocument()
 })
 
 it('has invoice numbers without links for who may not open them', async () => {

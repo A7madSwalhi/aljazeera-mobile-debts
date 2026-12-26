@@ -228,6 +228,15 @@ class ReportPdfIT {
             column + " " + values.stream().map(String::valueOf).collect(Collectors.joining(" ")));
   }
 
+  /** The names are links on the page only (S-30). */
+  @Test
+  void plainTextOnPaper() throws Exception {
+    String mohammad = String.valueOf(design());
+    for (String report : List.of("customers", "invoices", "collection", "ageing", DETAILS)) {
+      assertThat(PdfText.linkCount(pdf(report, "customerId", mohammad))).as(report).isZero();
+    }
+  }
+
   /** The old debts are in the sums of the page, but they are not invoices (BR-25). */
   @Test
   void theOldDebts() throws Exception {
