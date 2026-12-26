@@ -488,7 +488,7 @@
 | `GET /api/reports/collection?period=&from=&to=&customerId=&amount=&method=&page=&size=` | تقرير التحصيل | REPORTS مشاهدة، وPAYMENTS مشاهدة | S-34 |
 | `GET /api/reports/ageing?customerId=&amount=&page=&size=` | أعمار الديون حتى اليوم | REPORTS مشاهدة، وCUSTOMERS مشاهدة | S-35 |
 | `GET /api/reports/customer-details?customerId=&period=&from=&to=&page=&size=` | فواتير زبون واحد مع سلعها ودفعاتها | REPORTS مشاهدة، وCUSTOMERS مشاهدة، وINVOICES مشاهدة | S-35 |
-| `GET /api/reports/{type}.pdf` | التقرير نفسه PDF | REPORTS مشاهدة | S-36 |
+| `GET /api/reports/{type}.pdf` | التقرير نفسه ملف PDF، بالفلاتر نفسها دون `page` و`size` | صلاحيات التقرير نفسه | S-36 |
 | `GET /api/audit-logs?q=&userId=&action=&day=&page=&size=` | السجل | AUDIT_LOGS مشاهدة | S-32 |
 | `GET /api/audit-logs/users` | أسماء المستخدمين لفلتر السجل | AUDIT_LOGS مشاهدة | S-32 |
 | `GET /api/settings` | الإعدادات | ADMIN | S-33 |
@@ -502,20 +502,21 @@
 
 ```json
 { "filters": ["من 01/11/2026 إلى 30/11/2026", "المتبقي أكثر من 100 د.أ"], "customer": null,
-  "totals": { "totalAmount": "385.000", "paid": "235.000", "remaining": "150.000" },
-  "items": [{ "id": 5, "fullName": "محمد العلي", "invoiceCount": 3, "totalAmount": "385.000", "paid": "235.000", "remaining": "150.000", "lastPayment": "2026-12-25", "late": false }], "page": 0, "size": 20, "total": 1 }
+  "totals": { "invoiceCount": 3, "totalAmount": "385.000", "paid": "235.000", "remaining": "150.000" },
+  "items": [{ "id": 5, "fullName": "محمد العلي", "phone": "0790000101", "invoiceCount": 3, "totalAmount": "385.000", "paid": "235.000", "remaining": "150.000", "lastPayment": "2026-12-25", "late": false }], "page": 0, "size": 20, "total": 1 }
 ```
 
 - `totals` للتقرير كله وليس للصفحة، ومن استعلام الأسطر نفسه. `filters` الفلاتر المستخدمة كنص، والفترة أولها (وفي أعمار الديون "حتى اليوم"). الحساب والنص في `reports/ReportSearch` وحده، ومنه تأخذ الشاشة والـ PDF.
 - الفواتير: `totals` فيها `{ invoiceCount, totalAmount, discount, paid, remaining }`، والسطر `{ id, invoiceNo, type, invoiceDate, customerId, customerName, discount, totalAmount, paid, remaining }`.
 - التحصيل: `totals` فيها `{ amount, cash, cliq, other }`، والسطر `{ id, receiptNo, paidAt, customerId, customerName, invoices, method, amount }`. ‏`invoices` كل ما وُزعت عليه الدفعة من الأقدم، بالشكل `{ id, invoiceNo, type }`.
-- أعمار الديون: `totals` فيها `{ upTo30, from31To60, over60, remaining }`، والسطر `{ id, fullName, upTo30, from31To60, over60, remaining, late }`، لكل زبون عليه دين، فعالًا أو موقوفًا. العمر أيام من تاريخ الفاتورة أو الدين القديم حتى اليوم في عمّان، على المتبقي منها فقط: حتى 30، ومن 31 إلى 60، وأكثر من 60. ‏`remaining` من استعلام الصفحة الرئيسية نفسه، والأعمار الثلاثة مجموعها يساويه.
+- أعمار الديون: `totals` فيها `{ upTo30, from31To60, over60, remaining }`، والسطر `{ id, fullName, phone, upTo30, from31To60, over60, remaining, late }`، لكل زبون عليه دين، فعالًا أو موقوفًا. العمر أيام من تاريخ الفاتورة أو الدين القديم حتى اليوم في عمّان، على المتبقي منها فقط: حتى 30، ومن 31 إلى 60، وأكثر من 60. ‏`remaining` من استعلام الصفحة الرئيسية نفسه، والأعمار الثلاثة مجموعها يساويه.
 - تفاصيل زبون: `totals` كتقرير الفواتير، والسطر `{ invoice, items, payments }`. ‏`invoice` هو سطر تقرير الفواتير نفسه، و`items` بالشكل `{ id, description, quantity, unitPrice, lineTotal }`، وفارغة `[]` للدين القديم. `payments` بالشكل `{ id, receiptNo, method, paidAt, amount }` من الأقدم، و`amount` حصة هذه الفاتورة من الدفعة، فالدفعة على أكثر من فاتورة تظهر تحت كل واحدة بحصتها. ‏`payments` فارغة (`null`) لمن لا يملك مشاهدة الدفعات. `customerId` إلزامي (422)، ويقبل الزبون الموقوف.
 - الدين القديم سطر في تقرير الفواتير مع `type: "OPENING_BALANCE"`. يدخل في المبالغ ولا يدخل في `invoiceCount` (BR-25)، فمجموع المتبقي في تقارير الزبائن والفواتير وأعمار الديون دون فلاتر يساوي `totals.debt` في `GET /api/debtors`.
 - `period`: ‏`ALL` (الافتراضي) أو `TODAY` أو `MONTH` أو `YEAR` أو `BETWEEN`. الخادم يحدد "اليوم" في عمّان. `from` و`to` مع `BETWEEN` فقط، والطرفان مشمولان (BR-22).
 - `count` و`amount` تعني أكثر من القيمة تمامًا (BR-23)، والفارغ يعني بلا حد. `amount` في الزبائن والفواتير على `basis`: ‏`REMAINING` (الافتراضي) أو `TOTAL`، وفي التحصيل على قيمة الدفعة، وفي أعمار الديون على المتبقي كله. في تقرير الزبائن تُقاس على مجموع الزبون في الفترة.
 - `status`: ‏`OPEN` عليها متبقٍ، و`LATE` عليها متبقٍ والزبون متأخر حسب BR-21، و`DISCOUNTED` فيها خصم حسب BR-20. `method`: ‏`CASH` أو `CLIQ` أو `OTHER`.
 - `late` و`lastPayment` للزبون الآن، مهما كانت الفترة. `lastPayment` فارغ (`null`) لمن لم يدفع، ولمن لا يملك مشاهدة الدفعات.
+- الـ PDF فيه كل الأسطر، والدفعات مخفية فيه عمن لا يراها في الشاشة. اسم الملف في `Content-Disposition` مثل `تقرير-الزبائن-2026-12-25.pdf`. الرفض 422 `REPORT_EMPTY` بلا نتائج، و422 `REPORT_TOO_LONG` فوق 5,000 سطر، و503 `PDF_BUSY` إذا طال انتظار ملف آخر. التفاصيل في [pdf.md](pdf.md).
 - `customerId` يحتاج CUSTOMERS مشاهدة أيضًا، وإلا 403، لأن `customer` في الرد فيه `{ id, fullName, phone }`.
 - الرفض 422 `VALIDATION_FAILED` مع `errors` للحقل `from` أو `to` أو `count` أو `amount` أو `customerId`. قيمة غير معروفة في اختيار، أو تاريخ بصيغة خاطئة، تعيد 400. فلتر ليس في التقرير يُهمل.
 
