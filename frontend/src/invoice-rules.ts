@@ -25,8 +25,15 @@ export function checkQuantity(quantity: string) {
 
 export const checkUnitPrice = checkPrice
 
+/** Both are YYYY-MM-DD, so the order of the text is the order of the days. */
+export function checkInvoiceDate(date: string, today: string) {
+  if (date === '') return 'اختر تاريخ الفاتورة'
+  if (date > today) return 'تاريخ الفاتورة لا يمكن أن يكون في المستقبل'
+  // 26 typed as the year is the year 0026
+  if (date < '1900') return 'اكتب سنة التاريخ بأربعة أرقام، مثل 2026'
+}
+
 export function checkDueDate(dueDate: string, invoiceDate: string) {
-  // Both are YYYY-MM-DD, so the order of the text is the order of the days
   if (dueDate !== '' && dueDate < invoiceDate) return 'تاريخ الاستحقاق لا يكون قبل تاريخ الفاتورة'
 }
 
