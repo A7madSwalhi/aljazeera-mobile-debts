@@ -23,6 +23,7 @@ import {
 } from '../invoice-filters.ts'
 import { isOldDebt, statusWords, type InvoiceStatus } from '../invoice-words.ts'
 import { Page } from '../layout/Page.tsx'
+import { useLeaving } from '../leaving.ts'
 import { usePermission } from '../permissions.ts'
 import { changePeriod, choices } from '../report-filters.ts'
 import { formatDate, todayInShop } from '../shop-date.ts'
@@ -221,6 +222,10 @@ function useAddress() {
     if (asked !== own) clearTimeout(typing.current)
   }, [asked, own])
   useEffect(() => () => clearTimeout(typing.current), [])
+  const leaving = useLeaving()
+  useEffect(() => {
+    if (leaving) clearTimeout(typing.current)
+  }, [leaving])
 
   function open(next: InvoiceFilters, page = 0) {
     const target = toAddress(next, page)
