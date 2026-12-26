@@ -268,18 +268,18 @@ it('shows only the invoice to whoever may see nothing else', async () => {
   await open({ ...partial, items, payments: null }, custom('INVOICES:view'))
   await heading('فاتورة 1036')
   expect(screen.queryByRole('link', { name: /^العودة/ })).not.toBeInTheDocument()
+  expect(screen.getByText('محمد العلي')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'محمد العلي' })).not.toBeInTheDocument()
   expect(screen.queryByText('التصنيف')).not.toBeInTheDocument()
   expect(screen.queryByText('الدفعات على هذه الفاتورة')).not.toBeInTheDocument()
   expect(fact('المدفوع')).toHaveTextContent('50.000 د.أ')
 })
 
-it('leads back to the account of the customer', async () => {
+it('leads to the account of the customer from the name and from the top', async () => {
   await open(partial)
   await heading('فاتورة 1036')
-  expect(screen.getByRole('link', { name: 'العودة إلى حساب محمد العلي' })).toHaveAttribute(
-    'href',
-    '/customers/5',
-  )
+  for (const name of ['محمد العلي', 'العودة إلى حساب محمد العلي'])
+    expect(screen.getByRole('link', { name })).toHaveAttribute('href', '/customers/5')
 })
 
 it('says that the invoice does not exist', async () => {

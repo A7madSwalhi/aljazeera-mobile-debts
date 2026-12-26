@@ -6,6 +6,7 @@ import { Badge } from '../components/Badge.tsx'
 import { buttonClass } from '../components/button-class.ts'
 import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
+import { CustomerLink } from '../components/CustomerLink.tsx'
 import { Fact } from '../components/Fact.tsx'
 import { LedgerTable, type LedgerColumn } from '../components/LedgerTable.tsx'
 import { Money } from '../components/Money.tsx'
@@ -117,7 +118,7 @@ function InvoiceView({ id }: { id: string }) {
       badge={<StatusBadge invoice={invoice} />}
       subtitle={
         <>
-          <bdi>{invoice.customerName}</bdi>، {datesOf(invoice)}
+          <CustomerLink id={invoice.customerId} name={invoice.customerName} />، {datesOf(invoice)}
         </>
       }
       action={

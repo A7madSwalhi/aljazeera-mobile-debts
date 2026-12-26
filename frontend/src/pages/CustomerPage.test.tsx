@@ -284,7 +284,7 @@ it('shows an empty account', async () => {
     payments: pageOf(),
     statement: pageOf(),
   })
-  for (const text of ['لا توجد فواتير.', 'لا توجد دفعات.', 'لا توجد حركات.'])
+  for (const text of ['لا توجد فواتير لهذا الزبون.', 'لا توجد دفعات.', 'لا توجد حركات.'])
     expect(screen.getByText(text)).toBeInTheDocument()
   expect(screen.queryByText(/^سدّد/)).not.toBeInTheDocument()
   // There is nothing to pay

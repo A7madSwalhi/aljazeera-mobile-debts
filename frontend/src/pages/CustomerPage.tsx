@@ -154,7 +154,7 @@ function CustomerView({ id }: { id: string }) {
           title="كل الفواتير"
           list={invoices}
           columns={invoiceColumns}
-          empty="لا توجد فواتير."
+          empty="لا توجد فواتير لهذا الزبون."
           onPage={(invoicesPage) => setPages({ ...pages, invoicesPage })}
         />
       )}

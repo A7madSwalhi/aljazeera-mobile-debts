@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Link } from 'react-router'
 import { api, ApiError } from '../api/client.ts'
 import { ActiveStatus } from '../components/ActiveStatus.tsx'
 import { Alert } from '../components/Alert.tsx'
 import { rowButton } from '../components/button-class.ts'
 import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
+import { CustomerLink } from '../components/CustomerLink.tsx'
 import { Field } from '../components/Field.tsx'
 import { LedgerTable, type LedgerColumn } from '../components/LedgerTable.tsx'
 import { Money } from '../components/Money.tsx'
@@ -208,9 +208,7 @@ const columns: LedgerColumn<Customer>[] = [
     className: 'tablet:w-[26%]',
     cell: ({ id, fullName, address }) => (
       <div className="min-w-0 text-start wrap-anywhere">
-        <Link to={`/customers/${id}`} className="inline-flex min-h-11 min-w-11 items-center">
-          <span className="wrap-anywhere">{fullName}</span>
-        </Link>
+        <CustomerLink id={id} name={fullName} />
         {address && <div className="text-sm font-normal text-muted">{address}</div>}
       </div>
     ),
