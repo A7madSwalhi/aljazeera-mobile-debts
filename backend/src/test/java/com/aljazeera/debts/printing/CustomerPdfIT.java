@@ -179,7 +179,7 @@ class CustomerPdfIT {
 
   // ---- the receipt
 
-  /** The balance is of all the invoices, and as it is now. */
+  /** TC-52: the balance is of all the invoices, and as it is now. */
   @Test
   void aReceiptForTwoInvoices() throws Exception {
     long first = invoice(9036, mohammad, "2026-11-15", "40");
@@ -255,6 +255,7 @@ class CustomerPdfIT {
 
   // ---- refusals
 
+  /** TC-53 */
   @Test
   void aVoidedOneIsNotPrinted() throws Exception {
     long sale = invoice(9042, mohammad, "2026-12-01", "260");

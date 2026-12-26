@@ -264,11 +264,13 @@
 | `GET /api/invoices/products?q=&barcode=&page=&size=` | البحث عن سلعة للفاتورة | INVOICES إضافة | S-19 |
 | `GET /api/invoices?q=&status=&period=&from=&to=&page=&size=` | القائمة والبحث | INVOICES مشاهدة | S-45 |
 | `GET /api/invoices/{id}` | التفاصيل | INVOICES مشاهدة | S-23 |
+| `GET /api/invoices/{id}/pdf` | الفاتورة أو الدين القديم ملف PDF للزبون | INVOICES مشاهدة | S-42 |
 | `POST /api/invoices/{id}/void` | إلغاء مع السبب | INVOICES تعديل | S-24 |
 | `POST /api/invoices/{id}/correct` | تصحيح: إلغاء وبديل معًا | INVOICES تعديل | S-24 |
 | `POST /api/payments/preview` | معاينة التوزيع والرصيد والتكرار | PAYMENTS إضافة | S-28 |
 | `POST /api/payments` | تسجيل | PAYMENTS إضافة | S-26، S-27 |
 | `GET /api/payments/{id}` | الإيصال | PAYMENTS مشاهدة | S-26 |
+| `GET /api/payments/{id}/pdf` | الإيصال ملف PDF للزبون | PAYMENTS مشاهدة | S-42 |
 | `GET /api/payments/customers?q=&page=&size=` | البحث عن زبون عليه دين | PAYMENTS إضافة | S-26 |
 | `GET /api/payments/customers/{id}` | اسم الزبون والمتبقي عليه | PAYMENTS إضافة | S-26 |
 | `POST /api/payments/{id}/void` | إلغاء مع السبب | PAYMENTS تعديل | S-29 |
@@ -359,6 +361,13 @@
 - الرصيد الافتتاحي بالشكل نفسه، و`items` فيه قائمة فارغة.
 - من لا يملك مشاهدة الدفعات يصله `payments` و`voidedPayments` فارغين (`null`)، ومن لا يملك مشاهدة السلع يصله `category` فارغًا. اسم الزبون والمدفوع والمتبقي جزء من الفاتورة، فتظهر لكل من يشاهدها.
 - فاتورة غير موجودة: 404 `INVOICE_NOT_FOUND`.
+
+الطباعة للزبون، `GET /api/invoices/{id}/pdf` و`GET /api/payments/{id}/pdf`:
+
+- الأرقام من ردّي `GET /api/invoices/{id}` و`GET /api/payments/{id}` للمستخدم نفسه، ومن لحظة الإصدار. ما هو `null` لمستخدم لا يظهر في ملفه.
+- اسم الملف في `Content-Disposition` مثل `فاتورة-1042-2026-12-26.pdf` و`إيصال-R-2094-2026-12-26.pdf`.
+- الملغاة لا تُطبع: 409 `INVOICE_ALREADY_VOIDED` أو `PAYMENT_ALREADY_VOIDED`. غير موجودة: 404. الدور كما في التقارير: 503 `PDF_BUSY`.
+- ما يظهر على الورق في [pdf.md](pdf.md).
 
 إلغاء فاتورة، `POST /api/invoices/{id}/void`:
 
