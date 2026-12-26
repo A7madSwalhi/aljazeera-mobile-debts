@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -25,6 +26,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.FilterOutputStream;
 import java.io.IOException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -428,6 +430,16 @@ class BackupIT {
     } finally {
       Files.delete(folder());
     }
+    assertThat(rows()).containsExactly("MANUAL FAILED لا يمكن الكتابة في مجلد النسخ");
+  }
+
+  /** As in a container whose folder belongs to root. */
+  @Test
+  void aFolderOfAnotherAccountIsTold() throws Exception {
+    doThrow(new FileSystemException(folder().toString(), null, "Operation not permitted"))
+        .when(files)
+        .write(any(), any());
+    request().andExpect(status().isInternalServerError());
     assertThat(rows()).containsExactly("MANUAL FAILED لا يمكن الكتابة في مجلد النسخ");
   }
 

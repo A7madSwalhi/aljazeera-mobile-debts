@@ -109,6 +109,7 @@ class BackupService {
         LOG.error("The backup {} failed", backup.getFileName(), e);
         return Optional.of(fail(backup, reason(e)));
       }
+      LOG.info("The backup {} is complete", backup.getFileName());
       deleteUnneeded();
       return Optional.of(backup);
     }
@@ -224,7 +225,9 @@ class BackupService {
         || error instanceof NotDirectoryException
         || error instanceof FileAlreadyExistsException
         || error instanceof ReadOnlyFileSystemException
-        || String.valueOf(error.getMessage()).contains("Read-only file system")) {
+        || String.valueOf(error.getMessage()).contains("Read-only file system")
+        // The folder of another account, whose permissions we may not change
+        || String.valueOf(error.getMessage()).contains("Operation not permitted")) {
       return "لا يمكن الكتابة في مجلد النسخ";
     }
     return "خطأ غير متوقع";

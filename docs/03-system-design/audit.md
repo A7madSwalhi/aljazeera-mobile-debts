@@ -41,7 +41,7 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 | الحالة | القيمة |
 | --- | --- |
 | مستخدم داخل، أو دخول ناجح أو فاشل أو قفل لحساب موجود | `AuditActor.user(id)` |
-| دخول باسم غير موجود، والإعداد الأول، وأمر `reset-admin`، والنسخ التلقائي، والاستعادة | `AuditActor.none()` |
+| دخول باسم غير موجود، والإعداد الأول، وأمر `reset-admin`، والنسخ التلقائي، وحذف النسخ القديمة، والاستعادة | `AuditActor.none()` |
 
 الخدمة لا تعرف Spring Security. خذ الـ id في الـ controller من `@AuthenticationPrincipal CurrentUser user` ومرّره. الدخول الفاشل يُسجل ثم تنتهي الـ transaction بـ commit، ويُرمى الخطأ بعدها.
 
@@ -52,7 +52,8 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 - تصحيح فاتورة يكتب سطرين. `CORRECT` على القديمة، وفيه ما تغيّر من حقول الفاتورة وبنودها قبل وبعد، و`replacementId` و`replacementNo` و`reason`. ثم `CREATE` على البديلة كأي فاتورة، ومعه `replacesId` و`replacesNo`.
 - `LOGIN` و`LOGIN_FAILED` دون قيم. المحاولة أثناء القفل أو لمستخدم موقوف تُسجل `LOGIN_FAILED` أيضًا.
 - تعديل مستخدم يُسجل `UPDATE` وفيه `username` و`fullName` و`role` و`permissions`، والمتغير منها فقط. كلمة السر المؤقتة تُسجل وحدها `PASSWORD_CHANGE`، ويظهر أن ADMIN عيّنها لأن من قام بالعملية ليس صاحب الحساب.
-- تعديل الإعدادات `UPDATE` على الصف 1، وفيه المتغير فقط من `shopName` و`shopPhone` و`shopAddress` و`lateDays`.
+- تعديل الإعدادات `UPDATE` على الصف 1، وفيه المتغير فقط من `shopName` و`shopPhone` و`shopAddress` و`lateDays` و`backupTime` و`backupKeep`.
+- نسخة احتياطية ناجحة `CREATE` وفيه `fileName` و`kind`، وحذف نسخة قديمة `DELETE` بالحقلين نفسيهما ودون مستخدم. النسخة الفاشلة في جدول `backups` فقط، والتنزيل لا يُسجل.
 - المحاولة الخامسة تُسجل `LOGIN_FAILED` ثم `LOCK` مع `lockedUntil`.
 - كلمة السر الحالية الخاطئة في صفحة تغييرها لا تُسجل وحدها، لأنها ليست دخولًا. إذا قفلت الحساب يُسجل `LOCK` فقط، فقد يظهر القفل وقبله أقل من خمس `LOGIN_FAILED`.
 - الدخول باسم غير موجود يُسجل دون الاسم المكتوب ودون `entity_id`، لأن البعض يكتب كلمة سره في خانة الاسم بالخطأ.
@@ -65,7 +66,7 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 | UPDATE | تعديل، ومنه السعر والصورة والدور والصلاحيات | CUSTOMER, CATEGORY, PRODUCT, USER, SETTINGS |
 | DEACTIVATE | إيقاف | CUSTOMER, PRODUCT, USER |
 | ACTIVATE | إعادة تفعيل | CUSTOMER, PRODUCT, USER |
-| DELETE | حذف تصنيف فارغ | CATEGORY |
+| DELETE | حذف تصنيف فارغ أو نسخة احتياطية قديمة | CATEGORY, BACKUP |
 | VOID | إلغاء | INVOICE, PAYMENT |
 | CORRECT | تصحيح، ويُسجل على العملية القديمة | INVOICE, PAYMENT |
 | LOGIN | دخول ناجح | USER |
