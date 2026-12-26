@@ -19,6 +19,7 @@ import { NewInvoicePage } from './pages/NewInvoicePage.tsx'
 import { NewPaymentPage } from './pages/NewPaymentPage.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
 import { ProductsPage } from './pages/ProductsPage.tsx'
+import { SettingsPage } from './pages/SettingsPage.tsx'
 import { SetupPage } from './pages/SetupPage.tsx'
 import { UsersPage } from './pages/UsersPage.tsx'
 import type { SectionGroup } from './sections.ts'
@@ -43,6 +44,7 @@ const pages: Record<string, ComponentType<{ title: string }>> = {
   '/products': ProductsPage,
   '/audit-log': AuditLogPage,
   '/users': UsersPage,
+  '/settings': SettingsPage,
 }
 
 async function isSetupRequired(signal: AbortSignal) {
