@@ -49,6 +49,8 @@ async function answer(path: string): Promise<Response> {
     case '/api/categories':
     case '/api/audit-logs/users':
       return Response.json([])
+    case '/api/settings':
+      return Response.json({ shopName: 'الجزيرة موبيل', lateDays: 30, updatedAt: '' })
     case '/api/auth/logout':
       if (server.logout === 204) server.user = null
       return new Response(null, { status: server.logout })
