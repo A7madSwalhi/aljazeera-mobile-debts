@@ -77,6 +77,8 @@ class AuditLogIT {
     jdbc.update("DELETE FROM payment_allocations");
     jdbc.update("DELETE FROM payments");
     jdbc.update("DELETE FROM invoice_items");
+    // First those that replace another one
+    jdbc.update("DELETE FROM invoices WHERE replaces_id IS NOT NULL");
     jdbc.update("DELETE FROM invoices");
     jdbc.update("DELETE FROM customers");
     jdbc.update("DELETE FROM products WHERE id > ?", lastProduct);
@@ -129,6 +131,41 @@ class AuditLogIT {
                     }]}
                     """
                         .formatted(userId, invoice, invoiceNo, invoiceNo, product)));
+  }
+
+  /** S-24. The correction writes a line on the wrong invoice and one on its replacement. */
+  @Test
+  void theLinesOfACorrectionAndOfAVoid() throws Exception {
+    long customer = insertCustomer("محمد العلي");
+    long product = insertProduct("شاحن سريع", "25");
+    String sale =
+        """
+        {"requestKey": "%s", "customerId": %d,
+         "items": [{"productId": %d, "quantity": %d, "unitPrice": "25"}]}
+        """;
+    send(post("/api/invoices"), sale.formatted(UUID.randomUUID(), customer, product, 2))
+        .andExpect(status().isCreated());
+    long wrong = only("id", "invoices");
+    long wrongNo = only("invoice_no", "invoices");
+    send(
+            post("/api/invoices/" + wrong + "/correct"),
+            "{\"reason\": \"خطأ في الكمية\", \"replacement\": %s}"
+                .formatted(sale.formatted(UUID.randomUUID(), customer, product, 1)))
+        .andExpect(status().isCreated());
+    long right = only("max(id)", "invoices");
+    long rightNo = only("max(invoice_no)", "invoices");
+    send(post("/api/invoices/" + right + "/void"), "{\"reason\": \"تراجع الزبون\"}")
+        .andExpect(status().isOk());
+
+    // The number of the replacement finds the line of the wrong invoice too
+    mine("" + rightNo)
+        .andExpect(jsonPath("$.items[*].action", contains("VOID", "CORRECT", "CREATE")));
+    mine("" + wrongNo)
+        .andExpect(jsonPath("$.items[*].action", contains("CORRECT", "CREATE", "CREATE")))
+        .andExpect(jsonPath("$.items[0].oldValues.totalAmount").value("50.000"))
+        .andExpect(jsonPath("$.items[0].newValues.totalAmount").value("25.000"))
+        .andExpect(jsonPath("$.items[0].newValues.replacementNo").value(rightNo))
+        .andExpect(jsonPath("$.items[0].newValues.reason").value("خطأ في الكمية"));
   }
 
   /** The values are those of the time. The name is the present one, to find the same customer. */

@@ -263,18 +263,47 @@
 
 ```json
 { "id": 12, "invoiceNo": 1036, "type": "SALE", "status": "PARTIALLY_PAID", "customerId": 5, "customerName": "محمد العلي", "invoiceDate": "2026-11-15", "dueDate": null, "notes": null, "totalAmount": "46.000", "paid": "20.000", "remaining": "26.000", "discountTotal": "4.000",
-  "items": [{ "id": 31, "description": "شاحن سريع", "category": "إكسسوارات", "quantity": 2, "unitPrice": "23.000", "listPrice": "25.000", "discount": "2.000", "lineTotal": "46.000" }],
+  "items": [{ "id": 31, "productId": 26, "description": "شاحن سريع", "category": "إكسسوارات", "quantity": 2, "unitPrice": "23.000", "listPrice": "25.000", "discount": "2.000", "lineTotal": "46.000" }],
   "payments": [{ "id": 8, "receiptNo": 2094, "paidAt": "2026-12-25", "method": "CASH", "amount": "20.000", "remainingAfter": "26.000", "first": false }],
-  "voided": null }
+  "voided": null, "replaces": null }
 ```
 
 - `status`: ‏`UNPAID` أو `PARTIALLY_PAID` أو `PAID` أو `VOIDED`. الحالة والمدفوع والمتبقي والخصم تُحسب عند القراءة، وكلها من لحظة واحدة.
 - `discount` للقطعة الواحدة، من سعري البند المحفوظين (BR-20)، و`null` إذا لم يكن `unitPrice` أقل من `listPrice` أو كان `listPrice` فارغًا. `discountTotal` لكل القطع، و`null` دون خصم.
 - `payments` من الأقدم، ودون الملغاة. `amount` هو ما ذهب إلى هذه الفاتورة من الدفعة، و`remainingAfter` المتبقي عليها بعدها. `first` للدفعة الأولى، والطريقة في [database.md](database.md).
-- الملغاة: `paid` و`remaining` فارغان، و`voided` فيه `{ "at", "by", "reason", "replacement": { "id", "invoiceNo" } }`، و`replacement` فارغ إذا أُلغيت دون تصحيح.
+- الملغاة: `paid` و`remaining` فارغان، و`voided` فيه `{ "at", "by", "reason", "replacement": { "id", "invoiceNo" } }`، و`replacement` فارغ إذا أُلغيت دون تصحيح. البديلة فيها `replaces` بالشكل `{ "id", "invoiceNo" }` للفاتورة التي حلّت محلها.
 - الرصيد الافتتاحي بالشكل نفسه، و`items` فيه قائمة فارغة.
 - من لا يملك مشاهدة الدفعات يصله `payments` فارغًا (`null`)، ومن لا يملك مشاهدة السلع يصله `category` فارغًا. اسم الزبون والمدفوع والمتبقي جزء من الفاتورة، فتظهر لكل من يشاهدها.
 - فاتورة غير موجودة: 404 `INVOICE_NOT_FOUND`.
+
+إلغاء فاتورة، `POST /api/invoices/{id}/void`:
+
+```json
+{ "reason": "خطأ في السعر" }
+```
+
+- يعيد 200 مع `{ "customerBalance": "40.500" }`، وهو رصيد الزبون بعد الإلغاء، و`null` لمن لا يملك مشاهدة الزبائن. تُكتب أعمدة الإلغاء فقط، ولا يتغير شيء آخر في الفاتورة أو بنودها.
+- `reason` إلزامي حتى 300 حرف، وإلا 422 `VALIDATION_FAILED` مع `errors.reason`. القاعدة في `common/VoidReason`، وتكررها الواجهة في `void-reason.ts`.
+- عليها دفعات فعالة (BR-06): 422 `INVOICE_HAS_PAYMENTS`، والدفعات في `data.payments` بشكل `payments` في صفحة الفاتورة. من لا يملك مشاهدة الدفعات يصله الرفض دون `data`.
+- ملغاة سابقًا: 409 `INVOICE_ALREADY_VOIDED`، ويبقى السبب الأول. لذلك لا يحتاج الإلغاء `requestKey`: تكراره بعد انقطاع لا يلغي مرتين.
+- الدين القديم (`OPENING_BALANCE`) يلغيه ADMIN فقط، وغيره 403.
+
+تصحيح فاتورة، `POST /api/invoices/{id}/correct`:
+
+```json
+{ "reason": "خطأ في السعر", "replacement": { "requestKey": "6f1d3a52-8c1e-4d0b-a7a5-3f0c9f3f5a11", "customerId": 5, "dueDate": null, "items": [{ "productId": 26, "quantity": 2, "unitPrice": "189.000", "listPrice": "199.000" }], "confirmed": ["PRICE_DIFFERS"] } }
+```
+
+- `replacement` بشكل `POST /api/invoices` وقواعده، والرد مثله: 201 للبديلة، و200 لتكرار الطلب نفسه. أسماء الحقول في `errors` هي نفسها أيضًا، ومعها `reason`.
+- تُلغى القديمة وتُحفظ البديلة مع `replaces_id` في transaction واحدة، أو لا يتغير شيء.
+- البديلة تأخذ تاريخ الفاتورة القديمة. إذا كان قبل اليوم فالتصحيح لـ ADMIN فقط (BR-17)، وغيره 403. وصف السلعة وسعرها الأصلي عندها من القديمة إن كانت السلعة فيها، وإلا فـ `listPrice` فارغ.
+- سؤال اختلاف السعر (BR-18) لبديلة بتاريخ اليوم فقط، كما في الإنشاء، ولا تُلغى القديمة قبل التأكيد. بديلة بتاريخ سابق لا تُقارن بسعر السلعة الحالي.
+- لا تُقبل `firstPayment` مع التصحيح (422). الدفعات الملغاة تُسجل من جديد بعده (BR-07).
+- الزبون لا يتغير: زبون آخر يعيد 422 مع `errors.customerId`. الزبون الموقوف يُقبل له تصحيح فاتورة قبل اليوم فقط.
+- السلعة الموقوفة مرفوضة ولو كانت في الفاتورة القديمة (BR-13).
+- الرفض بسبب الدفعات أو الإلغاء السابق كما في الإلغاء. الدين القديم يعيد 422 `OPENING_BALANCE_NOT_CORRECTABLE`.
+- المقارنة عند تكرار `requestKey` تشمل السبب ورقم الفاتورة القديمة. مفتاح فاتورة جديدة لا يصلح لتصحيح، ولا العكس (`REQUEST_KEY_USED`).
+- دون `replacement` أو دون `requestKey` يعود 400.
 
 ## المتابعة والإدارة
 

@@ -9,6 +9,10 @@ public interface InvoiceRepository extends BaseRepository<Invoice, Long> {
 
   Optional<Invoice> findByRequestKey(UUID requestKey);
 
+  /** The customer of an invoice never changes, so this may be read before the lock. */
+  @Query("select i.customer.id from Invoice i where i.id = :id")
+  Optional<Long> findCustomerIdById(Long id);
+
   /** The invoice that corrected this one. */
   Optional<Invoice> findByReplacesId(Long invoiceId);
 

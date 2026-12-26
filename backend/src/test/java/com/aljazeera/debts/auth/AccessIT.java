@@ -89,6 +89,8 @@ class AccessIT {
       GET  /api/invoices/{id}     INVOICES_VIEW
       GET  /api/audit-logs        AUDIT_LOGS_VIEW
       GET  /api/audit-logs/users  AUDIT_LOGS_VIEW
+      POST /api/invoices/{id}/void INVOICES_EDIT
+      POST /api/invoices/{id}/correct INVOICES_EDIT
       GET  /api/categories        PRODUCTS_VIEW
       POST /api/categories        PRODUCTS_CREATE
       PUT  /api/categories/{id}   PRODUCTS_EDIT
