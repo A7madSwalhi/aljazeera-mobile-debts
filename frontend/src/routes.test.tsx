@@ -29,6 +29,10 @@ const NEEDS_CHANGE = { code: 'PASSWORD_CHANGE_REQUIRED', detail: 'غيّر كل�
 const openWithTemporary = ['csrf', 'me', 'password', 'logout'].map((name) => `/api/auth/${name}`)
 
 async function answer(path: string): Promise<Response> {
+  if (server.user && !server.user.mustChangePassword && path.startsWith('/api/products?'))
+    return Response.json({ items: [], page: 0, size: 20, total: 0, brands: [] })
+  if (server.user && !server.user.mustChangePassword && path.startsWith('/api/customers?'))
+    return Response.json({ items: [], page: 0, size: 20, total: 0 })
   if (server.user?.mustChangePassword && !openWithTemporary.includes(path))
     return Response.json(NEEDS_CHANGE, { status: 403 })
   switch (path) {
@@ -40,6 +44,7 @@ async function answer(path: string): Promise<Response> {
     case '/api/auth/csrf':
       return Response.json({ headerName: 'X-CSRF-TOKEN', token: 't' })
     case '/api/users':
+    case '/api/categories':
       return Response.json([])
     case '/api/auth/logout':
       if (server.logout === 204) server.user = null

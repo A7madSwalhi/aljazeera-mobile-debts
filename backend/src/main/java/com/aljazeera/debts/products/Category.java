@@ -30,6 +30,11 @@ public class Category {
     this.card = card;
   }
 
+  void edit(String name, boolean card) {
+    this.name = name;
+    this.card = card;
+  }
+
   public Long getId() {
     return id;
   }

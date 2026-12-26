@@ -11,8 +11,20 @@ spring:
     jdbc:
       # V2__spring_session.sql creates the tables
       initialize-schema: never
+  servlet:
+    multipart:
+      # A photo is sent as the whole body, read by ProductImageController after the permission check
+      enabled: false
+
+app:
+  # The photos of the products. compose.yaml sets APP_IMAGES_DIR to a volume
+  images-dir: target/images
 
 server:
+  tomcat:
+    # A refused body is read to its end up to here, so the browser gets our message and not a closed
+    # connection
+    max-swallow-size: 100MB
   servlet:
     session:
       # Without activity

@@ -193,7 +193,7 @@ erDiagram
 | users.role | varchar(20) | إلزامي: ADMIN أو VIEWER أو CUSTOM |
 | user_permissions.resource | varchar(30) | CUSTOMERS أو PRODUCTS أو INVOICES أو PAYMENTS أو REPORTS أو AUDIT_LOGS. الزوج (user_id, resource) فريد |
 | can_view, can_create, can_edit | boolean | إذا كان can_create أو can_edit صحيحًا فيجب أن يكون can_view صحيحًا |
-| products.image_path | varchar(255) | اختياري. الصورة ملف على القرص، والقاعدة تحفظ مساره فقط |
+| products.image_path | varchar(255) | اختياري. الصورة ملف على القرص في `APP_IMAGES_DIR`، والقاعدة تحفظ اسمه فقط. الاسم من الخادم، والمصغرة بجانبه بالاسم نفسه و`-thumb` |
 | invoices.invoice_date | date | تاريخ البيع الفعلي، ≤ تاريخ اليوم. كشف الحساب والتوزيع من الأقدم يعتمدان عليه |
 | payments.paid_at | date | تاريخ الدفع الفعلي، ≤ تاريخ اليوم |
 | invoice_items.list_price | decimal(12,3) | سعر السلعة الأصلي وقت البيع، والفرق عن unit_price هو الخصم أو الزيادة. فارغ في الفواتير بتاريخ سابق |
@@ -218,8 +218,11 @@ erDiagram
 - مجموع المدفوع على الفاتورة لا يتجاوز total_amount.
 - الدفعة والفاتورة المرتبطتان تخصان الزبون نفسه.
 - يُقفل سجل الزبون قبل الدفع أو الإلغاء، فلا تتعارض عمليتان على رصيده.
+- إيقاف زبون يقفل صفه ثم يحسب رصيده (BR-09). إنشاء فاتورة (S-19) يقفل الصف أولًا بـ `CustomerRepository.findByIdForUpdate`، ثم يتأكد أن الزبون فعال، ثم يحفظ. فحص الحالة قبل القفل لا يكفي. القفل `FOR UPDATE` وليس `PESSIMISTIC_WRITE` من Hibernate، لأنه `FOR NO KEY UPDATE` ولا يوقف إضافة فاتورة للزبون.
 - تاريخ الفاتورة أو الدفعة لا يكون في المستقبل حسب توقيت `Asia/Amman`.
 - مجموع البنود يساوي `total_amount` في فواتير SALE.
+- حذف تصنيف أو تغيير `is_card` فيه يقفل صفه بـ `FOR UPDATE` ثم يعد سلعه، فتنتظر أي سلعة تُضاف إليه. إضافة سلعة أو نقلها تقفل صف التصنيف قبل قراءة `is_card`.
+- كل تغيير على السلع يقفل جدول `products` أولًا، ثم صف التصنيف بـ `FOR SHARE`، فيبقى الاسم والباركود متاحين بعد فحصهما. القراءة والبيع لا ينتظران. تغيير التصنيف لا ينتظر سلعة أبدًا، فلا يتعطل الاثنان معًا.
 
 ## ما يغطيه سجل العمليات
 

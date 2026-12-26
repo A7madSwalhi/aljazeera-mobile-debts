@@ -17,3 +17,6 @@ const variants: Record<ButtonVariant, string> = {
 export function buttonClass(variant: ButtonVariant = 'primary', className = ''): string {
   return `${base} ${variants[variant]} ${className}`
 }
+
+/** For a button inside a table row, smaller than the others. */
+export const rowButton = 'min-h-11! px-3.5! text-[15px]! font-normal! whitespace-nowrap'

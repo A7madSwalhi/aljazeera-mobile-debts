@@ -10,18 +10,25 @@ export class ApiError extends Error {
   readonly code: string | null
   /** Arabic message for each field. */
   readonly errors: Record<string, string>
+  /**
+   * With CONFIRMATION_REQUIRED: what the user has to accept, such as DUPLICATE_PHONE. Send the same
+   * request again with it in `confirmed`.
+   */
+  readonly warning: string | null
 
   constructor(
     status: number,
     message: string,
     code: string | null = null,
     errors: Record<string, string> = {},
+    warning: string | null = null,
   ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.errors = errors
+    this.warning = warning
   }
 }
 
@@ -80,10 +87,10 @@ async function send<T>(
       signal,
       headers: {
         Accept: 'application/json, application/problem+json',
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(body === undefined ? {} : { 'Content-Type': contentType(body) }),
         ...headers,
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
     })
     text = await response.text()
   } catch (error) {
@@ -107,6 +114,10 @@ async function send<T>(
   }
 }
 
+/** A file is sent as it is. The server reads its type from its content. */
+const contentType = (body: unknown) =>
+  body instanceof Blob ? 'application/octet-stream' : 'application/json'
+
 function toApiError(status: number, text: string): ApiError {
   const fallback = statusMessages[status] ?? UNEXPECTED
   const problem = parseObject(text)
@@ -117,6 +128,7 @@ function toApiError(status: number, text: string): ApiError {
     typeof problem.detail === 'string' && problem.detail ? problem.detail : fallback,
     problem.code,
     (problem.errors ?? {}) as Record<string, string>,
+    typeof problem.warning === 'string' ? problem.warning : null,
   )
 }
 

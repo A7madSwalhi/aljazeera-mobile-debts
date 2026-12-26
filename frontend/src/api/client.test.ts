@@ -49,6 +49,15 @@ describe('requests', () => {
     expect(headersOf(1).get('Content-Type')).toBe(body ? 'application/json' : null)
   })
 
+  it('sends a file as it is, without what its name says', async () => {
+    answer(200, csrf)
+    answer(204)
+    const file = new File(['photo'], 'x.jpg', { type: 'image/jpeg' })
+    await api.put('/api/products/1/image', file)
+    expect(fetchMock.mock.calls[1][1]?.body).toBe(file)
+    expect(headersOf(1).get('Content-Type')).toBe('application/octet-stream')
+  })
+
   it('asks for a new token for every change', async () => {
     for (const token of ['before-login', 'after-login']) {
       answer(200, { ...csrf, token })
@@ -87,6 +96,13 @@ describe('errors', () => {
       message: 'المبلغ أكبر من المتبقي',
       errors: { amount: 'المتبقي 150.000' },
     })
+  })
+
+  it('names the warning that the user may accept', async () => {
+    answer(409, { code: 'CONFIRMATION_REQUIRED', detail: 'رقم مكرر', warning: 'DUPLICATE_PHONE' })
+    answer(409, { code: 'USERNAME_TAKEN', detail: 'اسم مكرر' })
+    expect((await failure(api.get('/api/customers'))).warning).toBe('DUPLICATE_PHONE')
+    expect((await failure(api.get('/api/users'))).warning).toBeNull()
   })
 
   it.each([

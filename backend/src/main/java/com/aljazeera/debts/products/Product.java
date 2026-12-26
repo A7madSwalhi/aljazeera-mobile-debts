@@ -69,6 +69,30 @@ public class Product {
     this.createdAt = createdAt;
   }
 
+  void edit(
+      Category category,
+      String name,
+      String brand,
+      String barcode,
+      BigDecimal faceValue,
+      BigDecimal defaultPrice) {
+    this.category = category;
+    this.name = name;
+    this.brand = brand;
+    this.barcode = barcode;
+    this.faceValue = faceValue;
+    this.defaultPrice = defaultPrice;
+  }
+
+  void setActive(boolean active) {
+    this.active = active;
+  }
+
+  /** The file name from {@link ImageStore}, or null for no photo. */
+  void setImagePath(String imagePath) {
+    this.imagePath = imagePath;
+  }
+
   public Long getId() {
     return id;
   }

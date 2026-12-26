@@ -48,6 +48,17 @@ public class Customer {
     this.createdAt = createdAt;
   }
 
+  /** The notes have no field in the form yet, so an edit keeps them. */
+  void edit(String fullName, String phone, String address) {
+    this.fullName = fullName;
+    this.phone = phone;
+    this.address = address;
+  }
+
+  void setActive(boolean active) {
+    this.active = active;
+  }
+
   public Long getId() {
     return id;
   }

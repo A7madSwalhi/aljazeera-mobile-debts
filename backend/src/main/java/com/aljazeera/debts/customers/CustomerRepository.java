@@ -1,5 +1,71 @@
 package com.aljazeera.debts.customers;
 
 import com.aljazeera.debts.common.BaseRepository;
+import com.aljazeera.debts.common.TypedText;
+import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
 
-public interface CustomerRepository extends BaseRepository<Customer, Long> {}
+public interface CustomerRepository extends BaseRepository<Customer, Long> {
+
+  /** Not LIKE, so that % and _ mean themselves. */
+  String MATCHES =
+      """
+      where (:active is null or c.active = :active) and (locate(:name,
+          lower(function('translate', c.fullName, '\
+      """
+          + TypedText.SEARCH_FROM
+          + "', '"
+          + TypedText.SEARCH_TO
+          + """
+              '))) > 0
+            or locate(:phone, c.phone) > 0)
+          """;
+
+  /**
+   * The customers with the number of their invoices and what they owe, the largest debt first. The
+   * view leaves out voided invoices. An opening balance is a debt but not an invoice (BR-25).
+   *
+   * @param name part of the name, from {@link TypedText#toSearchText}
+   * @param phone part of the phone, without spaces
+   * @param active null for both
+   */
+  @Query(
+      value =
+          """
+          select new com.aljazeera.debts.customers.CustomerView(
+            c.id, c.fullName, c.phone, c.address, c.active,
+            count(b.invoiceId) filter (where b.type = SALE),
+            coalesce(sum(b.remaining), 0))
+          from Customer c left join InvoiceBalance b on b.customerId = c.id
+          """
+              + MATCHES
+              + """
+              group by c.id, c.fullName, c.phone, c.address, c.active
+              order by coalesce(sum(b.remaining), 0) desc, c.fullName, c.id
+              """,
+      countQuery = "select count(c) from Customer c " + MATCHES)
+  Page<CustomerView> search(String name, String phone, Boolean active, Pageable page);
+
+  /** The first other customer with this phone. */
+  Optional<Customer> findFirstByPhoneAndIdNotOrderById(String phone, Long id);
+
+  /**
+   * The first step of everything that changes the balance or the status of a customer. Until the
+   * transaction ends, everyone else who asks the same way waits, and so does a new invoice or
+   * payment, because of its foreign key. Native, because the PESSIMISTIC_WRITE of Hibernate is FOR
+   * NO KEY UPDATE, which lets the invoice in.
+   */
+  @Query(value = "SELECT * FROM customers WHERE id = :id FOR UPDATE", nativeQuery = true)
+  Optional<Customer> findByIdForUpdate(Long id);
+
+  /**
+   * Until the transaction ends, nobody else can add or change a customer, or take this lock.
+   * Reading and locking a row are still possible. For a decision that depends on all the customers.
+   */
+  @Modifying
+  @Query(value = "LOCK TABLE customers IN SHARE ROW EXCLUSIVE MODE", nativeQuery = true)
+  void lockTable();
+}

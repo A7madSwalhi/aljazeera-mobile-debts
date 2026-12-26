@@ -1,0 +1,10 @@
+package com.aljazeera.debts.common;
+
+/**
+ * A warning that the user may accept. The name is part of the API: it comes back in {@code
+ * confirmed} when the user goes on.
+ */
+public enum Warning {
+  /** Another customer has the same phone. */
+  DUPLICATE_PHONE
+}

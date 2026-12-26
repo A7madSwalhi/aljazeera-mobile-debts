@@ -5,6 +5,7 @@ import { Button } from '../components/Button.tsx'
 import { buttonClass } from '../components/button-class.ts'
 import { Card } from '../components/Card.tsx'
 import { Checkbox } from '../components/Checkbox.tsx'
+import { Combobox } from '../components/Combobox.tsx'
 import { ConfirmStep } from '../components/ConfirmStep.tsx'
 import { Dialog } from '../components/Dialog.tsx'
 import { Field } from '../components/Field.tsx'
@@ -166,12 +167,18 @@ function Buttons() {
   )
 }
 
+async function searchDebtors(text: string) {
+  const items = debtors.filter((row) => row.name.includes(text))
+  return { items, total: items.length }
+}
+
 function Fields() {
   const [name, setName] = useState('')
   const [amount, setAmount] = useState('')
   const [phone, setPhone] = useState('')
   const [method, setMethod] = useState('cash')
   const [checked, setChecked] = useState(true)
+  const [debtor, setDebtor] = useState<Debtor | null>(null)
 
   return (
     <Card title="الحقول">
@@ -202,6 +209,17 @@ function Fields() {
           onChange={setMethod}
         />
         <Field label="حقل غير متاح" value="لا يمكن تعديله" onChange={() => {}} disabled />
+        <Combobox
+          label="البحث والاختيار"
+          placeholder="جرّب: سارة"
+          value={debtor}
+          onChange={setDebtor}
+          load={searchDebtors}
+          itemKey={(row) => row.no}
+          itemText={(row) => row.name}
+          emptyMessage="لا يوجد زبون مطابق."
+          pickHint="اضغط على الزبون لاختياره."
+        />
         <Checkbox label="إظهار الموقوفين" checked={checked} onChange={setChecked} />
       </div>
     </Card>
