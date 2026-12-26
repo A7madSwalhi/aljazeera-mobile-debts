@@ -1,6 +1,8 @@
 package com.aljazeera.debts.reports;
 
 import com.aljazeera.debts.common.FieldErrors;
+import com.aljazeera.debts.common.Period;
+import com.aljazeera.debts.common.Period.Days;
 import com.aljazeera.debts.common.TypedAmount;
 import com.aljazeera.debts.common.TypedText;
 import com.aljazeera.debts.customers.CustomerChoice;
@@ -39,27 +41,16 @@ final class ReportFilters {
 
   /** Both ends are in the period. */
   String period(String column) {
-    LocalDate from =
-        switch (request.period()) {
-          case ALL -> null;
-          case TODAY -> today;
-          case MONTH -> today.withDayOfMonth(1);
-          case YEAR -> today.withDayOfYear(1);
-          case BETWEEN -> request.from();
-        };
-    LocalDate to = request.period() == ReportPeriod.BETWEEN ? request.to() : today;
-    if (request.period() == ReportPeriod.ALL) {
+    if (request.period() == Period.ALL) {
       words.add("كل الفترات");
       return NONE;
     }
-    errors.add("from", problemOf(from, "اختر تاريخ البداية"));
-    errors.add("to", problemOf(to, "اختر تاريخ النهاية"));
-    if (from == null || to == null) {
+    Optional<Days> days = request.period().days(request.from(), request.to(), today, errors);
+    if (days.isEmpty()) {
       return NONE;
     }
-    if (from.isAfter(to)) {
-      errors.add("from", Optional.of("اختر تاريخ بداية قبل تاريخ النهاية"));
-    }
+    LocalDate from = days.get().from();
+    LocalDate to = days.get().to();
     words.add(
         from.equals(to)
             ? "يوم " + DAY.format(from)
@@ -151,12 +142,5 @@ final class ReportFilters {
   /** The filters in use, the period first. */
   List<String> words() {
     return words;
-  }
-
-  /** ISO also has years such as +999999999, which PostgreSQL does not. */
-  private static Optional<String> problemOf(LocalDate day, String message) {
-    return day == null || day.getYear() < 1 || day.getYear() > 9999
-        ? Optional.of(message)
-        : Optional.empty();
   }
 }

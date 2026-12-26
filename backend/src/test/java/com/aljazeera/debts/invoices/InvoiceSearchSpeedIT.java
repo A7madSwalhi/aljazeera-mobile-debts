@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.aljazeera.debts.TestcontainersConfiguration;
 import com.aljazeera.debts.common.PageView;
+import com.aljazeera.debts.common.Period;
 import com.aljazeera.debts.invoices.InvoiceSearch.Filter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import org.flywaydb.core.Flyway;
@@ -38,7 +40,7 @@ class InvoiceSearchSpeedIT {
   void everySearchOf50000InvoicesAnswersInTwoSeconds() throws Exception {
     JdbcTemplate big = throwaway();
     big.execute(Files.readString(Path.of("../database/big-data.sql")));
-    InvoiceSearch search = new InvoiceSearch(JdbcClient.create(big));
+    InvoiceSearch search = new InvoiceSearch(JdbcClient.create(big), Clock.systemUTC());
 
     assertThat(timed(search, "", null, 0).total()).isEqualTo(50_500);
     // The last page, and digits that are in most numbers and in some amounts
@@ -61,7 +63,9 @@ class InvoiceSearchSpeedIT {
 
   private static PageView<InvoiceLine> timed(
       InvoiceSearch search, String q, InvoiceStatus status, int page) {
-    Filter filter = new Filter(q, LocalDate.of(2000, 1, 1), null, status, true);
+    Filter filter =
+        new Filter(
+            q, Period.BETWEEN, LocalDate.of(2000, 1, 1), LocalDate.of(9999, 1, 1), status, true);
     long start = System.nanoTime();
     PageView<InvoiceLine> answer = search.search(filter, PageView.request(page, 20));
     assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(LIMIT);

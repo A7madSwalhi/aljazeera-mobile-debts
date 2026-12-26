@@ -243,7 +243,7 @@
 | `POST /api/invoices` | إنشاء، مع دفعة أولى اختيارية | INVOICES إضافة، وPAYMENTS إضافة مع دفعة أولى | S-19، S-20 |
 | `GET /api/invoices/customers?q=&page=&size=` | البحث عن زبون الفاتورة | INVOICES إضافة | S-19 |
 | `GET /api/invoices/products?q=&barcode=&page=&size=` | البحث عن سلعة للفاتورة | INVOICES إضافة | S-19 |
-| `GET /api/invoices?q=&from=&to=&status=&page=&size=` | القائمة والبحث | INVOICES مشاهدة | S-45 |
+| `GET /api/invoices?q=&status=&period=&from=&to=&page=&size=` | القائمة والبحث | INVOICES مشاهدة | S-45 |
 | `GET /api/invoices/{id}` | التفاصيل | INVOICES مشاهدة | S-23 |
 | `POST /api/invoices/{id}/void` | إلغاء مع السبب | INVOICES تعديل | S-24 |
 | `POST /api/invoices/{id}/correct` | تصحيح: إلغاء وبديل معًا | INVOICES تعديل | S-24 |
@@ -302,11 +302,12 @@
 قائمة الفواتير، `GET /api/invoices`، تعيد كل الفواتير والديون القديمة، ومنها الملغاة، الأحدث أولًا (`invoiceDate` ثم `invoiceNo`):
 
 ```json
-{ "items": [{ "id": 12, "invoiceNo": 1036, "type": "SALE", "status": "PARTIALLY_PAID", "customerId": 5, "customerName": "محمد العلي", "invoiceDate": "2026-11-15", "totalAmount": "46.000", "paid": "20.000", "remaining": "26.000" }], "page": 0, "size": 20, "total": 1 }
+{ "items": [{ "id": 12, "invoiceNo": 1036, "type": "SALE", "status": "PARTIALLY_PAID", "customerId": 5, "customerName": "محمد العلي", "invoiceDate": "2026-11-15", "totalAmount": "46.000", "paid": "20.000", "remaining": "26.000", "replacementNo": null }], "page": 0, "size": 20, "total": 1 }
 ```
 
-- `type` و`status` و`paid` و`remaining` كما في صفحة الفاتورة، ومنها أن المدفوع والمتبقي فارغان (`null`) للملغاة. الشرط والحالة في `invoices/InvoiceStatus` وحده، والمبالغ من `invoice_balances`.
-- الفلاتر اختيارية وتعمل معًا ومع `q`. ‏`from` و`to` على تاريخ الفاتورة، والطرفان مشمولان، ويكفي أحدهما. `status` قيمة واحدة. فترة تنتهي قبل بدايتها تعيد 422 مع `errors.from`. حالة غير معروفة أو تاريخ بصيغة خاطئة يعيدان 400.
+- `type` و`status` و`paid` و`remaining` كما في صفحة الفاتورة، ومنها أن المدفوع والمتبقي فارغان (`null`) للملغاة. الشرط والحالة في `invoices/InvoiceStatus` وحده، والمبالغ من `invoice_balances`. الصفحة تعرض للملغاة "0.000" في المدفوع، لأن فاتورة عليها دفعة لا تُلغى (BR-06)، و"لا يُحسب" في المتبقي.
+- `replacementNo` رقم الفاتورة البديلة، للملغاة التي أُلغيت بتصحيح، و`null` لغيرها. من `replaces_id` في البديلة.
+- الفلاتر اختيارية وتعمل معًا ومع `q`. `status` قيمة واحدة. ‏`period` و`from` و`to` على تاريخ الفاتورة، بقيم التقارير وقواعدها نفسها (`common/Period`): الخادم يحدد "اليوم" في عمّان، و`from` و`to` مع `BETWEEN` فقط ويُهملان دونها. مع `BETWEEN` تاريخ ناقص أو فترة تنتهي قبل بدايتها تعيد 422 مع `errors.from` أو `errors.to`. حالة أو فترة غير معروفة أو تاريخ بصيغة خاطئة يعيد 400.
 - `q` حقل واحد، ويكفي أن يطابق واحدًا مما يلي:
 
 | المكتوب | يبحث في |

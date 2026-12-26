@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -16,9 +16,18 @@ const part = {
   totalAmount: '260.000',
   paid: '110.000',
   remaining: '150.000',
+  replacementNo: null,
 }
 const old = { ...part, id: 11, invoiceNo: 1041, type: 'OPENING_BALANCE', status: 'UNPAID' }
-const voided = { ...part, id: 10, invoiceNo: 1040, status: 'VOIDED', paid: null, remaining: null }
+const voided = {
+  ...part,
+  id: 10,
+  invoiceNo: 1040,
+  status: 'VOIDED',
+  paid: null,
+  remaining: null,
+  replacementNo: 1042,
+}
 
 const fetchMock = vi.fn<typeof fetch>()
 let asked: Record<string, string>[]
@@ -71,8 +80,9 @@ async function open(
   return router
 }
 
-const field = () => screen.getByRole('searchbox', { name: 'بحث في الفواتير' })
+const field = () => screen.getByRole('searchbox', { name: 'بحث' })
 const status = () => screen.getByRole('combobox', { name: 'الحالة' })
+const period = () => screen.getByRole('combobox', { name: 'الفترة' })
 const clear = () => screen.queryByRole('button', { name: 'مسح البحث والفلاتر' })
 const cells = (row: number) =>
   Array.from(screen.getAllByRole('row')[row]!.children, (cell) => cell.textContent)
@@ -99,13 +109,15 @@ it('shows the invoices, and marks an old debt and a voided one', async () => {
     '150.000',
     'مدفوعة جزئيًا',
   ])
-  expect(cells(2)[0]).toBe('دين قديم 1041')
+  expect(cells(2)[0]).toBe('1041دين قديم')
   expect(cells(2)[6]).toBe('غير مدفوع')
-  expect(cells(3).slice(3)).toEqual(['260.000', '', '', 'ملغاة'])
-  const [, , , last] = screen.getAllByRole('row')
-  expect(within(last!).getByText('260.000').closest('s')).not.toBeNull()
+  expect(cells(3).slice(3)).toEqual(['260.000', '0.000', 'لا يُحسب', 'ملغاةبديلتها 1042'])
+  expect(screen.getByRole('link', { name: '1040' })).toHaveClass('line-through')
+  expect(screen.getByRole('link', { name: '1041' })).not.toHaveClass('line-through')
   expect(screen.getByRole('link', { name: '1042' })).toHaveAttribute('href', '/invoices/12')
-  expect(screen.getByRole('status')).toHaveTextContent('عدد النتائج: 3')
+  expect(screen.getByRole('status')).toHaveTextContent('عدد النتائج: 3، صفحة 1 من 1')
+  expect(screen.getByRole('button', { name: 'السابق' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'التالي' })).toBeDisabled()
   expect(clear()).not.toBeInTheDocument()
 })
 
@@ -128,27 +140,36 @@ it('asks once after typing, and keeps the search in the address', async () => {
 
 it('comes back from an invoice to the same search, filters and page', async () => {
   respond = ({ page }) => listOf([part], 45, page)
-  const router = await open('/invoices?q=محمد&from=2026-11-01&status=PARTIALLY_PAID')
+  const router = await open(
+    '/invoices?q=محمد&status=PARTIALLY_PAID&period=BETWEEN&from=2026-11-01&to=2026-12-01',
+  )
   await userEvent.click(await screen.findByRole('button', { name: 'التالي' }))
-  const query = { q: 'محمد', from: '2026-11-01', status: 'PARTIALLY_PAID', page: '1' }
+  const query = {
+    q: 'محمد',
+    status: 'PARTIALLY_PAID',
+    period: 'BETWEEN',
+    from: '2026-11-01',
+    to: '2026-12-01',
+    page: '1',
+  }
   await waitFor(() => expect(asked.at(-1)).toEqual(query))
-  await screen.findByText('من 21 إلى 40، المجموع 45')
+  await screen.findByText('عدد النتائج: 45، صفحة 2 من 3')
 
   await userEvent.click(screen.getByRole('link', { name: '1042' }))
   await screen.findByRole('heading', { name: 'صفحة الفاتورة' })
   const before = asked.length
   await act(() => router.navigate(-1))
-  await screen.findByText('من 21 إلى 40، المجموع 45')
+  await screen.findByText('عدد النتائج: 45، صفحة 2 من 3')
   expect(asked.slice(before)).toEqual([query])
   expect(field()).toHaveValue('محمد')
   expect(status()).toHaveValue('PARTIALLY_PAID')
-  expect(screen.getByLabelText('من تاريخ')).toHaveValue('2026-11-01')
+  expect(screen.getByLabelText('من')).toHaveValue('2026-11-01')
 })
 
 it('starts a new search from the first page', async () => {
   respond = ({ page }) => listOf([part], 45, page)
   await open('/invoices?page=2')
-  await screen.findByText('من 21 إلى 40، المجموع 45')
+  await screen.findByText('عدد النتائج: 45، صفحة 2 من 3')
   await userEvent.type(field(), 'س')
   await waitFor(() => expect(asked.at(-1)).toEqual({ q: 'س', page: '0' }))
 })
@@ -196,7 +217,10 @@ it('says that nothing is there, or that nothing matches', async () => {
   await open()
   expect(await screen.findByText('لا توجد فواتير بعد.')).toBeInTheDocument()
   await userEvent.type(field(), 'zz')
-  expect(await screen.findByText(/^لا توجد فاتورة مطابقة/)).toBeInTheDocument()
+  expect(
+    await screen.findByText('لا توجد فاتورة مطابقة. جرّب رقمًا أو اسمًا آخر، أو امسح الفلاتر.'),
+  ).toBeInTheDocument()
+  expect(screen.getByText('عدد النتائج: 0، صفحة 1 من 1')).toBeInTheDocument()
 })
 
 it('leads out of a page after the last one', async () => {
@@ -222,22 +246,53 @@ it('shows the error of the period at its field', async () => {
       { code: 'VALIDATION_FAILED', detail: 'راجع الحقول.', errors: { from: message } },
       { status: 422 },
     )
-  await open('/invoices?from=2026-12-02&to=2026-12-01')
-  await waitFor(() =>
-    expect(screen.getByLabelText('من تاريخ')).toHaveAccessibleDescription(message),
-  )
+  await open('/invoices?period=BETWEEN&from=2026-12-02&to=2026-12-01')
+  await waitFor(() => expect(screen.getByLabelText('من')).toHaveAccessibleDescription(message))
   expect(screen.queryByRole('button', { name: 'إعادة المحاولة' })).not.toBeInTheDocument()
 })
 
 it('offers the phone only to a user who may see customers', async () => {
   await open('/invoices', 'CUSTOM', ['INVOICES:view'])
   await screen.findByRole('table')
-  expect(field()).toHaveAccessibleDescription(/اسم الزبون، أو المبلغ/)
-  expect(field()).not.toHaveAccessibleDescription(/هاتف/)
+  expect(field()).toHaveAttribute('placeholder', 'رقم الفاتورة أو اسم الزبون أو المبلغ')
+  expect(screen.queryByRole('link', { name: 'فاتورة جديدة' })).not.toBeInTheDocument()
 })
 
 it('says to the others that a phone also works', async () => {
   await open('/invoices', 'VIEWER')
   await screen.findByRole('table')
-  expect(field()).toHaveAccessibleDescription(/هاتفه/)
+  expect(field()).toHaveAttribute('placeholder', 'رقم الفاتورة أو اسم الزبون أو هاتفه أو المبلغ')
+})
+
+it('leads to a new invoice for whoever may create one', async () => {
+  await open('/invoices', 'CUSTOM', ['INVOICES:view', 'INVOICES:create'])
+  expect(screen.getByRole('link', { name: 'فاتورة جديدة' })).toHaveAttribute(
+    'href',
+    '/invoices/new',
+  )
+})
+
+it('has the days only between two of them, from the first of this month', async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-30T22:30:00Z') })
+  try {
+    const router = await open()
+    await screen.findByRole('table')
+    expect(screen.queryByLabelText('من')).not.toBeInTheDocument()
+    await userEvent.selectOptions(period(), 'هذا الشهر')
+    await waitFor(() => expect(asked.at(-1)).toEqual({ period: 'MONTH', page: '0' }))
+    expect(screen.queryByLabelText('من')).not.toBeInTheDocument()
+
+    await userEvent.selectOptions(period(), 'بين تاريخين')
+    // It is already December in Amman
+    const days = { period: 'BETWEEN', from: '2026-12-01', to: '2026-12-01' }
+    await waitFor(() => expect(asked.at(-1)).toEqual({ ...days, page: '0' }))
+    expect(Object.fromEntries(new URLSearchParams(router.state.location.search))).toEqual(days)
+    expect(screen.getByLabelText('إلى')).toHaveValue('2026-12-01')
+
+    await userEvent.selectOptions(period(), 'كل الفترات')
+    await waitFor(() => expect(asked.at(-1)).toEqual({ page: '0' }))
+    expect(router.state.location.search).toBe('')
+  } finally {
+    vi.useRealTimers()
+  }
 })

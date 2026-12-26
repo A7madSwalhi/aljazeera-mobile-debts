@@ -268,6 +268,7 @@ it('shows only the invoice to whoever may see nothing else', async () => {
   await open({ ...partial, items, payments: null }, custom('INVOICES:view'))
   await heading('فاتورة 1036')
   expect(screen.queryByRole('link', { name: 'العودة إلى الزبائن' })).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'كل الفواتير' })).toHaveAttribute('href', '/invoices')
   expect(screen.queryByText('التصنيف')).not.toBeInTheDocument()
   expect(screen.queryByText('الدفعات على هذه الفاتورة')).not.toBeInTheDocument()
   expect(fact('المدفوع')).toHaveTextContent('50.000 د.أ')

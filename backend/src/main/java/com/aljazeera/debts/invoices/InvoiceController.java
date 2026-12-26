@@ -4,6 +4,7 @@ import com.aljazeera.debts.auth.Access;
 import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.auth.Permission;
 import com.aljazeera.debts.common.PageView;
+import com.aljazeera.debts.common.Period;
 import com.aljazeera.debts.invoices.InvoiceService.Saved;
 import java.time.LocalDate;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -38,6 +39,7 @@ class InvoiceController {
   @Access(Permission.INVOICES_VIEW)
   PageView<InvoiceLine> search(
       @RequestParam(defaultValue = "") String q,
+      @RequestParam(defaultValue = "ALL") Period period,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
       @RequestParam(required = false) InvoiceStatus status,
@@ -45,7 +47,8 @@ class InvoiceController {
       @RequestParam(defaultValue = "20") int size,
       @AuthenticationPrincipal CurrentUser reader) {
     return search.search(
-        new InvoiceSearch.Filter(q, from, to, status, reader.can(Permission.CUSTOMERS_VIEW)),
+        new InvoiceSearch.Filter(
+            q, period, from, to, status, reader.can(Permission.CUSTOMERS_VIEW)),
         PageView.request(page, size));
   }
 

@@ -107,15 +107,17 @@ function InvoiceView({ id }: { id: string }) {
     <Page
       title={nameOf(invoice, invoice.invoiceNo)}
       back={
-        canSeeCustomers && (
-          // Leads to the account of the customer once it exists (S-30)
-          <Link
-            to="/customers"
-            className="-my-2 inline-flex min-h-11 items-center self-start font-medium"
-          >
-            العودة إلى الزبائن
+        <div className="-my-2 flex flex-col items-start font-medium">
+          {canSeeCustomers && (
+            // Leads to the account of the customer once it exists (S-30)
+            <Link to="/customers" className="inline-flex min-h-11 items-center">
+              العودة إلى الزبائن
+            </Link>
+          )}
+          <Link to="/invoices" className="inline-flex min-h-11 items-center">
+            كل الفواتير
           </Link>
-        )
+        </div>
       }
       badge={<StatusBadge invoice={invoice} />}
       subtitle={

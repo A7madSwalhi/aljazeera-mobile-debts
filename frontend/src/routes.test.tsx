@@ -340,7 +340,7 @@ describe('sections', () => {
             .map((link) => link.textContent),
         ]),
     ).toEqual([
-      ['الديون', 'المدينون', 'الزبائن', 'فاتورة جديدة', 'الفواتير'],
+      ['الديون', 'المدينون', 'الزبائن', 'الفواتير', 'فاتورة جديدة'],
       ['المحل', 'السلع', 'التصنيفات'],
       ['المتابعة', 'التقارير', 'سجل العمليات'],
       ['الإدارة', 'المستخدمون', 'الإعدادات'],
@@ -406,7 +406,7 @@ describe('permissions', () => {
     [
       'some permissions',
       custom('PRODUCTS:view', 'INVOICES:view', 'INVOICES:create'),
-      ['فاتورة جديدة', 'الفواتير', 'السلع', 'التصنيفات'],
+      ['الفواتير', 'فاتورة جديدة', 'السلع', 'التصنيفات'],
     ],
     ['invoices to view only', custom('INVOICES:view'), ['الفواتير']],
     ['no permission', custom(), []],
@@ -437,7 +437,7 @@ describe('permissions', () => {
       ['ADMIN', owner, '/', 'المدينون'],
       ['VIEWER', viewer, '/', 'المدينون'],
       ['customers', custom('CUSTOMERS:view', 'REPORTS:view'), '/', 'المدينون'],
-      ['invoices', custom('INVOICES:view', 'INVOICES:create'), '/invoices/new', 'فاتورة جديدة'],
+      ['invoices', custom('INVOICES:view', 'INVOICES:create'), '/invoices', 'الفواتير'],
       ['invoices to view only', custom('INVOICES:view'), '/invoices', 'الفواتير'],
       ['the log and products', custom('AUDIT_LOGS:view', 'PRODUCTS:view'), '/products', 'السلع'],
       ['the log', custom('AUDIT_LOGS:view'), '/audit-log', 'سجل العمليات'],

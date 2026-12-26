@@ -7,6 +7,7 @@ import java.time.LocalDate;
  * One line of the list of invoices: a sale or an old debt, voided or not.
  *
  * @param paid computed, and null for a voided invoice, as {@code remaining} is
+ * @param replacementNo the number of the invoice that corrected this voided one, or null
  */
 record InvoiceLine(
     Long id,
@@ -18,4 +19,5 @@ record InvoiceLine(
     LocalDate invoiceDate,
     BigDecimal totalAmount,
     BigDecimal paid,
-    BigDecimal remaining) {}
+    BigDecimal remaining,
+    Long replacementNo) {}

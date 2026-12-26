@@ -35,7 +35,7 @@ export function Sidebar({ groups, open, onToggle, onClose, onChoose }: SidebarPr
   return (
     <header className="relative border-b border-gold bg-green text-paper desktop:w-66 desktop:flex-none desktop:border-e desktop:border-b-0">
       <Edge />
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 tablet:px-6 tablet:py-3.5 desktop:sticky desktop:top-0 desktop:h-dvh desktop:flex-col desktop:flex-nowrap desktop:items-stretch desktop:justify-start desktop:gap-4.5 desktop:overflow-y-auto desktop:ps-4 desktop:pe-7.5 desktop:pt-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 tablet:px-6 tablet:py-3.5 desktop:sticky desktop:top-0 desktop:h-dvh desktop:flex-col desktop:flex-nowrap desktop:items-stretch desktop:justify-start desktop:overflow-y-auto desktop:ps-4 desktop:pe-7.5 desktop:pt-4.5 desktop:pb-2.5">
         <Logo className="h-18 w-38 flex-none" />
         <button
           ref={button}
@@ -50,7 +50,7 @@ export function Sidebar({ groups, open, onToggle, onClose, onChoose }: SidebarPr
         <nav
           id={menuId}
           aria-label="الأقسام"
-          className={`${open ? 'grid' : 'hidden'} basis-full grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-4 desktop:flex desktop:basis-auto desktop:flex-col desktop:gap-3`}
+          className={`${open ? 'grid' : 'hidden'} basis-full grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-4 desktop:flex desktop:basis-auto desktop:flex-col desktop:gap-2`}
         >
           {groups
             .map(({ title, sections }) => ({
@@ -77,10 +77,10 @@ function Group({ group, onChoose }: { group: SectionGroup; onChoose: () => void 
   const isSection = group.sections.some(({ path }) => path === pathname)
   return (
     <div>
-      <p id={titleId} className="px-3 pb-1.5 text-sm leading-[1.6] text-gold-light">
+      <p id={titleId} className="px-3 pb-0.5 text-sm leading-normal text-gold-light">
         {group.title}
       </p>
-      <ul aria-labelledby={titleId} className="flex flex-col gap-0.5">
+      <ul aria-labelledby={titleId} className="flex flex-col">
         {group.sections.map(({ path, title, icon }) => (
           <li key={path}>
             <NavLink

@@ -2,11 +2,13 @@ package com.aljazeera.debts.invoices;
 
 import com.aljazeera.debts.common.FieldErrors;
 import com.aljazeera.debts.common.PageView;
+import com.aljazeera.debts.common.Period;
 import com.aljazeera.debts.common.TypedAmount;
 import com.aljazeera.debts.common.TypedText;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -46,12 +48,14 @@ class InvoiceSearch {
       FROM (SELECT count(*) AS total FROM found) totals
       LEFT JOIN (
         SELECT page.line_no, i.id, i.invoice_no, i.type, i.customer_id, c.full_name,
-               i.invoice_date, i.total_amount, b.paid, b.remaining
+               i.invoice_date, i.total_amount, b.paid, b.remaining,
+               r.invoice_no AS replacement_no
         FROM page
         JOIN invoices i ON i.id = page.id
         JOIN customers c ON c.id = i.customer_id
         LEFT JOIN LATERAL (
           SELECT paid, remaining FROM invoice_balances WHERE invoice_id = page.id) b ON true
+        LEFT JOIN invoices r ON r.replaces_id = i.id
       ) line ON true
       ORDER BY line.line_no
       """;
@@ -62,33 +66,42 @@ class InvoiceSearch {
   private static final int PHONE_DIGITS = 4;
 
   private final JdbcClient jdbc;
+  private final Clock clock;
 
-  InvoiceSearch(JdbcClient jdbc) {
+  InvoiceSearch(JdbcClient jdbc, Clock clock) {
     this.jdbc = jdbc;
+    this.clock = clock;
   }
 
   /**
    * @param q as typed: a name, an invoice number, a phone or an amount. Empty means everything
-   * @param from the first day, or null. Both ends are in the period
+   * @param from with {@link Period#BETWEEN} only, and so is {@code to}
    * @param status null for all
    * @param withPhones false for a reader who may not see customers: a match would tell the phone
    */
-  record Filter(String q, LocalDate from, LocalDate to, InvoiceStatus status, boolean withPhones) {}
+  record Filter(
+      String q,
+      Period period,
+      LocalDate from,
+      LocalDate to,
+      InvoiceStatus status,
+      boolean withPhones) {}
 
   /** The newest first, after the invoice that has the typed number and those of the amount. */
   @Transactional(readOnly = true)
   PageView<InvoiceLine> search(Filter filter, Pageable page) {
-    checkPeriod(filter);
     List<String> conditions = new ArrayList<>(List.of("true"));
     Map<String, Object> values = new HashMap<>();
-    if (filter.from() != null) {
-      conditions.add("i.invoice_date >= :from");
-      values.put("from", filter.from());
-    }
-    if (filter.to() != null) {
-      conditions.add("i.invoice_date <= :to");
-      values.put("to", filter.to());
-    }
+    FieldErrors errors = new FieldErrors();
+    filter
+        .period()
+        .days(filter.from(), filter.to(), LocalDate.now(clock), errors)
+        .ifPresent(days -> {
+          conditions.add("i.invoice_date BETWEEN :from AND :to");
+          values.put("from", days.from());
+          values.put("to", days.to());
+        });
+    errors.throwIfAny();
     if (filter.status() != null) {
       conditions.add(filter.status().condition);
     }
@@ -150,23 +163,6 @@ class InvoiceSearch {
     return new Words(matches, matches.size() == 1 ? "0" : place.append(" ELSE 2 END").toString());
   }
 
-  private static void checkPeriod(Filter filter) {
-    LocalDate from = filter.from();
-    LocalDate to = filter.to();
-    FieldErrors errors = new FieldErrors().add("from", problemOf(from)).add("to", problemOf(to));
-    if (from != null && to != null && from.isAfter(to)) {
-      errors.add("from", Optional.of("اختر تاريخ بداية قبل تاريخ النهاية"));
-    }
-    errors.throwIfAny();
-  }
-
-  /** ISO also has years such as +999999999, which PostgreSQL does not. */
-  private static Optional<String> problemOf(LocalDate day) {
-    return day != null && (day.getYear() < 1 || day.getYear() > 9999)
-        ? Optional.of("اختر تاريخًا صحيحًا")
-        : Optional.empty();
-  }
-
   /**
    * @param line null when the page is empty
    */
@@ -191,6 +187,7 @@ class InvoiceSearch {
             row.getObject("invoice_date", LocalDate.class),
             totalAmount,
             row.getBigDecimal("paid"),
-            remaining));
+            remaining,
+            row.getObject("replacement_no", Long.class)));
   }
 }

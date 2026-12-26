@@ -9,10 +9,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.aljazeera.debts.TestcontainersConfiguration;
 import com.aljazeera.debts.auth.CurrentUser;
+import com.aljazeera.debts.common.MovableClock;
 import com.aljazeera.debts.users.Role;
 import com.jayway.jsonpath.JsonPath;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,6 +30,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -41,6 +46,10 @@ class InvoiceSearchIT {
   private static final CurrentUser INVOICES_ONLY =
       user(Role.CUSTOM, "INVOICES:view", "INVOICES:create", "INVOICES:edit", "PAYMENTS:view");
 
+  private static final Instant NOW = Instant.parse("2026-12-25T10:00:00Z");
+  private static final MovableClock CLOCK = new MovableClock(NOW);
+
+  @TestBean private Clock clock;
   @Autowired private MockMvc mvc;
   @Autowired private JdbcTemplate jdbc;
 
@@ -48,9 +57,14 @@ class InvoiceSearchIT {
   private long mohammad;
   private long sara;
 
+  static Clock clock() {
+    return CLOCK;
+  }
+
   /** The invoices are named by their numbers, whose digits also are in other fields. */
   @BeforeEach
   void aShop() {
+    CLOCK.now = NOW;
     seller =
         insert(
             "INSERT INTO users (username, password_hash, full_name, role, is_active)"
@@ -87,7 +101,7 @@ class InvoiceSearchIT {
     pay(5042, "50", true);
     search(OWNER, "q", "5042")
         .andExpect(jsonPath("$.total").value(1))
-        .andExpect(jsonPath("$.items[0]", aMapWithSize(10)))
+        .andExpect(jsonPath("$.items[0]", aMapWithSize(11)))
         .andExpect(jsonPath("$.items[0].id").value(id(5042)))
         .andExpect(jsonPath("$.items[0].invoiceNo").value(5042))
         .andExpect(jsonPath("$.items[0].type").value("SALE"))
@@ -111,10 +125,22 @@ class InvoiceSearchIT {
         .andExpect(jsonPath("$.items[0].status").value("VOIDED"))
         .andExpect(jsonPath("$.items[0].totalAmount").value("90.000"))
         .andExpect(jsonPath("$.items[0].paid").isEmpty())
-        .andExpect(jsonPath("$.items[0].remaining").isEmpty());
+        .andExpect(jsonPath("$.items[0].remaining").isEmpty())
+        .andExpect(jsonPath("$.items[0].replacementNo").isEmpty());
     search(OWNER, "q", "6001")
         .andExpect(jsonPath("$.items[0].type").value("OPENING_BALANCE"))
         .andExpect(jsonPath("$.items[0].status").value("UNPAID"));
+  }
+
+  @Test
+  void aCorrectedInvoiceTellsTheNumberOfItsReplacement() throws Exception {
+    voidInvoice(6002);
+    jdbc.update("UPDATE invoices SET replaces_id = ? WHERE invoice_no = 5043", id(6002));
+    search(OWNER, "q", "6002")
+        .andExpect(jsonPath("$.items[0].status").value("VOIDED"))
+        .andExpect(jsonPath("$.items[0].replacementNo").value(5043));
+    // The other end of the link is not marked
+    search(OWNER, "q", "5043").andExpect(jsonPath("$.items[0].replacementNo").isEmpty());
   }
 
   @Test
@@ -231,37 +257,74 @@ class InvoiceSearchIT {
   @ParameterizedTest
   @CsvSource({
     "2026-11-15, 2026-11-20, 6002 6001 5090",
-    "2026-11-16, , 5043 6002",
-    ", 2026-11-14, 5042",
-    "2026-11-15, 2026-11-15, 6001 5090"
+    "2026-11-15, 2026-11-15, 6001 5090",
+    "0001-01-01, 2026-11-14, 5042"
   })
-  void bothEndsAreInThePeriodAndEitherMayBeLeftOut(String from, String to, String found)
-      throws Exception {
-    assertThat(numbers(OWNER, "from", from == null ? "" : from, "to", to == null ? "" : to))
-        .isEqualTo(List.of(found.split(" ")).stream().map(Integer::valueOf).toList());
+  void bothEndsAreInThePeriod(String from, String to, String found) throws Exception {
+    assertThat(numbers(OWNER, "period", "BETWEEN", "from", from, "to", to))
+        .isEqualTo(Stream.of(found.split(" ")).map(Integer::valueOf).toList());
+  }
+
+  /** The clock is at 22:30 UTC, when the next day has begun in Amman. */
+  @ParameterizedTest
+  @CsvSource({
+    "2026-11-30T22:30:00Z, TODAY, 5043",
+    "2026-11-30T22:30:00Z, MONTH, 5043",
+    "2026-11-30T20:30:00Z, TODAY, ",
+    "2026-11-30T20:30:00Z, MONTH, 6002 6001 5090",
+    "2026-12-31T20:30:00Z, YEAR, 5043 6002 6001 5090 5042",
+    "2026-12-31T22:30:00Z, YEAR, ",
+    "2026-12-31T22:30:00Z, ALL, 5043 6002 6001 5090 5042"
+  })
+  void thePeriodFollowsTheDayOfTheShop(Instant now, String period, String found) throws Exception {
+    CLOCK.now = now;
+    assertThat(numbers(OWNER, "period", period))
+        .isEqualTo(
+            found == null ? List.of() : Stream.of(found.split(" ")).map(Integer::valueOf).toList());
+  }
+
+  @Test
+  void theDaysAreOnlyForThePeriodBetweenThem() throws Exception {
+    assertThat(numbers(OWNER, "from", "2026-12-02", "to", "2026-12-01")).hasSize(5);
   }
 
   @Test
   void theFiltersWorkTogetherWithTheSearch() throws Exception {
     pay(5043, "10", false);
-    assertThat(numbers(OWNER, "q", "محمد", "status", "UNPAID", "from", "2026-11-01"))
+    assertThat(
+            numbers(
+                OWNER,
+                "q",
+                "محمد",
+                "status",
+                "UNPAID",
+                "period",
+                "BETWEEN",
+                "from",
+                "2026-11-01",
+                "to",
+                "2026-12-31"))
         .containsExactly(6002);
     assertThat(numbers(OWNER, "q", "حداد", "status", "PARTIALLY_PAID")).isEmpty();
   }
 
   @Test
   void aPeriodThatEndsBeforeItStartsIsRefused() throws Exception {
-    search(OWNER, "from", "2026-12-02", "to", "2026-12-01")
+    search(OWNER, "period", "BETWEEN", "from", "2026-12-02", "to", "2026-12-01")
         .andExpect(status().isUnprocessableContent())
         .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
         .andExpect(jsonPath("$.errors.from").value("اختر تاريخ بداية قبل تاريخ النهاية"));
-    search(OWNER, "to", "+999999999-01-01")
+    search(OWNER, "period", "BETWEEN", "from", "2026-12-01", "to", "+999999999-01-01")
         .andExpect(status().isUnprocessableContent())
-        .andExpect(jsonPath("$.errors.to").value("اختر تاريخًا صحيحًا"));
+        .andExpect(jsonPath("$.errors.to").value("اختر تاريخ النهاية"));
+    search(OWNER, "period", "BETWEEN")
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.errors.from").value("اختر تاريخ البداية"))
+        .andExpect(jsonPath("$.errors.to").value("اختر تاريخ النهاية"));
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"status=LATE", "from=2026-13-01", "to=01/12/2026"})
+  @ValueSource(strings = {"status=LATE", "period=WEEK", "from=2026-13-01", "to=01/12/2026"})
   void anUnknownFilterIsMalformed(String filter) throws Exception {
     String[] parts = filter.split("=");
     search(OWNER, parts[0], parts[1]).andExpect(status().isBadRequest());

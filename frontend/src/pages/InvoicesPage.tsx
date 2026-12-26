@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { api, ApiError } from '../api/client.ts'
 import { Badge } from '../components/Badge.tsx'
+import { buttonClass } from '../components/button-class.ts'
 import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
 import { Field } from '../components/Field.tsx'
@@ -12,15 +13,17 @@ import { Select } from '../components/Select.tsx'
 import { EmptyState, ErrorState, LoadingState } from '../components/states.tsx'
 import {
   invoiceStatuses,
+  isFiltered,
   noFilters,
   readFilters,
   readPage,
   toAddress,
   type InvoiceFilters,
 } from '../invoice-filters.ts'
-import { invoiceName, isOldDebt, statusWords, type InvoiceStatus } from '../invoice-words.ts'
+import { isOldDebt, statusWords, type InvoiceStatus } from '../invoice-words.ts'
 import { Page } from '../layout/Page.tsx'
 import { usePermission } from '../permissions.ts'
+import { changePeriod, choices } from '../report-filters.ts'
 import { formatDate, todayInShop } from '../shop-date.ts'
 
 /** After the last key, so that a word or a year is one request. */
@@ -39,6 +42,8 @@ type InvoiceLine = {
   /** Null for a voided invoice, as `remaining` is. */
   paid: string | null
   remaining: string | null
+  /** The invoice that corrected this voided one. */
+  replacementNo: number | null
 }
 
 type InvoiceList = { items: InvoiceLine[]; page: number; size: number; total: number }
@@ -46,8 +51,9 @@ type InvoiceList = { items: InvoiceLine[]; page: number; size: number; total: nu
 /** All the invoices and old debts, found by number, customer or amount (FR-22). */
 export function InvoicesPage({ title }: { title: string }) {
   const canSeeCustomers = usePermission('CUSTOMERS:view')
+  const canCreate = usePermission('INVOICES:create')
   const { filters, asked, change, openPage } = useAddress()
-  const { list, isFiltered, failure, reload } = useInvoices(asked)
+  const { list, failure, reload } = useInvoices(asked)
   const searchField = useRef<HTMLInputElement>(null)
   const table = useRef<HTMLDivElement>(null)
 
@@ -64,50 +70,70 @@ export function InvoicesPage({ title }: { title: string }) {
   }
 
   return (
-    <Page title={title}>
+    <Page
+      title={title}
+      action={
+        canCreate && (
+          <Link to="/invoices/new" className={buttonClass('primary', 'hover:text-paper')}>
+            فاتورة جديدة
+          </Link>
+        )
+      }
+    >
       <Card flush>
-        <div className="flex flex-wrap items-end gap-3 border-b border-line px-5 py-4">
+        <div className="flex flex-wrap items-start gap-3 border-b border-line px-5 py-4">
           <Field
             ref={searchField}
             className="basis-full"
-            label="بحث في الفواتير"
+            label="بحث"
             type="search"
             // The server does not look at the phones for the others
-            hint={
+            placeholder={
               canSeeCustomers
-                ? 'رقم الفاتورة، أو اسم الزبون، أو هاتفه (4 أرقام أو أكثر)، أو المبلغ: المجموع أو المتبقي'
-                : 'رقم الفاتورة، أو اسم الزبون، أو المبلغ: المجموع أو المتبقي'
+                ? 'رقم الفاتورة أو اسم الزبون أو هاتفه أو المبلغ'
+                : 'رقم الفاتورة أو اسم الزبون أو المبلغ'
             }
             value={filters.q}
             onChange={(q) => change({ q }, TYPING_DELAY)}
           />
-          <Field
-            className="flex-[1_1_150px]"
-            label="من تاريخ"
-            type="date"
-            max={todayInShop()}
-            error={failure?.errors.from}
-            value={filters.from}
-            onChange={(from) => change({ from }, TYPING_DELAY)}
-          />
-          <Field
-            className="flex-[1_1_150px]"
-            label="إلى تاريخ"
-            type="date"
-            max={todayInShop()}
-            error={failure?.errors.to}
-            value={filters.to}
-            onChange={(to) => change({ to }, TYPING_DELAY)}
-          />
           <Select
-            className="flex-[1_1_170px]"
+            className="flex-[1_1_170px] tablet:max-w-42.5"
             label="الحالة"
             options={[{ value: '', label: 'كل الحالات' }, ...invoiceStatuses]}
             value={filters.status}
             onChange={(status) => change({ status })}
           />
-          {Object.values(filters).some(Boolean) && (
-            <Button variant="secondary" className="px-4!" onClick={clear}>
+          <Select
+            className="flex-[1_1_150px] tablet:max-w-37.5"
+            label="الفترة"
+            options={choices.period}
+            value={filters.period}
+            onChange={(period) => change(changePeriod(filters, period))}
+          />
+          {filters.period === 'BETWEEN' && (
+            <>
+              <Field
+                className="flex-[1_1_150px] tablet:max-w-45"
+                label="من"
+                type="date"
+                max={todayInShop()}
+                error={failure?.errors.from}
+                value={filters.from}
+                onChange={(from) => change({ from }, TYPING_DELAY)}
+              />
+              <Field
+                className="flex-[1_1_150px] tablet:max-w-45"
+                label="إلى"
+                type="date"
+                max={todayInShop()}
+                error={failure?.errors.to}
+                value={filters.to}
+                onChange={(to) => change({ to }, TYPING_DELAY)}
+              />
+            </>
+          )}
+          {isFiltered(filters) && (
+            <Button variant="secondary" className="self-end px-4!" onClick={clear}>
               مسح البحث والفلاتر
             </Button>
           )}
@@ -143,23 +169,21 @@ export function InvoicesPage({ title }: { title: string }) {
               ) : (
                 <EmptyState
                   message={
-                    isFiltered
-                      ? 'لا توجد فاتورة مطابقة. جرّب رقمًا أو اسمًا أو مبلغًا آخر، أو غيّر الفلاتر.'
+                    isFiltered(filters)
+                      ? 'لا توجد فاتورة مطابقة. جرّب رقمًا أو اسمًا آخر، أو امسح الفلاتر.'
                       : 'لا توجد فواتير بعد.'
                   }
                 />
               )}
-              {list.items.length > 0 && list.total > list.size ? (
+              {/* No page to turn from after the last one */}
+              {(list.items.length > 0 || list.total === 0) && (
                 <Pagination
                   page={list.page}
                   size={list.size}
                   total={list.total}
+                  summary={`عدد النتائج: ${list.total}، صفحة ${list.page + 1} من ${Math.max(1, Math.ceil(list.total / list.size))}`}
                   onChange={turnTo}
                 />
-              ) : (
-                <p role="status" className="border-t border-line px-5 py-3.5 text-muted">
-                  عدد النتائج: {list.total}
-                </p>
               )}
             </>
           )}
@@ -241,7 +265,6 @@ function useInvoices(asked: string) {
 
   return {
     list: answer?.list,
-    isFiltered: Boolean(answer?.asked),
     failure,
     reload: () => setAttempt((current) => current + 1),
   }
@@ -249,18 +272,26 @@ function useInvoices(asked: string) {
 
 // ---- table
 
+const isVoided = ({ status }: InvoiceLine) => status === 'VOIDED'
+
 const columns: LedgerColumn<InvoiceLine>[] = [
   {
     key: 'number',
     header: 'الرقم',
     rowHeader: true,
     cell: (invoice) => (
-      <Link
-        to={`/invoices/${invoice.id}`}
-        className="inline-flex min-h-11 min-w-11 items-center tabular-nums"
-      >
-        {isOldDebt(invoice) ? invoiceName(invoice, invoice.invoiceNo) : invoice.invoiceNo}
-      </Link>
+      <div className="text-start">
+        <Link
+          to={`/invoices/${invoice.id}`}
+          // The status says to a screen reader what the line means
+          className={`inline-flex min-h-11 min-w-11 items-center tabular-nums ${isVoided(invoice) ? 'text-muted line-through' : ''}`}
+        >
+          {invoice.invoiceNo}
+        </Link>
+        {isOldDebt(invoice) && (
+          <span className="block text-sm font-semibold text-muted">دين قديم</span>
+        )}
+      </div>
     ),
   },
   {
@@ -271,30 +302,43 @@ const columns: LedgerColumn<InvoiceLine>[] = [
   {
     key: 'customer',
     header: 'الزبون',
-    // Without a least width a long name breaks inside its words on a tablet
-    className: 'tablet:w-[24%] tablet:min-w-36',
+    // Without a least width a long name has one word in a line on a tablet
+    className: 'tablet:w-[24%] tablet:min-w-32',
     // Leads to the account of the customer once it exists (S-30)
-    cell: ({ customerName }) => <bdi className="min-w-0 wrap-anywhere">{customerName}</bdi>,
+    cell: ({ customerName }) => (
+      <bdi className="min-w-0 font-semibold wrap-anywhere">{customerName}</bdi>
+    ),
   },
   {
     key: 'total',
     header: 'المجموع (د.أ)',
-    cell: ({ totalAmount, status }) => {
-      const money = <Money amount={totalAmount} currency={false} />
-      // The status says to a screen reader that it does not count
-      return status === 'VOIDED' ? <s className="text-muted">{money}</s> : money
-    },
+    cell: (invoice) => (
+      <Money
+        amount={invoice.totalAmount}
+        currency={false}
+        className={isVoided(invoice) ? 'text-muted' : ''}
+      />
+    ),
   },
   {
     key: 'paid',
     header: 'المدفوع (د.أ)',
-    cell: ({ paid }) => (paid === null ? null : <Money amount={paid} currency={false} />),
+    // An invoice with a payment cannot be voided (BR-06), so nothing is paid on a voided one
+    cell: ({ paid }) => (
+      <Money
+        amount={paid ?? '0.000'}
+        currency={false}
+        className={paid === null ? 'text-muted' : ''}
+      />
+    ),
   },
   {
     key: 'remaining',
     header: 'المتبقي (د.أ)',
     cell: ({ remaining }) =>
-      remaining === null ? null : (
+      remaining === null ? (
+        <span className="font-bold whitespace-nowrap text-muted">لا يُحسب</span>
+      ) : (
         <Money amount={remaining} currency={false} className="font-bold" />
       ),
   },
@@ -303,7 +347,16 @@ const columns: LedgerColumn<InvoiceLine>[] = [
     header: 'الحالة',
     cell: (invoice) => {
       const { tone, word } = statusWords(invoice)
-      return <Badge tone={tone}>{word}</Badge>
+      return (
+        <div className="flex flex-col items-end gap-1 tablet:items-start">
+          <Badge tone={tone}>{word}</Badge>
+          {invoice.replacementNo !== null && (
+            <span className="text-sm whitespace-nowrap text-muted">
+              بديلتها {invoice.replacementNo}
+            </span>
+          )}
+        </div>
+      )
     },
   },
 ]
