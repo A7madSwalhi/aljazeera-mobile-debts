@@ -140,8 +140,9 @@ function BrandNamesForm({ brands, autoFocus, onEdit, onReload, onSaved }: BrandN
     <form ref={form} noValidate onSubmit={submit} className="flex flex-col gap-5">
       <p className="text-muted">
         اكتب الأسماء التي يبحث بها الموظفون عن سلع كل شركة، وافصل بينها بفاصلة. مثال: إذا كتبت أمام
-        Samsung «سامسونج، جالكسي» فالبحث بأي منهما يجد سلعها. لا فرق بين أ وا، ولا بين ة وه. الشركة
-        الجديدة تظهر هنا وحدها عند إضافة أول سلعة لها، والخانة الفارغة تعني البحث باسم الشركة فقط.
+        Samsung «سامسونج، جالكسي» فالبحث بأي منهما يجد سلعها. «أبل» و«ابل» اسم واحد في البحث، فيكفي
+        أحدهما. الشركة الجديدة تظهر هنا وحدها عند إضافة أول سلعة لها، والخانة الفارغة تعني البحث
+        باسم الشركة فقط.
       </p>
       <div className="grid gap-5 tablet:grid-cols-2 desktop:grid-cols-3">
         {brands.map(({ brand, names, used }, index) => (

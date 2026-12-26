@@ -57,10 +57,7 @@ record ProductFilter(String q, Long categoryId, String brand, String barcode, Bo
     return builder.and(conditions.toArray(Predicate[]::new));
   }
 
-  /**
-   * Only the start of a word in the names, or a common word such as "من" would find every product
-   * of "امنية".
-   */
+  /** Only the start of a word in the names, or "مي" would find "ريدمي" and "ريلمي" too. */
   private static Subquery<String> brandsCalled(
       String word, CriteriaQuery<?> query, CriteriaBuilder builder) {
     Subquery<String> brands = query.subquery(String.class);
