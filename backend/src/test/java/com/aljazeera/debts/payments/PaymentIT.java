@@ -122,7 +122,7 @@ class PaymentIT {
          "allocations": [
            {"invoiceId": %d, "invoiceNo": %d, "type": "SALE", "amount": "40.000"},
            {"invoiceId": %d, "invoiceNo": %d, "type": "SALE", "amount": "30.000"}],
-         "voided": null}
+         "voided": null, "replaces": null}
         """
             .formatted(
                 payment,

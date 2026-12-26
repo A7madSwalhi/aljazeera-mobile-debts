@@ -95,6 +95,9 @@ class AccessIT {
       POST /api/payments          PAYMENTS_CREATE
       POST /api/payments/preview  PAYMENTS_CREATE
       GET  /api/payments/{id}     PAYMENTS_VIEW
+      POST /api/payments/{id}/void PAYMENTS_EDIT
+      POST /api/payments/{id}/correct PAYMENTS_EDIT
+      POST /api/payments/{id}/correct/preview PAYMENTS_EDIT
       GET  /api/payments/customers PAYMENTS_CREATE
       GET  /api/payments/customers/{id} PAYMENTS_CREATE
       GET  /api/categories        PRODUCTS_VIEW

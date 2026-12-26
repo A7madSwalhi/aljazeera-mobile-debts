@@ -4,8 +4,10 @@ import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.auth.Permission;
 import com.aljazeera.debts.common.ApiException;
 import com.aljazeera.debts.invoices.InvoiceDetails.Reference;
+import com.aljazeera.debts.payments.Payment;
 import com.aljazeera.debts.payments.PaymentAllocation;
 import com.aljazeera.debts.payments.PaymentAllocationRepository;
+import com.aljazeera.debts.payments.PaymentRepository;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,16 +26,19 @@ class InvoiceDetailsService {
   private final InvoiceItemRepository items;
   private final InvoiceBalanceRepository balances;
   private final PaymentAllocationRepository allocations;
+  private final PaymentRepository payments;
 
   InvoiceDetailsService(
       InvoiceRepository invoices,
       InvoiceItemRepository items,
       InvoiceBalanceRepository balances,
-      PaymentAllocationRepository allocations) {
+      PaymentAllocationRepository allocations,
+      PaymentRepository payments) {
     this.invoices = invoices;
     this.items = items;
     this.balances = balances;
     this.allocations = allocations;
+    this.payments = payments;
   }
 
   /** All from one moment, or a payment saved meanwhile would be in the list and not in the sum. */
@@ -62,6 +67,7 @@ class InvoiceDetailsService {
         discountTotal(sold),
         sold.stream().map(item -> describe(item, seesCategories)).toList(),
         user.can(Permission.PAYMENTS_VIEW) ? receipts(invoice) : null,
+        user.can(Permission.PAYMENTS_VIEW) ? voidedReceipts(invoice) : null,
         balance.isPresent() ? null : voided(invoice),
         Optional.ofNullable(invoice.getReplaces()).map(Reference::to).orElse(null));
   }
@@ -115,9 +121,26 @@ class InvoiceDetailsService {
               allocation.getAmount(),
               remaining,
               // One transaction saves both with one moment, and no later payment has it
-              Objects.equals(payment.getCreatedAt(), invoice.getCreatedAt())));
+              Objects.equals(payment.getCreatedAt(), invoice.getCreatedAt()),
+              Optional.ofNullable(payment.getReplaces()).map(Payment::getReceiptNo).orElse(null)));
     }
     return receipts;
+  }
+
+  private List<InvoiceDetails.VoidedReceipt> voidedReceipts(Invoice invoice) {
+    return allocations.findVoidedByInvoiceId(invoice.getId()).stream()
+        .map(allocation -> {
+          Payment payment = allocation.getPayment();
+          return new InvoiceDetails.VoidedReceipt(
+              payment.getId(),
+              payment.getReceiptNo(),
+              payment.getPaidAt(),
+              payment.getMethod(),
+              allocation.getAmount(),
+              payment.getVoidReason(),
+              payments.findByReplacesId(payment.getId()).map(Payment::getReceiptNo).orElse(null));
+        })
+        .toList();
   }
 
   private InvoiceDetails.Voided voided(Invoice invoice) {
