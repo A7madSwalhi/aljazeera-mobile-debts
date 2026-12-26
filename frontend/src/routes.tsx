@@ -9,6 +9,7 @@ import { RequireAccess } from './layout/RequireAccess.tsx'
 import { RouteError } from './layout/RouteError.tsx'
 import { CategoriesPage } from './pages/CategoriesPage.tsx'
 import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx'
+import { CorrectInvoicePage } from './pages/CorrectInvoicePage.tsx'
 import { CustomersPage } from './pages/CustomersPage.tsx'
 import { InvoicePage } from './pages/InvoicePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
@@ -102,6 +103,14 @@ export function createRoutes(groups: SectionGroup[]): RouteObject[] {
               element: (
                 <RequireAccess access="INVOICES:view">
                   <InvoicePage />
+                </RequireAccess>
+              ),
+            },
+            {
+              path: '/invoices/:id/correct',
+              element: (
+                <RequireAccess access="INVOICES:edit">
+                  <CorrectInvoicePage />
                 </RequireAccess>
               ),
             },

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createRoutes } from '../routes.tsx'
 import { sectionGroups } from '../sections.ts'
 import type { CurrentUser } from '../session.ts'
-import type { Invoice } from './InvoicePage.tsx'
+import type { Invoice } from './use-invoice.ts'
 
 const admin: CurrentUser = {
   id: 1,
@@ -39,6 +39,7 @@ const partial: Invoice = {
   items: [
     {
       id: 1,
+      productId: 26,
       description: 'شاحن سريع',
       category: 'إكسسوارات',
       quantity: 2,
@@ -49,6 +50,7 @@ const partial: Invoice = {
     },
     {
       id: 2,
+      productId: 230,
       description: 'سماعات سلكية',
       category: 'إكسسوارات',
       quantity: 2,
@@ -79,6 +81,7 @@ const partial: Invoice = {
     },
   ],
   voided: null,
+  replaces: null,
 }
 const unpaid: Invoice = {
   ...partial,
@@ -441,4 +444,46 @@ it.each([
   await open(invoice, as)
   await screen.findByRole('heading', { level: 1, name: /1036/ })
   expect(screen.queryByRole('button', { name: /^إلغاء/ }) !== null).toBe(shown)
+})
+
+// ---- correcting
+
+const correctButton = () => screen.queryByRole('button', { name: 'تصحيح الفاتورة' })
+const today = { ...unpaid, invoiceDate: '2026-12-26' }
+const editor = custom('INVOICES:view', 'INVOICES:edit')
+
+it.each([
+  ['an ADMIN and an old invoice', admin, unpaid, true],
+  ['invoices to edit and an old invoice', editor, unpaid, false],
+  ['invoices to edit and an invoice of today', editor, today, true],
+  ['a VIEWER', { ...admin, role: 'VIEWER' } as CurrentUser, today, false],
+  ['a voided invoice', admin, voided, false],
+  ['an old debt', admin, oldDebt, false],
+])('with %s the correct button follows the permission', async (_, as, invoice, shown) => {
+  await open(invoice, as)
+  await screen.findByRole('heading', { level: 1, name: /1036/ })
+  expect(correctButton() !== null).toBe(shown)
+})
+
+it('opens the correction, but not over a payment', async () => {
+  const router = await open(partial)
+  await heading('فاتورة 1036')
+  await userEvent.click(correctButton()!)
+  expect(screen.getByRole('alert')).toHaveTextContent(blocked.replace('إلغاء', 'تصحيح'))
+  // The payment is voided in the meantime
+  answers[36] = () => Response.json(unpaid)
+  await userEvent.click(correctButton()!)
+  await screen.findByText('غير مدفوعة')
+  await userEvent.click(correctButton()!)
+  await heading('تصحيح الفاتورة 1036')
+  expect(router.state.location.pathname).toBe('/invoices/36/correct')
+})
+
+it('leads from the replacement to the invoice that it corrects', async () => {
+  await open({ ...unpaid, replaces: { id: 30, invoiceNo: 1030 } })
+  await heading('فاتورة 1036')
+  expect(within(fact('بديل عن') as HTMLElement).getByRole('link')).toHaveAttribute(
+    'href',
+    '/invoices/30',
+  )
 })

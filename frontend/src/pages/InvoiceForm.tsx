@@ -20,6 +20,7 @@ import {
 import { usePermission } from '../permissions.ts'
 import { newRequestKey } from '../request-key.ts'
 import { formatDate, todayInShop } from '../shop-date.ts'
+import { checkReason, cleanReason } from '../void-reason.ts'
 import { CustomerForm } from './CustomerForm.tsx'
 import { CustomerPicker, type CustomerChoice } from './CustomerPicker.tsx'
 import { InvoiceLines, type InvoiceLine, type LineErrors } from './InvoiceLines.tsx'
@@ -37,23 +38,42 @@ export type SavedInvoice = {
 /** Named as in the request. */
 type Errors = {
   customerId?: string
+  reason?: string
   items?: string
   dueDate?: string
   /** By the id of the product, which stays the same when another line is removed. */
   lines: Record<number, LineErrors>
 }
 
+type Answer = Omit<SavedInvoice, 'customerName'>
+
 const NO_ERRORS: Errors = { lines: {} }
 
+/** A wrong invoice, to fill the form with. It is voided when this form is saved. */
+export type WrongInvoice = {
+  id: number
+  invoiceNo: number
+  totalAmount: string
+  customer: CustomerChoice
+  /** The replacement keeps it. */
+  invoiceDate: string
+  dueDate: string
+  lines: InvoiceLine[]
+}
+
 type InvoiceFormProps = {
+  /** Undefined for a new invoice. */
+  correcting?: WrongInvoice
   onSaved: (invoice: SavedInvoice) => void
-  /** Empties the form, for another invoice with another request key. */
+  /** Leaves this form, whose request key was used, for an empty one or for the wrong invoice. */
   onRestart: () => void
 }
 
 /** Everything typed stays here until the server answers that the invoice is saved. */
-export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
+export function InvoiceForm({ correcting, onSaved, onRestart }: InvoiceFormProps) {
   const canAddCustomer = usePermission('CUSTOMERS:create')
+  // The search for a product is for whoever may add an invoice
+  const canAddProduct = usePermission('INVOICES:create')
   const canSeeProducts = usePermission('PRODUCTS:view')
   const form = useRef<HTMLDivElement>(null)
   const customerBox = useRef<HTMLDivElement>(null)
@@ -62,9 +82,10 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
   const reviewButton = useRef<HTMLButtonElement>(null)
   // One for the life of the form, also after an edit: an answer that was lost may have been a save
   const [requestKey] = useState(newRequestKey)
-  const [customer, setCustomer] = useState<CustomerChoice | null>(null)
-  const [lines, setLines] = useState<InvoiceLine[]>([])
-  const [dueDate, setDueDate] = useState('')
+  const [customer, setCustomer] = useState<CustomerChoice | null>(correcting?.customer ?? null)
+  const [lines, setLines] = useState<InvoiceLine[]>(correcting?.lines ?? [])
+  const [dueDate, setDueDate] = useState(correcting?.dueDate ?? '')
+  const [reason, setReason] = useState('')
   const [errors, setErrors] = useState(NO_ERRORS)
   const [isAddingCustomer, setAddingCustomer] = useState(false)
   const [notice, setNotice] = useState('')
@@ -72,6 +93,7 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
   const [failure, setFailure] = useState<ApiError | null>(null)
 
   const today = todayInShop()
+  const date = correcting?.invoiceDate ?? today
   const total = invoiceTotal(lines)
 
   function focusField(box: React.RefObject<HTMLElement | null>) {
@@ -129,7 +151,8 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
       clearLineErrors(id, 'productId', 'quantity', 'unitPrice')
     })
     // The button is gone with its line
-    focusField(productBox)
+    if (productBox.current) focusField(productBox)
+    else reviewButton.current?.focus()
   }
 
   /** Also the message about all the lines, such as a total that is too large. */
@@ -161,6 +184,7 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
     }
     const found: Errors = {
       customerId: customer ? undefined : 'اختر الزبون',
+      reason: correcting && checkReason(reason),
       items: lines.length === 0 ? 'أضف سلعة واحدة على الأقل' : checkTotal(lines),
       dueDate: checkTypedDueDate(),
       lines: Object.fromEntries(
@@ -182,7 +206,7 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
     // A half-typed date reads as empty, and would be saved as no date at all
     const input = form.current?.querySelector<HTMLInputElement>('input[type=date]')
     if (input?.validity.badInput) return 'أكمل تاريخ الاستحقاق أو امسحه'
-    return checkDueDate(dueDate, today)
+    return checkDueDate(dueDate, date)
   }
 
   function backToForm() {
@@ -193,7 +217,7 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
   async function save(buyer: CustomerChoice) {
     setFailure(null)
     try {
-      const answer = await api.post<Omit<SavedInvoice, 'customerName'>>('/api/invoices', {
+      const invoice = {
         requestKey,
         customerId: buyer.id,
         dueDate: dueDate || null,
@@ -202,7 +226,13 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
           quantity: Number(parseQuantity(quantity)),
           unitPrice: toAmountText(unitPrice),
         })),
-      })
+      }
+      const answer = await (correcting
+        ? api.post<Answer>(`/api/invoices/${correcting.id}/correct`, {
+            reason: cleanReason(reason),
+            replacement: invoice,
+          })
+        : api.post<Answer>('/api/invoices', invoice))
       onSaved({ ...answer, customerName: buyer.fullName })
     } catch (error) {
       if (!(error instanceof ApiError)) throw error
@@ -216,19 +246,32 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
     return (
       <div className="max-w-165">
         <ConfirmStep
-          title="تأكد من الفاتورة قبل الحفظ"
-          confirmLabel="حفظ الفاتورة"
+          title={correcting ? 'تأكد من التصحيح قبل الحفظ' : 'تأكد من الفاتورة قبل الحفظ'}
+          confirmLabel={correcting ? 'تأكيد التصحيح' : 'حفظ الفاتورة'}
           backLabel="تعديل"
           onConfirm={() => save(customer)}
           onBack={backToForm}
         >
+          {correcting && (
+            <p className="text-lg wrap-anywhere">
+              تُلغى الفاتورة {correcting.invoiceNo} ومجموعها{' '}
+              <Money amount={correcting.totalAmount} className="font-bold" />، وتُسجل بدلها هذه
+              الفاتورة. السبب: {cleanReason(reason)}
+            </p>
+          )}
           <p className="text-lg wrap-anywhere">
-            <bdi>{customer.fullName}</bdi>، بتاريخ {formatDate(today)}، مجموع الفاتورة{' '}
+            <bdi>{customer.fullName}</bdi>، بتاريخ {formatDate(date)}، مجموع الفاتورة{' '}
             <Money amount={total} className="font-bold" />
             {dueDate && `، وتاريخ الاستحقاق ${formatDate(dueDate)}`}.
           </p>
           <Debt amount={total} className="text-[36px] tablet:text-[48px]" />
-          {failure && <SaveFailure error={failure} onRestart={onRestart} />}
+          {failure && (
+            <SaveFailure
+              error={failure}
+              restartLabel={correcting ? 'فتح الفاتورة' : 'بدء فاتورة جديدة'}
+              onRestart={onRestart}
+            />
+          )}
         </ConfirmStep>
       </div>
     )
@@ -242,27 +285,54 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
         ) : (
           <Card>
             <div className="flex flex-col gap-4">
-              <div ref={customerBox} className="relative">
-                <CustomerPicker
-                  value={customer}
-                  onChange={chooseCustomer}
-                  error={errors.customerId}
-                />
-                {canAddCustomer && (
-                  <button
-                    ref={newCustomerButton}
-                    type="button"
-                    className={`absolute end-0 -top-2.5 text-green ${textButton}`}
-                    onClick={() => setAddingCustomer(true)}
-                  >
-                    زبون جديد
-                  </button>
-                )}
-              </div>
+              {correcting ? (
+                <div>
+                  <div className="font-semibold">الزبون</div>
+                  <bdi className="wrap-anywhere">{correcting.customer.fullName}</bdi>
+                  {errors.customerId && (
+                    <p data-problem tabIndex={-1} role="alert" className="text-danger">
+                      {errors.customerId}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div ref={customerBox} className="relative">
+                  <CustomerPicker
+                    value={customer}
+                    onChange={chooseCustomer}
+                    error={errors.customerId}
+                  />
+                  {canAddCustomer && (
+                    <button
+                      ref={newCustomerButton}
+                      type="button"
+                      className={`absolute end-0 -top-2.5 text-green ${textButton}`}
+                      onClick={() => setAddingCustomer(true)}
+                    >
+                      زبون جديد
+                    </button>
+                  )}
+                </div>
+              )}
               <div>
                 <div className="font-semibold">تاريخ الفاتورة</div>
-                <div className="tabular-nums">{formatDate(today)}، اليوم</div>
+                <div className="tabular-nums">
+                  {formatDate(date)}
+                  {date === today && '، اليوم'}
+                </div>
               </div>
+              {correcting && (
+                <Field
+                  label="سبب التصحيح"
+                  placeholder="مثال: خطأ في السعر"
+                  value={reason}
+                  error={errors.reason}
+                  onChange={(value) => {
+                    setReason(value)
+                    setErrors((current) => ({ ...current, reason: undefined }))
+                  }}
+                />
+              )}
             </div>
           </Card>
         )}
@@ -280,9 +350,17 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
               </Link>
             )}
           </div>
-          <div ref={productBox} className="border-b border-line p-5">
-            <ProductPicker onSelect={addProduct} error={errors.items} />
-          </div>
+          {canAddProduct ? (
+            <div ref={productBox} className="border-b border-line p-5">
+              <ProductPicker onSelect={addProduct} error={errors.items} />
+            </div>
+          ) : (
+            errors.items && (
+              <p data-problem tabIndex={-1} role="alert" className="px-5 pt-5 text-danger">
+                {errors.items}
+              </p>
+            )
+          )}
           {lines.length > 0 ? (
             <InvoiceLines
               lines={lines}
@@ -304,7 +382,7 @@ export function InvoiceForm({ onSaved, onRestart }: InvoiceFormProps) {
           <Field
             label="تاريخ الاستحقاق (اختياري)"
             type="date"
-            min={today}
+            min={date}
             // Or the browser accepts years of six digits
             max="9999-12-31"
             value={dueDate}
@@ -340,7 +418,9 @@ function Debt({ amount, className }: { amount: string; className: string }) {
   )
 }
 
-function SaveFailure({ error, onRestart }: { error: ApiError; onRestart: () => void }) {
+type SaveFailureProps = { error: ApiError; restartLabel: string; onRestart: () => void }
+
+function SaveFailure({ error, restartLabel, onRestart }: SaveFailureProps) {
   // Without an answer, or with a broken one, nobody knows whether the invoice was saved
   const isUnknown = error.status === 0 || error.status >= 500
   return (
@@ -349,7 +429,7 @@ function SaveFailure({ error, onRestart }: { error: ApiError; onRestart: () => v
       {isUnknown && <p>قد تكون الفاتورة حُفظت قبل الخطأ. احفظها مرة أخرى كما هي، ولن تتكرر.</p>}
       {error.code === 'REQUEST_KEY_USED' && (
         <Button variant="secondary" className="mt-3" onClick={onRestart}>
-          بدء فاتورة جديدة
+          {restartLabel}
         </Button>
       )}
     </Alert>
@@ -363,6 +443,7 @@ const hasErrors = ({ lines, ...others }: Errors) =>
 function fromServer(errors: Record<string, string>, sent: InvoiceLine[]): Errors {
   const found: Errors = {
     customerId: errors.customerId,
+    reason: errors.reason,
     items: errors.items,
     dueDate: errors.dueDate,
     lines: {},

@@ -1,7 +1,6 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Link, useParams } from 'react-router'
-import { api, ApiError } from '../api/client.ts'
+import { Link, useNavigate, useParams } from 'react-router'
 import { Alert } from '../components/Alert.tsx'
 import { Badge } from '../components/Badge.tsx'
 import { buttonClass } from '../components/button-class.ts'
@@ -14,65 +13,21 @@ import { Page } from '../layout/Page.tsx'
 import { usePermission } from '../permissions.ts'
 import { formatDate, formatMoment, todayInShop } from '../shop-date.ts'
 import { NotFoundPage } from './NotFoundPage.tsx'
+import {
+  hasPayments,
+  isInvoiceId,
+  useInvoice,
+  type Invoice,
+  type Item,
+  type Receipt,
+  type Voided,
+} from './use-invoice.ts'
 import { VoidInvoice } from './VoidInvoice.tsx'
-
-type Item = {
-  id: number
-  description: string
-  /** Null for a user who may not see products. */
-  category: string | null
-  quantity: number
-  unitPrice: string
-  listPrice: string | null
-  /** For one piece. Null if it was not sold below the original price. */
-  discount: string | null
-  lineTotal: string
-}
-
-type Receipt = {
-  id: number
-  receiptNo: number
-  paidAt: string
-  method: 'CASH' | 'CLIQ' | 'OTHER'
-  amount: string
-  remainingAfter: string
-  first: boolean
-}
-
-type Voided = {
-  at: string
-  by: string
-  reason: string
-  replacement: { id: number; invoiceNo: number } | null
-}
-
-/** The answer of GET /api/invoices/{id}. Everything is computed by the server. */
-export type Invoice = {
-  id: number
-  invoiceNo: number
-  type: 'SALE' | 'OPENING_BALANCE'
-  status: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'VOIDED'
-  customerId: number
-  customerName: string
-  invoiceDate: string
-  dueDate: string | null
-  notes: string | null
-  totalAmount: string
-  /** Null for a voided invoice, as `remaining` is. */
-  paid: string | null
-  remaining: string | null
-  discountTotal: string | null
-  items: Item[]
-  /** Null for a user who may not see payments. */
-  payments: Receipt[] | null
-  voided: Voided | null
-}
 
 /** One invoice: what was sold, what was paid, and what remains. */
 export function InvoicePage() {
   const { id = '' } = useParams()
-  // Any longer number is not one of ours, and does not fit in the server
-  if (!/^[1-9]\d{0,17}$/.test(id)) return <NotFoundPage />
+  if (!isInvoiceId(id)) return <NotFoundPage />
   // The replacement of a voided invoice opens on the same route
   return <InvoiceView key={id} id={id} />
 }
@@ -83,6 +38,7 @@ function InvoiceView({ id }: { id: string }) {
   const canPay = usePermission('PAYMENTS:create')
   const canEdit = usePermission('INVOICES:edit')
   const isAdmin = usePermission('ADMIN')
+  const navigate = useNavigate()
   const noticeBox = useRef<HTMLDivElement>(null)
   const [isVoiding, setVoiding] = useState(false)
   const [notice, setNotice] = useState<Notice | null>(null)
@@ -118,6 +74,16 @@ function InvoiceView({ id }: { id: string }) {
   const { status, voided, payments, items } = invoice
   const isOpen = status === 'UNPAID' || status === 'PARTIALLY_PAID'
   const canVoid = !voided && (isOldDebt(invoice) ? isAdmin : canEdit)
+  // The replacement keeps the day of the sale, and a past day is for an ADMIN only (BR-17)
+  const canCorrect =
+    canVoid && !isOldDebt(invoice) && (isAdmin || invoice.invoiceDate >= todayInShop())
+
+  /** The status tells about the payments even a user who may not see them. */
+  function edit(operation: 'إلغاء' | 'تصحيح', start: () => void) {
+    if (status !== 'UNPAID') return show({ tone: 'warn', text: hasPayments(operation) })
+    setNotice(null)
+    start()
+  }
   return (
     <Page
       title={nameOf(invoice, invoice.invoiceNo)}
@@ -149,16 +115,18 @@ function InvoiceView({ id }: { id: string }) {
                 تسجيل دفعة
               </Link>
             )}
-            {canVoid && (
+            {canCorrect && (
               <Button
                 variant="secondary"
-                onClick={() => {
-                  // The status tells even a user who may not see the payments
-                  if (status !== 'UNPAID') return show({ tone: 'warn', text: HAS_PAYMENTS })
-                  setNotice(null)
-                  setVoiding(true)
-                }}
+                onClick={() =>
+                  edit('تصحيح', () => void navigate(`/invoices/${invoice.id}/correct`))
+                }
               >
+                تصحيح الفاتورة
+              </Button>
+            )}
+            {canVoid && (
+              <Button variant="secondary" onClick={() => edit('إلغاء', () => setVoiding(true))}>
                 {isOldDebt(invoice) ? 'إلغاء الدين' : 'إلغاء الفاتورة'}
               </Button>
             )}
@@ -231,35 +199,6 @@ function InvoiceView({ id }: { id: string }) {
 
 type Notice = { tone: 'ok' | 'warn'; text: ReactNode }
 
-/** BR-06, in the words of the server. */
-const HAS_PAYMENTS = 'لا يمكن إلغاء الفاتورة لأن عليها دفعات. ألغِ دفعاتها أولًا من حساب الزبون.'
-
-function useInvoice(id: string) {
-  const [invoice, setInvoice] = useState<Invoice | null>(null)
-  const [failure, setFailure] = useState<{ status: number; message: string } | null>(null)
-  const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    const request = new AbortController()
-    api.get<Invoice>(`/api/invoices/${id}`, request.signal).then(setInvoice, (error: unknown) => {
-      if (request.signal.aborted) return
-      setFailure(
-        error instanceof ApiError
-          ? { status: error.status, message: error.message }
-          : { status: 0, message: String(error) },
-      )
-    })
-    return () => request.abort()
-  }, [id, attempt])
-
-  function reload() {
-    setFailure(null)
-    setAttempt(attempt + 1)
-  }
-
-  return { invoice, failure, reload }
-}
-
 // ---- words
 
 const isOldDebt = ({ type }: Invoice) => type === 'OPENING_BALANCE'
@@ -324,7 +263,7 @@ function Fact({ label, className = '', children }: FactProps) {
 }
 
 function Summary({ invoice }: { invoice: Invoice }) {
-  const { remaining, totalAmount, paid, discountTotal, notes } = invoice
+  const { remaining, totalAmount, paid, discountTotal, notes, replaces } = invoice
   return (
     <Card>
       <dl className="flex flex-wrap items-end gap-x-14 gap-y-4">
@@ -346,6 +285,11 @@ function Summary({ invoice }: { invoice: Invoice }) {
             <Money amount={discountTotal} className="text-2xl font-bold" />
           </Fact>
         )}
+        {replaces && (
+          <Fact label="بديل عن">
+            <InvoiceLink id={replaces.id} name={nameOf(invoice, replaces.invoiceNo)} />
+          </Fact>
+        )}
         {notes && (
           <Fact label="ملاحظة" className="basis-full">
             {notes}
@@ -353,6 +297,14 @@ function Summary({ invoice }: { invoice: Invoice }) {
         )}
       </dl>
     </Card>
+  )
+}
+
+function InvoiceLink({ id, name }: { id: number; name: string }) {
+  return (
+    <Link to={`/invoices/${id}`} className="inline-flex min-h-11 items-center font-semibold">
+      {name}
+    </Link>
   )
 }
 
@@ -369,12 +321,7 @@ function VoidedCard({ voided: { at, by, reason, replacement }, name }: VoidedCar
         <Fact label="وقت الإلغاء">{formatMoment(at)}</Fact>
         {replacement && (
           <Fact label="البديل">
-            <Link
-              to={`/invoices/${replacement.id}`}
-              className="inline-flex min-h-11 items-center font-semibold"
-            >
-              {name(replacement.invoiceNo)}
-            </Link>
+            <InvoiceLink id={replacement.id} name={name(replacement.invoiceNo)} />
           </Fact>
         )}
       </dl>
