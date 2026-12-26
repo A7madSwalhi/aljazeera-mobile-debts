@@ -1,7 +1,7 @@
 import { Field } from '../components/Field.tsx'
 import { LedgerTable, type LedgerColumn } from '../components/LedgerTable.tsx'
 import { Money } from '../components/Money.tsx'
-import { lineTotal } from '../invoice-rules.ts'
+import { lineTotal, priceDifference } from '../invoice-rules.ts'
 
 /** A product of the invoice, with the text as typed. */
 export type InvoiceLine = {
@@ -10,6 +10,8 @@ export type InvoiceLine = {
   name: string
   quantity: string
   unitPrice: string
+  /** The price of the product when it was last shown. The user may sell for another one (BR-18). */
+  listPrice: string
 }
 
 /** Named as in the request. */
@@ -59,16 +61,23 @@ export function InvoiceLines({ lines, errors, onEdit, onRemove }: InvoiceLinesPr
     {
       key: 'price',
       header: 'السعر (د.أ)',
-      cell: ({ id, name, unitPrice }) => (
-        <Field
-          label={`سعر ${name}`}
-          hideLabel
-          kind="amount"
-          className={errors[id]?.unitPrice ? 'w-36' : 'w-28'}
-          value={unitPrice}
-          error={errors[id]?.unitPrice}
-          onChange={(value) => onEdit(id, { unitPrice: value })}
-        />
+      cell: (line) => (
+        <div>
+          <Field
+            label={`سعر ${line.name}`}
+            hideLabel
+            kind="amount"
+            className={errors[line.id]?.unitPrice ? 'w-36' : 'w-28'}
+            value={line.unitPrice}
+            error={errors[line.id]?.unitPrice}
+            onChange={(value) => onEdit(line.id, { unitPrice: value })}
+          />
+          {priceDifference(line) && (
+            <p className="mt-1 text-sm font-semibold whitespace-nowrap text-warn">
+              الأصلي <Money amount={line.listPrice} currency={false} />
+            </p>
+          )}
+        </div>
       ),
     },
     {
