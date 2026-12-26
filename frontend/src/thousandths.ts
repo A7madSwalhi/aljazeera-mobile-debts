@@ -6,8 +6,11 @@ export function toThousandths(amount: string): bigint {
   return BigInt(whole + decimals.padEnd(3, '0'))
 }
 
-/** @param thousandths zero or more */
-export function toAmount(thousandths: bigint): string {
+/** @param thousandths zero or more, or null for an amount that is not known */
+export function toAmount(thousandths: bigint): string
+export function toAmount(thousandths: bigint | null): string | null
+export function toAmount(thousandths: bigint | null) {
+  if (thousandths === null) return null
   const digits = String(thousandths).padStart(4, '0')
   return `${digits.slice(0, -3)}.${digits.slice(-3)}`
 }

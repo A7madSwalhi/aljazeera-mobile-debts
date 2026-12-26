@@ -1,6 +1,6 @@
 import { toAmountText, toLatinDigits } from './components/digits.ts'
 import { checkPrice } from './product-rules.ts'
-import { toAmount as thousandthsToAmount, toThousandths } from './thousandths.ts'
+import { toAmount, toThousandths } from './thousandths.ts'
 
 /**
  * The same rules and messages as InvoiceRules.java, so a mistake shows before sending. The server
@@ -55,8 +55,23 @@ function totalThousandths(lines: Line[]): bigint | null {
   return total
 }
 
-const toAmount = (thousandths: bigint | null) =>
-  thousandths === null ? null : thousandthsToAmount(thousandths)
+/**
+ * BR-18: how far the selling price is from the original one, or null if it is the same or still
+ * wrong.
+ */
+export function priceDifference({ quantity, unitPrice, listPrice }: Line & { listPrice: string }) {
+  const price = amountThousandths(unitPrice)
+  const original = amountThousandths(listPrice)
+  if (price === null || original === null || price === original) return null
+  const isDiscount = price < original
+  const difference = isDiscount ? original - price : price - original
+  return {
+    isDiscount,
+    unitPrice: toAmount(price),
+    perPiece: toAmount(difference),
+    total: toAmount(difference * (parseQuantity(quantity) ?? 0n)),
+  }
+}
 
 /** As text, or null while the quantity or the price is wrong. */
 export const lineTotal = (line: Line) => toAmount(lineThousandths(line))

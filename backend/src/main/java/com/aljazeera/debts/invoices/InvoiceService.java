@@ -6,8 +6,10 @@ import com.aljazeera.debts.audit.AuditEntityType;
 import com.aljazeera.debts.audit.AuditService;
 import com.aljazeera.debts.audit.AuditValues;
 import com.aljazeera.debts.common.ApiException;
+import com.aljazeera.debts.common.ConfirmationRequiredException;
 import com.aljazeera.debts.common.FieldErrors;
 import com.aljazeera.debts.common.TypedAmount;
+import com.aljazeera.debts.common.Warning;
 import com.aljazeera.debts.customers.Customer;
 import com.aljazeera.debts.customers.CustomerRepository;
 import com.aljazeera.debts.payments.Payment;
@@ -23,6 +25,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -126,6 +129,7 @@ class InvoiceService {
     LocalDate today = LocalDate.ofInstant(now, clock.getZone());
     Map<Long, Product> sold = lockProducts(lines);
     checkCurrent(request, customer, sold, today);
+    warnOfPrices(request, lines, sold);
     Invoice invoice =
         invoices.save(
             new Invoice(
@@ -268,6 +272,34 @@ class InvoiceService {
       errors.add(field(i, "productId"), checkProduct(Optional.ofNullable(product)));
     }
     errors.throwIfAny();
+  }
+
+  /** The price of a product now, for a page that showed an older one. */
+  private record CurrentPrice(Long productId, BigDecimal listPrice) {}
+
+  /**
+   * BR-18, for an invoice of today. The products are locked, so what was confirmed is what is
+   * saved. A line at the current price needs no question, whatever the page showed.
+   */
+  private static void warnOfPrices(
+      InvoiceRequest request, List<Line> lines, Map<Long, Product> sold) {
+    for (int i = 0; i < lines.size(); i++) {
+      BigDecimal current = sold.get(lines.get(i).productId()).getDefaultPrice();
+      if (lines.get(i).unitPrice().compareTo(current) != 0 && !request.confirmsPrice(i, current)) {
+        throw new ConfirmationRequiredException(
+            Warning.PRICE_DIFFERS,
+            "لم تُحفظ الفاتورة، لأن سعر البيع يختلف عن سعر السلعة الحالي. راجع الفرق ثم أكّد.",
+            Map.of("prices", currentPrices(sold)));
+      }
+    }
+  }
+
+  /** All of them, because another price may have changed too. */
+  private static List<CurrentPrice> currentPrices(Map<Long, Product> sold) {
+    return sold.values().stream()
+        .map(product -> new CurrentPrice(product.getId(), product.getDefaultPrice()))
+        .sorted(Comparator.comparing(CurrentPrice::productId))
+        .toList();
   }
 
   private static Optional<String> checkCustomer(Optional<Customer> customer) {

@@ -532,13 +532,14 @@ class PaymentIT {
 
   /**
    * Payments, sales with a first payment, and voidings of the same invoices, many times. A deadlock
-   * would be an exception here.
+   * would be an exception here. The voidings start with the newest invoice and the payments with
+   * the oldest, so that they meet in the middle and both kinds of answers are sure.
    */
   @Test
   void paymentsSalesAndVoidingsTogetherKeepEveryRule() throws Exception {
     List<Callable<Integer>> work = new ArrayList<>();
-    for (int i = 0; i < 20; i++) {
-      long invoice = insertInvoice(customer, "SALE", "2026-10-%02d".formatted(i + 1), "7.001");
+    for (int day = 20; day > 0; day--) {
+      long invoice = insertInvoice(customer, "SALE", "2026-10-%02d".formatted(day), "7.001");
       String key = key();
       work.add(() -> code(pay("9.5")));
       work.add(() -> code(pay(cashier, key, "3.333", "CLIQ", NO_DATE)));
@@ -553,7 +554,7 @@ class PaymentIT {
       }
     }
     assertThat(answers).allSatisfy(answer -> assertThat(answer).isIn(200, 201, 204, 422));
-    assertThat(answers).contains(200, 201, 204);
+    assertThat(answers).contains(200, 201, 204, 422);
     noVoidedInvoiceIsPaid();
     assertThat(
             jdbc.queryForObject(
