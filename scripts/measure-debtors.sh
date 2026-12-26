@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# يقيس سرعة قائمة المدينين مع 5,000 زبون و50,000 فاتورة مخترعة (NFR-03).
+# يقيس سرعة قائمة المدينين (NFR-03) والتقارير مع 5,000 زبون و50,000 فاتورة مخترعة.
 #   docker build -t aljazeera-mobile-debts:test . && bash scripts/measure-debtors.sh aljazeera-mobile-debts:test
 #   مع --keep يبقى التطبيق مفتوحًا للتجربة، ويُطبع أمر حذفه.
 # يشغّل نسخة خاصة به بقاعدة مؤقتة اسمها debts_throwaway. لا يأخذ عنوان قاعدة ولا يقرأ .env،
@@ -45,16 +45,28 @@ slow=0
 measure() {
   local worst=0 seconds
   for _ in 1 2 3 4 5; do
-    seconds=$(call -o /dev/null -w '%{time_total}' "$url/api/debtors?$2")
+    seconds=$(call -o /dev/null -w '%{time_total}' "$url/api/$2")
     worst=$(awk -v a="$worst" -v b="$seconds" 'BEGIN { print (b > a) ? b : a }')
   done
   echo "$1: أبطأ 5 طلبات $worst ثانية"
   awk -v a="$worst" -v b="$limit" 'BEGIN { exit !(a > b) }' && slow=1 || true
 }
-measure "الصفحة الأولى" ""
-measure "المتأخرون فقط" "late=true"
-measure "بحث" "q=%D8%A7%D8%AD%D9%85%D8%AF"
-measure "صفحة بعيدة" "page=200"
+measure "المدينون: الصفحة الأولى" "debtors"
+measure "المدينون: المتأخرون فقط" "debtors?late=true"
+measure "المدينون: بحث" "debtors?q=%D8%A7%D8%AD%D9%85%D8%AF"
+measure "المدينون: صفحة بعيدة" "debtors?page=200"
+measure "تقرير الزبائن" "reports/customers"
+measure "تقرير الزبائن بكل الفلاتر" "reports/customers?period=YEAR&count=1&amount=50&basis=TOTAL&status=LATE"
+measure "تقرير الفواتير" "reports/invoices"
+measure "تقرير الفواتير بكل الفلاتر" "reports/invoices?period=YEAR&customerId=20&amount=1&status=OPEN"
+measure "تقرير الفواتير: صفحة بعيدة" "reports/invoices?page=2400"
+measure "تقرير التحصيل" "reports/collection"
+measure "تقرير التحصيل بكل الفلاتر" "reports/collection?period=YEAR&customerId=20&amount=1&method=CASH"
+measure "أعمار الديون" "reports/ageing"
+measure "أعمار الديون بكل الفلاتر" "reports/ageing?customerId=20&amount=1"
+measure "أعمار الديون: صفحة بعيدة" "reports/ageing?page=200"
+measure "تفاصيل زبون" "reports/customer-details?customerId=20"
+measure "تفاصيل زبون في فترة" "reports/customer-details?customerId=20&period=YEAR"
 
 if [ "${keep:-}" = 1 ]; then
   echo "$url  المستخدم $user وكلمة السر $password"

@@ -459,7 +459,11 @@
 
 | الطلب | الوصف | الصلاحية | Story |
 | --- | --- | --- | --- |
-| `GET /api/reports/{type}` | بيانات التقرير: customers, invoices, collection, ageing, customer-details | REPORTS مشاهدة | S-34، S-35 |
+| `GET /api/reports/customers?period=&from=&to=&count=&amount=&basis=&status=&page=&size=` | تقرير الزبائن | REPORTS مشاهدة، وCUSTOMERS مشاهدة | S-34 |
+| `GET /api/reports/invoices?period=&from=&to=&customerId=&amount=&basis=&status=&page=&size=` | تقرير الفواتير | REPORTS مشاهدة، وINVOICES مشاهدة | S-34 |
+| `GET /api/reports/collection?period=&from=&to=&customerId=&amount=&method=&page=&size=` | تقرير التحصيل | REPORTS مشاهدة، وPAYMENTS مشاهدة | S-34 |
+| `GET /api/reports/ageing?customerId=&amount=&page=&size=` | أعمار الديون حتى اليوم | REPORTS مشاهدة، وCUSTOMERS مشاهدة | S-35 |
+| `GET /api/reports/customer-details?customerId=&period=&from=&to=&page=&size=` | فواتير زبون واحد مع سلعها ودفعاتها | REPORTS مشاهدة، وCUSTOMERS مشاهدة، وINVOICES مشاهدة | S-35 |
 | `GET /api/reports/{type}.pdf` | التقرير نفسه PDF | REPORTS مشاهدة | S-36 |
 | `GET /api/audit-logs?q=&userId=&action=&day=&page=&size=` | السجل | AUDIT_LOGS مشاهدة | S-32 |
 | `GET /api/audit-logs/users` | أسماء المستخدمين لفلتر السجل | AUDIT_LOGS مشاهدة | S-32 |
@@ -469,6 +473,27 @@
 | `GET /api/backups/status` | الحالة وحدها، للتحذير في كل صفحة | ADMIN | S-37 |
 | `POST /api/backups` | نسخة الآن | ADMIN | S-37 |
 | `GET /api/backups/{id}/file` | تنزيل | ADMIN | S-37 |
+
+التقارير الخمسة بالشكل نفسه، والمحتوى والفلاتر في [reports.md](../02-requirements/reports.md):
+
+```json
+{ "filters": ["من 01/11/2026 إلى 30/11/2026", "المتبقي أكثر من 100 د.أ"], "customer": null,
+  "totals": { "totalAmount": "385.000", "paid": "235.000", "remaining": "150.000" },
+  "items": [{ "id": 5, "fullName": "محمد العلي", "invoiceCount": 3, "totalAmount": "385.000", "paid": "235.000", "remaining": "150.000", "lastPayment": "2026-12-25", "late": false }], "page": 0, "size": 20, "total": 1 }
+```
+
+- `totals` للتقرير كله وليس للصفحة، ومن استعلام الأسطر نفسه. `filters` الفلاتر المستخدمة كنص، والفترة أولها (وفي أعمار الديون "حتى اليوم"). الحساب والنص في `reports/ReportSearch` وحده، ومنه تأخذ الشاشة والـ PDF.
+- الفواتير: `totals` فيها `{ invoiceCount, totalAmount, discount, paid, remaining }`، والسطر `{ id, invoiceNo, type, invoiceDate, customerName, discount, totalAmount, paid, remaining }`.
+- التحصيل: `totals` فيها `{ amount, cash, cliq, other }`، والسطر `{ id, receiptNo, paidAt, customerName, invoices, method, amount }`. ‏`invoices` كل ما وُزعت عليه الدفعة من الأقدم، بالشكل `{ id, invoiceNo, type }`.
+- أعمار الديون: `totals` فيها `{ upTo30, from31To60, over60, remaining }`، والسطر `{ id, fullName, upTo30, from31To60, over60, remaining, late }`، لكل زبون عليه دين، فعالًا أو موقوفًا. العمر أيام من تاريخ الفاتورة أو الدين القديم حتى اليوم في عمّان، على المتبقي منها فقط: حتى 30، ومن 31 إلى 60، وأكثر من 60. ‏`remaining` من استعلام الصفحة الرئيسية نفسه، والأعمار الثلاثة مجموعها يساويه.
+- تفاصيل زبون: `totals` كتقرير الفواتير، والسطر `{ invoice, items, payments }`. ‏`invoice` هو سطر تقرير الفواتير نفسه، و`items` بالشكل `{ id, description, quantity, unitPrice, lineTotal }`، وفارغة `[]` للدين القديم. `payments` بالشكل `{ id, receiptNo, method, paidAt, amount }` من الأقدم، و`amount` حصة هذه الفاتورة من الدفعة، فالدفعة على أكثر من فاتورة تظهر تحت كل واحدة بحصتها. ‏`payments` فارغة (`null`) لمن لا يملك مشاهدة الدفعات. `customerId` إلزامي (422)، ويقبل الزبون الموقوف.
+- الدين القديم سطر في تقرير الفواتير مع `type: "OPENING_BALANCE"`. يدخل في المبالغ ولا يدخل في `invoiceCount` (BR-25)، فمجموع المتبقي في تقارير الزبائن والفواتير وأعمار الديون دون فلاتر يساوي `totals.debt` في `GET /api/debtors`.
+- `period`: ‏`ALL` (الافتراضي) أو `TODAY` أو `MONTH` أو `YEAR` أو `BETWEEN`. الخادم يحدد "اليوم" في عمّان. `from` و`to` مع `BETWEEN` فقط، والطرفان مشمولان (BR-22).
+- `count` و`amount` تعني أكثر من القيمة تمامًا (BR-23)، والفارغ يعني بلا حد. `amount` في الزبائن والفواتير على `basis`: ‏`REMAINING` (الافتراضي) أو `TOTAL`، وفي التحصيل على قيمة الدفعة، وفي أعمار الديون على المتبقي كله. في تقرير الزبائن تُقاس على مجموع الزبون في الفترة.
+- `status`: ‏`OPEN` عليها متبقٍ، و`LATE` عليها متبقٍ والزبون متأخر حسب BR-21، و`DISCOUNTED` فيها خصم حسب BR-20. `method`: ‏`CASH` أو `CLIQ` أو `OTHER`.
+- `late` و`lastPayment` للزبون الآن، مهما كانت الفترة. `lastPayment` فارغ (`null`) لمن لم يدفع، ولمن لا يملك مشاهدة الدفعات.
+- `customerId` يحتاج CUSTOMERS مشاهدة أيضًا، وإلا 403، لأن `customer` في الرد فيه `{ id, fullName, phone }`.
+- الرفض 422 `VALIDATION_FAILED` مع `errors` للحقل `from` أو `to` أو `count` أو `amount` أو `customerId`. قيمة غير معروفة في اختيار، أو تاريخ بصيغة خاطئة، تعيد 400. فلتر ليس في التقرير يُهمل.
 
 `GET /api/audit-logs` يعيد صفحة من السجل، الأحدث أولًا. للقراءة فقط: لا نقطة تضيف إليه أو تغيّره (BR-12).
 
@@ -497,7 +522,7 @@
 - `updatedAt` هو وقت الإعدادات التي رآها المستخدم، ويُرسل كما وصل. إذا حفظ مستخدم آخر بعدها يعود 409 `SETTINGS_CHANGED` ولا يُحفظ شيء، حتى لا تعود قيمه القديمة دون علم أحد. دون `updatedAt` يعود 400.
 - حفظ لا يغيّر شيئًا يعيد 200 دائمًا، ولا يُسجل ولا يغيّر `updatedAt`. لذلك تكرار الطلب بعد انقطاع آمن.
 
-`GET /api/backups` يعيد النسخ، الأحدث أولًا. `GET /api/backups/status` يعيد `status` وحده:
+`GET /api/backups` يعيد النسخ، الأحدث أولًا. الاستعادة ليس لها نقطة، وأثناءها يعيد كل طلب غير `GET` و`HEAD` إلى أي نقطة 503 `RESTORING` ولا يُحفظ شيء. `GET /api/backups/status` يعيد `status` وحده:
 
 ```json
 { "status": { "lastSuccessAt": "2026-12-25T20:00:00Z", "problem": "LAST_FAILED", "reason": "القرص ممتلئ" },
