@@ -267,6 +267,7 @@ it('shows only the invoice to whoever may see nothing else', async () => {
   const items = partial.items.map((item) => ({ ...item, category: null }))
   await open({ ...partial, items, payments: null }, custom('INVOICES:view'))
   await heading('فاتورة 1036')
+  expect(screen.getByRole('link', { name: 'كل الفواتير' })).toHaveAttribute('href', '/invoices')
   expect(screen.queryByRole('link', { name: /^العودة/ })).not.toBeInTheDocument()
   expect(screen.getByText('محمد العلي')).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'محمد العلي' })).not.toBeInTheDocument()
