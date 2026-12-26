@@ -87,6 +87,7 @@ measure "سجل العمليات: الإلغاء فقط" "audit-logs?action=VOID
 measure "سجل العمليات: صفحة بعيدة" "audit-logs?page=5000"
 measure "المستخدمون" "users"
 measure "الإعدادات" "settings"
+measure "أسماء الشركات" "brand-names"
 measure "النسخ الاحتياطية" "backups"
 measure "تقرير الزبائن" "reports/customers"
 measure "تقرير الزبائن بكل الفلاتر" "reports/customers?period=YEAR&count=1&amount=50&basis=TOTAL&status=LATE"
