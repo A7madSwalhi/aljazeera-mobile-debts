@@ -71,6 +71,9 @@ BEGIN
   INSERT INTO payment_allocations (payment_id, invoice_id, amount)
     SELECT p.id, b.invoice_id, b.amount FROM big_paid b JOIN payments p ON p.receipt_no = 1000 + b.no;
 
+  -- قبل السجل، لأنه يقرأ كل هذه الجداول
+  ANALYZE customers, invoices, invoice_items, payments, payment_allocations;
+
   -- سطر في السجل لكل إضافة وإلغاء، كما يكتبها AuditService
   INSERT INTO audit_logs (user_id, action, entity_type, entity_id, old_values, new_values, created_at)
     SELECT seller, action, entity_type, entity_id, old_values, new_values, day + time '12:00'
@@ -109,5 +112,5 @@ BEGIN
     ORDER BY day, action, entity_id;
 
   PERFORM setval('invoice_no_seq', 1000 + 50500), setval('receipt_no_seq', 1000 + (SELECT max(no) FROM big_paid));
-  ANALYZE customers, invoices, invoice_items, payments, payment_allocations, audit_logs;
+  ANALYZE audit_logs;
 END $$;
