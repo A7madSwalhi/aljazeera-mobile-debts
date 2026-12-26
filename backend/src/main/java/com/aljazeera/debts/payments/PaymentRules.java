@@ -64,9 +64,37 @@ final class PaymentRules {
         ? Optional.empty()
         : Optional.of(
             "المبلغ أكبر من المتبقي على %s، وهو %s د.أ"
+                .formatted(isChosen ? "الفواتير المختارة" : "الزبون", text(remaining)));
+  }
+
+  /**
+   * BR-04 for the right amount of a wrong payment.
+   *
+   * @param remaining on what may be paid, once the wrong payment is voided
+   * @param isLimited when it may go only to the invoices of the wrong payment
+   */
+  static Optional<String> checkRemainingAfterVoid(
+      BigDecimal amount, BigDecimal remaining, boolean isLimited) {
+    return amount.compareTo(remaining) <= 0
+        ? Optional.empty()
+        : Optional.of(
+            "المبلغ أكبر من المتبقي %s، وهو %s د.أ"
                 .formatted(
-                    isChosen ? "الفواتير المختارة" : "الزبون",
-                    remaining.setScale(3, RoundingMode.UNNECESSARY).toPlainString()));
+                    isLimited ? "على فواتير هذه الدفعة بعد إلغائها" : "بعد إلغاء الدفعة",
+                    text(remaining)));
+  }
+
+  /** BR-16. A correction does not move the day, so it is the amount that is too large. */
+  static Optional<String> checkReach(LocalDate paidAt, Open invoice) {
+    return paidAt.isBefore(invoice.date())
+        ? Optional.of(
+            "المبلغ يصل إلى %s %d بتاريخ %s، بعد تاريخ الدفعة. ألغِ الدفعة وسجّلها من جديد"
+                .formatted(nameOf(invoice.type()), invoice.invoiceNo(), DAY.format(invoice.date())))
+        : Optional.empty();
+  }
+
+  private static String text(BigDecimal amount) {
+    return amount.setScale(3, RoundingMode.UNNECESSARY).toPlainString();
   }
 
   /** BR-15 */

@@ -297,6 +297,7 @@ class InvoiceDetailsIT {
 
     readAs(custom("INVOICES:view"), invoice)
         .andExpect(jsonPath("$.payments").isEmpty())
+        .andExpect(jsonPath("$.voidedPayments").isEmpty())
         .andExpect(jsonPath("$.items[0].category").isEmpty())
         // Of the invoice itself
         .andExpect(jsonPath("$.customerName").value("محمد العلي"))
@@ -307,6 +308,7 @@ class InvoiceDetailsIT {
         .andExpect(jsonPath("$.items[0].category").isEmpty());
     readAs(custom("INVOICES:view", "PRODUCTS:view"), invoice)
         .andExpect(jsonPath("$.payments").isEmpty())
+        .andExpect(jsonPath("$.voidedPayments").isEmpty())
         .andExpect(jsonPath("$.items[0].category").isString());
     readAs(new CurrentUser(1L, "v", "موظف", Role.VIEWER, false, List.of()), invoice)
         .andExpect(jsonPath("$.payments", hasSize(1)))

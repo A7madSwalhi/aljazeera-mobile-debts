@@ -14,6 +14,7 @@ import com.aljazeera.debts.invoices.InvoiceBalanceRepository;
 import com.aljazeera.debts.invoices.InvoiceRepository;
 import com.aljazeera.debts.payments.PaymentDistribution.Open;
 import com.aljazeera.debts.payments.PaymentDistribution.Part;
+import com.aljazeera.debts.payments.PaymentReceipt.Reference;
 import com.aljazeera.debts.payments.PaymentRecorder.Share;
 import com.aljazeera.debts.users.User;
 import jakarta.persistence.EntityManager;
@@ -52,14 +53,18 @@ class PaymentService {
    *
    * @param payable what the amount may go to
    * @param parts what it goes to
+   * @param isChosen when it may not go to the other invoices of the customer
+   * @param wrong the payment that it corrects, still active, or null
    */
-  private record Plan(
+  record Plan(
       Customer customer,
       BigDecimal amount,
       Instant now,
       LocalDate paidAt,
       List<Open> payable,
-      List<Part> parts) {}
+      List<Part> parts,
+      boolean isChosen,
+      Payment wrong) {}
 
   private final PaymentRepository payments;
   private final PaymentAllocationRepository allocations;
@@ -101,23 +106,8 @@ class PaymentService {
       return new Saved(sameOrRefuse(earlier.get(), actor, request, amount), false);
     }
     Plan plan = plan(actor, request, amount, customer);
-    askAgainIfNeeded(request, describe(plan, actor));
-    Payment payment =
-        recorder.record(
-            new Payment(
-                request.requestKey(),
-                plan.customer(),
-                amount,
-                request.method(),
-                plan.paidAt(),
-                null,
-                entityManager.getReference(User.class, actor.id()),
-                plan.now(),
-                null),
-            plan.parts().stream().map(this::toShare).toList(),
-            request.invoiceIds() == null
-                ? List.of()
-                : plan.payable().stream().map(this::toInvoice).toList());
+    askAgainIfNeeded(request.acceptance(), describe(plan, actor));
+    Payment payment = save(actor, request.requestKey(), request.method(), plan);
     return new Saved(describe(payment, actor), true);
   }
 
@@ -144,8 +134,11 @@ class PaymentService {
     return payments
         .findById(id)
         .map(payment -> describe(payment, user))
-        .orElseThrow(() ->
-            new ApiException(HttpStatus.NOT_FOUND, "PAYMENT_NOT_FOUND", "الدفعة غير موجودة."));
+        .orElseThrow(PaymentService::notFound);
+  }
+
+  static ApiException notFound() {
+    return new ApiException(HttpStatus.NOT_FOUND, "PAYMENT_NOT_FOUND", "الدفعة غير موجودة.");
   }
 
   // ---- the same request again
@@ -154,7 +147,7 @@ class PaymentService {
    * An invoice and its first payment have one key, so the key of an invoice, with a payment or
    * without, is never the key of a payment from here.
    */
-  private Optional<Payment> findEarlier(UUID requestKey) {
+  Optional<Payment> findEarlier(UUID requestKey) {
     invoices
         .findByRequestKey(requestKey)
         .ifPresent(invoice -> {
@@ -178,6 +171,8 @@ class PaymentService {
         && earlier.getAmount().compareTo(amount) == 0
         && earlier.getMethod() == request.method()
         && earlier.getPaidAt().equals(paidAt)
+        // The replacement of a wrong payment was another request
+        && earlier.getReplaces() == null
         && isChosenAs(earlier, request.invoiceIds())) {
       return describe(earlier, actor);
     }
@@ -191,7 +186,7 @@ class PaymentService {
     return chosen.equals(Set.copyOf(payments.findChosenInvoiceIds(earlier.getId())));
   }
 
-  private static ApiException usedKey(String detail) {
+  static ApiException usedKey(String detail) {
     return new ApiException(HttpStatus.CONFLICT, "REQUEST_KEY_USED", detail);
   }
 
@@ -236,15 +231,23 @@ class PaymentService {
         .throwIfAny();
     List<Open> payable = findPayable(request);
     List<Part> parts = distribute(amount, paidAt, payable, request.invoiceIds() != null);
-    return new Plan(customer.orElseThrow(), amount, now, paidAt, payable, parts);
+    return new Plan(
+        customer.orElseThrow(),
+        amount,
+        now,
+        paidAt,
+        payable,
+        parts,
+        request.invoiceIds() != null,
+        null);
   }
 
   /**
    * After the lock of the customer, so that what is saved is what the user accepted. The numbers
    * come first: the new ones show the similar payment too, and one more click confirms both.
    */
-  private static void askAgainIfNeeded(PaymentRequest request, PaymentPreview current) {
-    if (!request.isReviewOf(current)) {
+  static void askAgainIfNeeded(PaymentAcceptance accepted, PaymentPreview current) {
+    if (!accepted.isReviewOf(current)) {
       throw new ApiException(
           HttpStatus.CONFLICT,
           "REVIEW_OUTDATED",
@@ -252,7 +255,7 @@ class PaymentService {
           Map.of(),
           Map.of("preview", current));
     }
-    if (current.similarPayment() != null && !request.confirms(current.similarPayment())) {
+    if (current.similarPayment() != null && !accepted.confirms(current.similarPayment())) {
       throw new ConfirmationRequiredException(
           Warning.SIMILAR_PAYMENT,
           "لم تُحفظ الدفعة، لأن دفعة بالمبلغ نفسه سُجلت لهذا الزبون قبل قليل. راجعها ثم أكّد.",
@@ -299,13 +302,7 @@ class PaymentService {
   private static List<Part> distribute(
       BigDecimal amount, LocalDate paidAt, List<Open> payable, boolean isChosen) {
     PaymentRules.checkRemaining(amount, PaymentDistribution.total(payable), isChosen)
-        .ifPresent(message -> {
-          throw new ApiException(
-              HttpStatus.UNPROCESSABLE_CONTENT,
-              "AMOUNT_EXCEEDS_BALANCE",
-              message,
-              Map.of("amount", message));
-        });
+        .ifPresent(PaymentService::refuseAmount);
     List<Part> parts = PaymentDistribution.oldestFirst(amount, payable);
     // The newest one, whose date is right for the others too
     new FieldErrors()
@@ -314,7 +311,32 @@ class PaymentService {
     return parts;
   }
 
+  static void refuseAmount(String message) {
+    throw new ApiException(
+        HttpStatus.UNPROCESSABLE_CONTENT,
+        "AMOUNT_EXCEEDS_BALANCE",
+        message,
+        Map.of("amount", message));
+  }
+
   // ---- saving and reading
+
+  /** Only after the lock of the customer, and once the user has accepted the plan. */
+  Payment save(CurrentUser actor, UUID requestKey, PaymentMethod method, Plan plan) {
+    return recorder.record(
+        new Payment(
+            requestKey,
+            plan.customer(),
+            plan.amount(),
+            method,
+            plan.paidAt(),
+            null,
+            entityManager.getReference(User.class, actor.id()),
+            plan.now(),
+            plan.wrong()),
+        plan.parts().stream().map(this::toShare).toList(),
+        plan.isChosen() ? plan.payable().stream().map(this::toInvoice).toList() : List.of());
+  }
 
   private Share toShare(Part part) {
     return new Share(toInvoice(part.invoice()), part.amount());
@@ -324,20 +346,26 @@ class PaymentService {
     return invoices.findById(open.id()).orElseThrow();
   }
 
-  private PaymentPreview describe(Plan plan, CurrentUser user) {
+  PaymentPreview describe(Plan plan, CurrentUser user) {
     Long customerId = plan.customer().getId();
     BigDecimal balance = balances.customerBalance(customerId);
+    Payment wrong = plan.wrong();
+    BigDecimal takenBack = wrong == null ? BigDecimal.ZERO : wrong.getAmount();
     return new PaymentPreview(
         plan.customer().getFullName(),
         plan.amount(),
         plan.paidAt(),
         balance,
-        balance.subtract(plan.amount()),
+        balance.add(takenBack).subtract(plan.amount()),
         user.can(Permission.INVOICES_VIEW)
             ? plan.parts().stream().map(PaymentService::describe).toList()
             : null,
         payments
-            .findSimilar(customerId, plan.amount(), plan.now().minus(PaymentRules.SIMILAR_WITHIN))
+            .findSimilar(
+                customerId,
+                plan.amount(),
+                plan.now().minus(PaymentRules.SIMILAR_WITHIN),
+                wrong == null ? null : wrong.getId())
             .map(similar -> describe(similar, plan.now()))
             .orElse(null));
   }
@@ -354,11 +382,13 @@ class PaymentService {
         invoice.id(), invoice.invoiceNo(), invoice.type(), part.amount());
   }
 
-  private PaymentReceipt describe(Payment payment, CurrentUser user) {
+  PaymentReceipt describe(Payment payment, CurrentUser user) {
     Long customerId = payment.getCustomer().getId();
-    // Whoever takes a payment sees what remains, and so does whoever sees the customer
+    // Whoever takes or corrects a payment sees what remains, and so does whoever sees the customer
     boolean seesBalance =
-        user.can(Permission.PAYMENTS_CREATE) || user.can(Permission.CUSTOMERS_VIEW);
+        user.can(Permission.PAYMENTS_CREATE)
+            || user.can(Permission.PAYMENTS_EDIT)
+            || user.can(Permission.CUSTOMERS_VIEW);
     return new PaymentReceipt(
         payment.getId(),
         payment.getReceiptNo(),
@@ -378,7 +408,9 @@ class PaymentService {
             : new PaymentReceipt.Voided(
                 payment.getVoidedAt(),
                 payment.getVoidedBy().getFullName(),
-                payment.getVoidReason()));
+                payment.getVoidReason(),
+                payments.findByReplacesId(payment.getId()).map(Reference::to).orElse(null)),
+        Optional.ofNullable(payment.getReplaces()).map(Reference::to).orElse(null));
   }
 
   private static PaymentReceipt.Allocation describe(PaymentAllocation allocation) {

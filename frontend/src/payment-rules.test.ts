@@ -1,10 +1,12 @@
 import { expect, it } from 'vitest'
 import {
   balanceAfter,
+  checkCorrectedAmount,
   checkPaymentAmount,
   checkPaymentDate,
   distribute,
   minutesAgo,
+  remainingWithout,
   totalRemaining,
   type OpenInvoice,
 } from './payment-rules.ts'
@@ -48,6 +50,18 @@ it('names the chosen invoices when the amount is too large for them', () => {
   // The rest of the debt stays, also while the amount is wrong
   expect(balanceAfter('50', '150.000', '110.000')).toBe('100.000')
   expect(balanceAfter('120', '150.000', '110.000')).toBe('150.000')
+})
+
+// TC-15: 50.000 of a debt that is now 150.000
+it('counts what remains without the wrong payment', () => {
+  const most = remainingWithout('50.000', '150.000')
+  expect(most).toBe('200.000')
+  expect(balanceAfter('5', most)).toBe('195.000')
+  expect(checkCorrectedAmount('200', most)).toBeUndefined()
+  expect(checkCorrectedAmount('200.001', most)).toBe(
+    'المبلغ أكبر من المتبقي بعد إلغاء الدفعة، وهو 200.000 د.أ',
+  )
+  expect(checkCorrectedAmount('0', most)).toBe(NOT_AN_AMOUNT)
 })
 
 const open = (id: number, remaining: string): OpenInvoice => ({

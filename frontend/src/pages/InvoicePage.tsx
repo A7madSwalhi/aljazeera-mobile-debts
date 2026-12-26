@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { Link, useNavigate, useParams } from 'react-router'
 import { Alert } from '../components/Alert.tsx'
 import { Badge } from '../components/Badge.tsx'
-import { buttonClass } from '../components/button-class.ts'
+import { buttonClass, rowButton } from '../components/button-class.ts'
 import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
 import { LedgerTable, type LedgerColumn } from '../components/LedgerTable.tsx'
@@ -13,6 +13,7 @@ import { Page } from '../layout/Page.tsx'
 import { methodNames } from '../payment-methods.ts'
 import { usePermission } from '../permissions.ts'
 import { formatDate, formatMoment, todayInShop } from '../shop-date.ts'
+import { CorrectPayment } from './CorrectPayment.tsx'
 import { NotFoundPage } from './NotFoundPage.tsx'
 import {
   hasPayments,
@@ -22,8 +23,11 @@ import {
   type Item,
   type Receipt,
   type Voided,
+  type VoidedReceipt,
 } from './use-invoice.ts'
+import type { Payment } from './use-payment.ts'
 import { VoidInvoice } from './VoidInvoice.tsx'
+import { VoidPayment } from './VoidPayment.tsx'
 
 /** One invoice: what was sold, what was paid, and what remains. */
 export function InvoicePage() {
@@ -38,10 +42,12 @@ function InvoiceView({ id }: { id: string }) {
   const canSeeCustomers = usePermission('CUSTOMERS:view')
   const canPay = usePermission('PAYMENTS:create')
   const canEdit = usePermission('INVOICES:edit')
+  const canEditPayments = usePermission('PAYMENTS:edit')
   const isAdmin = usePermission('ADMIN')
   const navigate = useNavigate()
   const noticeBox = useRef<HTMLDivElement>(null)
   const [isVoiding, setVoiding] = useState(false)
+  const [change, setChange] = useState<PaymentChange | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
 
   /** With the invoice as it is now, because the buttons may be gone. */
@@ -49,6 +55,7 @@ function InvoiceView({ id }: { id: string }) {
     // Closed first: the dialog gives the focus back, then the message takes it
     flushSync(() => {
       setVoiding(false)
+      setChange(null)
       setNotice(message)
     })
     noticeBox.current?.focus()
@@ -72,7 +79,7 @@ function InvoiceView({ id }: { id: string }) {
     )
   }
 
-  const { status, voided, payments, items } = invoice
+  const { status, voided, payments, voidedPayments, items } = invoice
   const isOpen = status === 'UNPAID' || status === 'PARTIALLY_PAID'
   const canVoid = !voided && (isOldDebt(invoice) ? isAdmin : canEdit)
   // The replacement keeps the day of the sale, and a past day is for an ADMIN only (BR-17)
@@ -85,6 +92,17 @@ function InvoiceView({ id }: { id: string }) {
     setNotice(null)
     start()
   }
+
+  function startChange(started: PaymentChange) {
+    setNotice(null)
+    setChange(started)
+  }
+
+  function closeCorrection() {
+    flushSync(() => setChange(null))
+    change?.opener.focus()
+  }
+
   return (
     <Page
       title={nameOf(invoice, invoice.invoiceNo)}
@@ -164,6 +182,25 @@ function InvoiceView({ id }: { id: string }) {
           onClose={() => setVoiding(false)}
         />
       )}
+      {change?.kind === 'void' && (
+        <VoidPayment
+          id={change.payment.id}
+          receiptNo={change.payment.receiptNo}
+          onVoided={(payment) =>
+            show({
+              tone: 'ok',
+              text: (
+                <>
+                  أُلغي الإيصال <bdi dir="ltr">R-{payment.receiptNo}</bdi>.{' '}
+                  <BalanceNow payment={payment} />
+                </>
+              ),
+            })
+          }
+          onOutdated={(error) => show({ tone: 'warn', text: error.message })}
+          onClose={() => setChange(null)}
+        />
+      )}
       {voided && <VoidedCard voided={voided} name={(number) => nameOf(invoice, number)} />}
       <Summary invoice={invoice} />
       {invoice.type === 'SALE' && (
@@ -182,11 +219,15 @@ function InvoiceView({ id }: { id: string }) {
       )}
       {payments && (
         <Section title={isOldDebt(invoice) ? 'الدفعات على هذا الدين' : 'الدفعات على هذه الفاتورة'}>
-          {payments.length > 0 ? (
+          {payments.length + (voidedPayments?.length ?? 0) > 0 ? (
             <LedgerTable
               caption="الدفعات"
-              columns={paymentColumns}
-              rows={payments}
+              columns={
+                canEditPayments && payments.length > 0
+                  ? [...paymentColumns, actionColumn(isAdmin, startChange)]
+                  : paymentColumns
+              }
+              rows={[...payments, ...(voidedPayments ?? [])]}
               rowKey={(payment) => payment.id}
             />
           ) : (
@@ -194,7 +235,44 @@ function InvoiceView({ id }: { id: string }) {
           )}
         </Section>
       )}
+      {change?.kind === 'correct' && (
+        <CorrectPayment
+          key={change.payment.id}
+          id={change.payment.id}
+          receiptNo={change.payment.receiptNo}
+          onCorrected={(right) => show({ tone: 'ok', text: corrected(change.payment, right) })}
+          onOutdated={(error) => show({ tone: 'warn', text: error.message })}
+          onClose={closeCorrection}
+        />
+      )}
     </Page>
+  )
+}
+
+/** What the user started on one of the payments. */
+type PaymentChange = {
+  kind: 'void' | 'correct'
+  payment: Receipt
+  /** The button, which takes the focus back. */
+  opener: HTMLElement
+}
+
+function corrected(wrong: Receipt, right: Payment) {
+  return (
+    <>
+      تم التصحيح. أُلغي الإيصال <bdi dir="ltr">R-{wrong.receiptNo}</bdi> وسُجل بدله{' '}
+      <bdi dir="ltr">R-{right.receiptNo}</bdi> بقيمة <Money amount={right.amount} />.{' '}
+      <BalanceNow payment={right} />
+    </>
+  )
+}
+
+function BalanceNow({ payment: { customerName, customerBalance } }: { payment: Payment }) {
+  if (customerBalance === null) return null
+  return (
+    <>
+      رصيد <bdi>{customerName}</bdi> الآن <Money amount={customerBalance} />.
+    </>
   )
 }
 
@@ -376,28 +454,103 @@ function Price({ item: { unitPrice, listPrice, discount } }: { item: Item }) {
   )
 }
 
-const paymentColumns: LedgerColumn<Receipt>[] = [
+type PaymentRow = Receipt | VoidedReceipt
+
+const isVoidedReceipt = (row: PaymentRow): row is VoidedReceipt => 'reason' in row
+
+const paymentColumns: LedgerColumn<PaymentRow>[] = [
   {
     key: 'receipt',
     header: 'الإيصال',
     rowHeader: true,
-    className: 'tablet:w-1/5',
-    cell: ({ receiptNo }) => <bdi dir="ltr">R-{receiptNo}</bdi>,
+    className: 'tablet:w-1/4',
+    cell: (row) => (
+      <div className="min-w-0 text-start wrap-anywhere">
+        <bdi dir="ltr">R-{row.receiptNo}</bdi>
+        <PaymentNote row={row} />
+      </div>
+    ),
   },
   { key: 'date', header: 'التاريخ', cell: ({ paidAt }) => formatDate(paidAt) },
   {
     key: 'method',
     header: 'طريقة الدفع',
-    cell: ({ method, first }) => methodNames[method] + (first ? '، دفعة أولى' : ''),
+    cell: (row) =>
+      methodNames[row.method] + (!isVoidedReceipt(row) && row.first ? '، دفعة أولى' : ''),
   },
   {
     key: 'amount',
     header: 'القيمة (د.أ)',
-    cell: ({ amount }) => <Money amount={amount} currency={false} className="font-semibold" />,
+    cell: (row) =>
+      isVoidedReceipt(row) ? (
+        <s className="text-muted">
+          <Money amount={row.amount} currency={false} />
+        </s>
+      ) : (
+        <Money amount={row.amount} currency={false} className="font-semibold" />
+      ),
   },
   {
     key: 'after',
     header: 'المتبقي بعدها (د.أ)',
-    cell: ({ remainingAfter }) => <Money amount={remainingAfter} currency={false} />,
+    cell: (row) =>
+      isVoidedReceipt(row) ? null : <Money amount={row.remainingAfter} currency={false} />,
   },
 ]
+
+/** Both sides of a correction name each other (FR-16). */
+function PaymentNote({ row }: { row: PaymentRow }) {
+  const [note, other] = isVoidedReceipt(row)
+    ? [`ملغاة: ${row.reason}`, row.replacementNo]
+    : [null, row.replacesNo]
+  if (note === null && other === null) return null
+  return (
+    <div className="text-sm font-normal text-muted">
+      {note && <div>{note}</div>}
+      {other !== null && (
+        <div>
+          {note ? 'البديل' : 'بدل'} <bdi dir="ltr">R-{other}</bdi>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The replacement keeps the day, and a past day is for an ADMIN only (BR-17). */
+const actionColumn = (
+  isAdmin: boolean,
+  onStart: (change: PaymentChange) => void,
+): LedgerColumn<PaymentRow> => ({
+  key: 'action',
+  header: 'الإجراء',
+  cell: (row) =>
+    isVoidedReceipt(row) ? null : (
+      <div className="flex flex-wrap gap-2">
+        {(isAdmin || row.paidAt >= todayInShop()) && (
+          <Button
+            variant="secondary"
+            className={rowButton}
+            onClick={({ currentTarget }) =>
+              onStart({ kind: 'correct', payment: row, opener: currentTarget })
+            }
+          >
+            تصحيح <ReceiptName row={row} />
+          </Button>
+        )}
+        <Button
+          variant="secondary"
+          className={rowButton}
+          onClick={({ currentTarget }) =>
+            onStart({ kind: 'void', payment: row, opener: currentTarget })
+          }
+        >
+          إلغاء <ReceiptName row={row} />
+        </Button>
+      </div>
+    ),
+})
+
+/** For screen readers, which read the button without its row. */
+const ReceiptName = ({ row }: { row: PaymentRow }) => (
+  <span className="sr-only">الإيصال R-{row.receiptNo}</span>
+)

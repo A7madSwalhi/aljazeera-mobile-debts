@@ -72,6 +72,18 @@ class PaymentRulesTest {
         .contains("تاريخ الدفعة قبل تاريخ الدين القديم 1042، وهو 26/12/2026");
   }
 
+  /** The words of the design. */
+  @Test
+  void whatRemainsWithoutTheWrongPaymentIsTheMost() {
+    BigDecimal remaining = new BigDecimal("200");
+    BigDecimal more = new BigDecimal("200.001");
+    assertThat(PaymentRules.checkRemainingAfterVoid(remaining, remaining, false)).isEmpty();
+    assertThat(PaymentRules.checkRemainingAfterVoid(more, remaining, false))
+        .contains("المبلغ أكبر من المتبقي بعد إلغاء الدفعة، وهو 200.000 د.أ");
+    assertThat(PaymentRules.checkRemainingAfterVoid(more, remaining, true))
+        .contains("المبلغ أكبر من المتبقي على فواتير هذه الدفعة بعد إلغائها، وهو 200.000 د.أ");
+  }
+
   private static Open invoice(InvoiceType type) {
     return new Open(1L, 1042L, type, TODAY, BigDecimal.ONE);
   }

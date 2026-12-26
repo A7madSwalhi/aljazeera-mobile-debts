@@ -19,6 +19,14 @@ public interface InvoiceBalanceRepository extends Repository<InvoiceBalance, Lon
       """)
   List<InvoiceBalance> findOpenByCustomerId(Long customerId);
 
+  /** The paid ones too, the oldest first. Without the voided invoices. */
+  @Query(
+      """
+      select b from InvoiceBalance b where b.customerId = :customerId
+      order by b.invoiceDate, b.invoiceNo
+      """)
+  List<InvoiceBalance> findByCustomerId(Long customerId);
+
   /** What the customer owes now. Zero if there are no invoices. */
   @Query(
       "select coalesce(sum(b.remaining), 0) from InvoiceBalance b where b.customerId = :customerId")

@@ -37,6 +37,17 @@ export function balanceAfter(typed: string, balance: string, payable = balance):
   return toAmount(toThousandths(balance) - toThousandths(toAmountText(typed)))
 }
 
+/** What the customer would owe if the payment were voided. */
+export const remainingWithout = (amount: string, balance: string) =>
+  toAmount(toThousandths(balance) + toThousandths(amount))
+
+/** The right amount of a wrong payment. @param most what remains once the wrong one is voided */
+export function checkCorrectedAmount(typed: string, most: string) {
+  if (exceedsRemaining(typed, most))
+    return `المبلغ أكبر من المتبقي بعد إلغاء الدفعة، وهو ${most} د.أ`
+  return checkPaymentAmount(typed, most)
+}
+
 export const totalRemaining = (invoices: OpenInvoice[]) =>
   toAmount(invoices.reduce((total, { remaining }) => total + toThousandths(remaining), 0n))
 
