@@ -131,6 +131,47 @@ it('describes a corrected invoice and its replacement', () => {
   ).toEqual(['بدل الفاتورة: 1042'])
 })
 
+it('describes a voided payment, and a corrected one', () => {
+  const payment: Partly = { entityType: 'PAYMENT', subject: { number: 2094, name: 'محمد العلي' } }
+  expect(
+    lines({
+      ...payment,
+      action: 'VOID',
+      oldValues: { status: 'ACTIVE', reason: null, amount: '50.000' },
+      newValues: { status: 'VOIDED', reason: 'مكررة', amount: null },
+    }),
+  ).toEqual(['الحالة: فعالة > ملغاة', 'المبلغ: 50.000 > لا شيء', 'السبب: مكررة'])
+  const share = { invoiceId: 1, invoiceNo: 1036 }
+  expect(
+    lines({
+      ...payment,
+      action: 'CORRECT',
+      oldValues: {
+        amount: '50.000',
+        reason: null,
+        allocations: [{ ...share, amount: '50.000' }],
+        replacementId: null,
+        replacementNo: null,
+      },
+      newValues: {
+        amount: '5.000',
+        reason: 'خطأ في المبلغ',
+        allocations: [{ ...share, amount: '5.000' }],
+        replacementId: 95,
+        replacementNo: 2095,
+      },
+    }),
+  ).toEqual([
+    'المبلغ: 50.000 > 5.000',
+    'على الفاتورة: 1036، المبلغ 50.000 > 1036، المبلغ 5.000',
+    'الإيصال البديل: R-2095',
+    'السبب: خطأ في المبلغ',
+  ])
+  expect(lines({ ...payment, action: 'CREATE', newValues: { replacesNo: 2094 } })).toEqual([
+    'بدل الإيصال: R-2094',
+  ])
+})
+
 it('names the invoices that were chosen for a payment', () => {
   const newValues = {
     chosenInvoices: [

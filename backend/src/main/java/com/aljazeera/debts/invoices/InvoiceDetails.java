@@ -13,6 +13,7 @@ import java.util.List;
  * @param discountTotal of all the pieces sold below their original price. Null without any
  * @param items empty for an opening balance (BR-25)
  * @param payments oldest first, without the voided ones. Null if the user may not see payments
+ * @param voidedPayments they do not count, and stay visible (BR-05). Null as payments is
  * @param voided null for an invoice that counts
  * @param replaces the voided invoice that this one corrects, or null
  */
@@ -32,6 +33,7 @@ record InvoiceDetails(
     BigDecimal discountTotal,
     List<Item> items,
     List<Receipt> payments,
+    List<VoidedReceipt> voidedPayments,
     Voided voided,
     Reference replaces) {
 
@@ -56,6 +58,7 @@ record InvoiceDetails(
    * @param amount what went to this invoice, which may be a part of the payment
    * @param remainingAfter on this invoice
    * @param first saved together with the invoice (BR-08)
+   * @param replacesNo the receipt of the voided payment that this one corrects, or null
    */
   record Receipt(
       Long id,
@@ -64,7 +67,21 @@ record InvoiceDetails(
       PaymentMethod method,
       BigDecimal amount,
       BigDecimal remainingAfter,
-      boolean first) {}
+      boolean first,
+      Long replacesNo) {}
+
+  /**
+   * @param amount what had gone to this invoice
+   * @param replacementNo the receipt that corrected it, or null
+   */
+  record VoidedReceipt(
+      Long id,
+      Long receiptNo,
+      LocalDate paidAt,
+      PaymentMethod method,
+      BigDecimal amount,
+      String reason,
+      Long replacementNo) {}
 
   /**
    * @param by the full name of the user
