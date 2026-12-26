@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from 'react'
-import { NavLink } from 'react-router'
+import { NavLink, useLocation } from 'react-router'
 import { can } from '../permissions.ts'
 import type { SectionGroup } from '../sections.ts'
 import { useCurrentUser } from '../session.ts'
@@ -72,6 +72,9 @@ export function Sidebar({ groups, open, onToggle, onClose, onChoose }: SidebarPr
 
 function Group({ group, onChoose }: { group: SectionGroup; onChoose: () => void }) {
   const titleId = useId()
+  const { pathname } = useLocation()
+  // Another section, such as /invoices/new, is not a page of /invoices
+  const isSection = group.sections.some(({ path }) => path === pathname)
   return (
     <div>
       <p id={titleId} className="px-3 pb-1.5 text-sm leading-[1.6] text-gold-light">
@@ -82,7 +85,7 @@ function Group({ group, onChoose }: { group: SectionGroup; onChoose: () => void 
           <li key={path}>
             <NavLink
               to={path}
-              end={path === '/'}
+              end={path === '/' || isSection}
               onClick={onChoose}
               className="flex min-h-11 items-center gap-3 px-3 font-medium whitespace-nowrap text-paper no-underline not-aria-[current=page]:hover:bg-green-hover aria-[current=page]:bg-paper aria-[current=page]:font-bold aria-[current=page]:text-green"
             >

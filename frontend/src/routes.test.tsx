@@ -35,6 +35,8 @@ async function answer(path: string): Promise<Response> {
     return Response.json({ items: [], page: 0, size: 20, total: 0 })
   if (server.user && !server.user.mustChangePassword && path.startsWith('/api/audit-logs?'))
     return Response.json({ items: [], page: 0, size: 20, total: 0 })
+  if (server.user && !server.user.mustChangePassword && path.startsWith('/api/invoices?'))
+    return Response.json({ items: [], page: 0, size: 20, total: 0 })
   if (server.user?.mustChangePassword && !openWithTemporary.includes(path))
     return Response.json(NEEDS_CHANGE, { status: 403 })
   switch (path) {
@@ -314,7 +316,7 @@ describe('sections', () => {
             .map((link) => link.textContent),
         ]),
     ).toEqual([
-      ['الديون', 'المدينون', 'الزبائن', 'فاتورة جديدة'],
+      ['الديون', 'المدينون', 'الزبائن', 'فاتورة جديدة', 'الفواتير'],
       ['المحل', 'السلع', 'التصنيفات'],
       ['المتابعة', 'التقارير', 'سجل العمليات'],
       ['الإدارة', 'المستخدمون', 'الإعدادات'],
@@ -329,6 +331,15 @@ describe('sections', () => {
     // Exactly one: the home address must not match every page
     const current = screen.getAllByRole('link').filter((link) => link.hasAttribute('aria-current'))
     expect(current.map((link) => link.textContent)).toEqual([title])
+  })
+
+  it('keeps the list of invoices current on the page of an invoice, not of a new one', async () => {
+    const router = await open('/invoices')
+    const link = screen.getByRole('link', { name: 'الفواتير' })
+    await act(() => router.navigate('/invoices/0'))
+    expect(link).toHaveAttribute('aria-current', 'page')
+    await act(() => router.navigate('/invoices/new'))
+    expect(link).not.toHaveAttribute('aria-current')
   })
 
   it('needs one line for a new section', async () => {
@@ -363,13 +374,17 @@ describe('permissions', () => {
   const viewer: CurrentUser = { ...owner, role: 'VIEWER' }
 
   it.each([
-    ['a VIEWER', viewer, ['المدينون', 'الزبائن', 'السلع', 'التصنيفات', 'التقارير', 'سجل العمليات']],
+    [
+      'a VIEWER',
+      viewer,
+      ['المدينون', 'الزبائن', 'الفواتير', 'السلع', 'التصنيفات', 'التقارير', 'سجل العمليات'],
+    ],
     [
       'some permissions',
       custom('PRODUCTS:view', 'INVOICES:view', 'INVOICES:create'),
-      ['فاتورة جديدة', 'السلع', 'التصنيفات'],
+      ['فاتورة جديدة', 'الفواتير', 'السلع', 'التصنيفات'],
     ],
-    ['invoices to view only', custom('INVOICES:view'), []],
+    ['invoices to view only', custom('INVOICES:view'), ['الفواتير']],
     ['no permission', custom(), []],
   ])('shows only the allowed sections with %s, and refuses the others', async (_, user, titles) => {
     server.user = user
@@ -399,6 +414,7 @@ describe('permissions', () => {
       ['VIEWER', viewer, '/', 'المدينون'],
       ['customers', custom('CUSTOMERS:view', 'REPORTS:view'), '/', 'المدينون'],
       ['invoices', custom('INVOICES:view', 'INVOICES:create'), '/invoices/new', 'فاتورة جديدة'],
+      ['invoices to view only', custom('INVOICES:view'), '/invoices', 'الفواتير'],
       ['the log and products', custom('AUDIT_LOGS:view', 'PRODUCTS:view'), '/products', 'السلع'],
       ['the log', custom('AUDIT_LOGS:view'), '/audit-log', 'سجل العمليات'],
     ])('of %s is the first allowed section', async (_, user, path, title) => {
@@ -412,11 +428,8 @@ describe('permissions', () => {
       }
     })
 
-    it.each([
-      ['nothing', custom()],
-      ['invoices to view only', custom('INVOICES:view')],
-    ])('says why with %s', async (_, user) => {
-      server.user = user
+    it('says why with nothing', async () => {
+      server.user = custom()
       const router = await open('/')
       expect(heading()).toHaveTextContent('لا تملك صلاحية')
       expect(router.state.location.pathname).toBe('/')

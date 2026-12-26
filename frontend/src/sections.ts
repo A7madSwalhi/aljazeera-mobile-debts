@@ -19,6 +19,7 @@ export const sectionGroups: SectionGroup[] = [
     { path: '/', title: 'المدينون', access: 'CUSTOMERS:view', icon: 'M4 19V5M4 19h16M8 15v-4M12 15V8M16 15v-6' },
     { path: '/customers', title: 'الزبائن', access: 'CUSTOMERS:view', icon: 'M9 11a3.5 3.5 0 1 0 0-7a3.5 3.5 0 0 0 0 7M2.5 20c.5-3.5 3-5.5 6.5-5.5s6 2 6.5 5.5M16 4.5a3.5 3.5 0 0 1 0 6.2M18 14.8c2 .7 3.2 2.5 3.5 5.2' },
     { path: '/invoices/new', title: 'فاتورة جديدة', access: 'INVOICES:create', icon: 'M6 3h9l4 4v14H6zM12.5 10v7M9 13.5h7' },
+    { path: '/invoices', title: 'الفواتير', access: 'INVOICES:view', icon: 'M6 3h12v18l-3-2l-3 2l-3-2l-3 2zM9 8h6M9 12h6' },
   ] },
   { title: 'المحل', sections: [
     { path: '/products', title: 'السلع', access: 'PRODUCTS:view', icon: 'M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3zM11 18h2' },

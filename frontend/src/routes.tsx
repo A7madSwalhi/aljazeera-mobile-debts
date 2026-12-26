@@ -13,6 +13,7 @@ import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx'
 import { CorrectInvoicePage } from './pages/CorrectInvoicePage.tsx'
 import { CustomersPage } from './pages/CustomersPage.tsx'
 import { InvoicePage } from './pages/InvoicePage.tsx'
+import { InvoicesPage } from './pages/InvoicesPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { NewInvoicePage } from './pages/NewInvoicePage.tsx'
 import { NewPaymentPage } from './pages/NewPaymentPage.tsx'
@@ -38,6 +39,7 @@ const SETUP_PATH = '/setup'
 const pages: Record<string, ComponentType<{ title: string }>> = {
   '/customers': CustomersPage,
   '/invoices/new': NewInvoicePage,
+  '/invoices': InvoicesPage,
   '/categories': CategoriesPage,
   '/products': ProductsPage,
   '/audit-log': AuditLogPage,
