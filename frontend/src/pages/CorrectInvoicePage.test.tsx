@@ -189,6 +189,18 @@ it('keeps the day of an older sale', async () => {
   expect(screen.getByRole('group')).toHaveTextContent('بتاريخ 01/12/2026')
 })
 
+it('shows the date of the wrong invoice as text, and leaves it to the server', async () => {
+  await open({ ...wrong, invoiceDate: '2026-12-01' })
+  await ready()
+  expect(screen.getByText('01/12/2026')).toBeInTheDocument()
+  expect(screen.queryByLabelText('تاريخ الفاتورة')).not.toBeInTheDocument()
+  await userEvent.type(field('سبب التصحيح'), 'خطأ')
+  await click('مراجعة الفاتورة')
+  await click('تأكيد التصحيح')
+  await screen.findByRole('status')
+  expect(sent[0].replacement.invoiceDate).toBeNull()
+})
+
 it('asks again when the price of the product changed after the sale', async () => {
   await open(wrong)
   await ready()

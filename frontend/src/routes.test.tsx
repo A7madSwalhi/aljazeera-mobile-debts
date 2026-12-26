@@ -244,7 +244,7 @@ describe('user area', () => {
     await open('/')
     server.user = { ...owner, role: 'VIEWER' }
     await userEvent.click(screen.getByRole('link', { name: 'الزبائن' }))
-    expect(userArea()).toHaveTextContent('مشاهدة فقط')
+    await waitFor(() => expect(userArea()).toHaveTextContent('مشاهدة فقط'))
   })
 
   it('signs out, and the back button does not open the page again', async () => {
@@ -328,8 +328,8 @@ describe('sections', () => {
     ]
     const router = await open('/', groups)
     await userEvent.click(screen.getByRole('link', { name: 'الموردون' }))
+    await waitFor(() => expect(heading()).toHaveTextContent('الموردون'))
     expect(router.state.location.pathname).toBe('/suppliers')
-    expect(heading()).toHaveTextContent('الموردون')
   })
 })
 
@@ -441,7 +441,7 @@ describe('permissions', () => {
     await open('/')
     server.user = custom('CUSTOMERS:view')
     await userEvent.click(screen.getByRole('link', { name: 'التقارير' }))
-    expect(heading()).toHaveTextContent('لا تملك صلاحية')
+    await waitFor(() => expect(heading()).toHaveTextContent('لا تملك صلاحية'))
     expect(menu()).toEqual(['المدينون', 'الزبائن'])
   })
 
@@ -473,7 +473,7 @@ describe('other pages', () => {
     await open('/no-such-page')
     expect(heading()).toHaveTextContent('الصفحة غير موجودة')
     await userEvent.click(screen.getByRole('link', { name: 'الصفحة الرئيسية' }))
-    expect(heading()).toHaveTextContent('المدينون')
+    await waitFor(() => expect(heading()).toHaveTextContent('المدينون'))
   })
 
   it('shows the login page without the menu', async () => {
@@ -534,9 +534,11 @@ describe('menu', () => {
       await open('/')
       await userEvent.click(menuButton())
       await userEvent.click(screen.getByRole('link', { name: title }))
-      expectOpen(false)
-      expect(heading()).toHaveTextContent(title)
-      expect(main()).toHaveFocus()
+      await waitFor(() => {
+        expectOpen(false)
+        expect(heading()).toHaveTextContent(title)
+        expect(main()).toHaveFocus()
+      })
     },
   )
 
