@@ -1,4 +1,4 @@
--- بيانات ضخمة مخترعة للقياس: 5,000 زبون و50,000 فاتورة (NFR-03). التشغيل: scripts/measure-debtors.sh
+-- بيانات ضخمة مخترعة للقياس: 5,000 زبون و50,000 فاتورة مع سجل العمليات (NFR-03). التشغيل: scripts/measure-speed.sh
 -- لقاعدة مؤقتة فقط. يرفض أي قاعدة لا ينتهي اسمها بـ _throwaway، وأي قاعدة فيها زبون أو فاتورة أو دفعة.
 -- كل شيء في أمر واحد، فلا يُنفذ أي سطر بعد الرفض مهما كانت طريقة التشغيل.
 DO $$
@@ -71,6 +71,46 @@ BEGIN
   INSERT INTO payment_allocations (payment_id, invoice_id, amount)
     SELECT p.id, b.invoice_id, b.amount FROM big_paid b JOIN payments p ON p.receipt_no = 1000 + b.no;
 
-  PERFORM setval('invoice_no_seq', 1000 + 50500), setval('receipt_no_seq', 1000 + (SELECT max(no) FROM big_paid));
+  -- قبل السجل، لأنه يقرأ كل هذه الجداول
   ANALYZE customers, invoices, invoice_items, payments, payment_allocations;
+
+  -- سطر في السجل لكل إضافة وإلغاء، كما يكتبها AuditService
+  INSERT INTO audit_logs (user_id, action, entity_type, entity_id, old_values, new_values, created_at)
+    SELECT seller, action, entity_type, entity_id, old_values, new_values, day + time '12:00'
+    FROM (
+      SELECT 'CREATE' AS action, 'CUSTOMER' AS entity_type, id AS entity_id, today - 900 AS day,
+             NULL::jsonb AS old_values, jsonb_build_object('fullName', full_name, 'phone', phone) AS new_values
+      FROM customers
+      UNION ALL
+      SELECT 'CREATE', 'INVOICE', i.id, i.invoice_date, NULL,
+             jsonb_build_object('invoiceNo', i.invoice_no, 'type', i.type, 'customerId', c.id,
+               'customerName', c.full_name, 'invoiceDate', i.invoice_date, 'dueDate', i.due_date,
+               'totalAmount', i.total_amount::text, 'items', (
+                 SELECT jsonb_agg(jsonb_build_object('productId', t.product_id, 'description', t.description,
+                   'quantity', t.quantity, 'unitPrice', t.unit_price::text, 'listPrice', t.list_price::text,
+                   'lineTotal', t.line_total::text))
+                 FROM invoice_items t WHERE t.invoice_id = i.id))
+      FROM invoices i JOIN customers c ON c.id = i.customer_id
+      UNION ALL
+      SELECT 'CREATE', 'PAYMENT', p.id, p.paid_at, NULL,
+             jsonb_build_object('receiptNo', p.receipt_no, 'customerId', c.id, 'customerName', c.full_name,
+               'amount', p.amount::text, 'method', p.method, 'paidAt', p.paid_at, 'allocations', (
+                 SELECT jsonb_agg(jsonb_build_object('invoiceId', i.id, 'invoiceNo', i.invoice_no,
+                   'amount', a.amount::text))
+                 FROM payment_allocations a JOIN invoices i ON i.id = a.invoice_id WHERE a.payment_id = p.id))
+      FROM payments p JOIN customers c ON c.id = p.customer_id
+      UNION ALL
+      SELECT 'VOID', 'INVOICE', id, today,
+             jsonb_build_object('status', 'UNPAID', 'remaining', total_amount::text),
+             jsonb_build_object('status', 'VOIDED', 'remaining', NULL, 'reason', void_reason)
+      FROM invoices WHERE voided_at IS NOT NULL
+      UNION ALL
+      SELECT 'VOID', 'PAYMENT', id, today,
+             jsonb_build_object('status', 'ACTIVE', 'amount', amount::text),
+             jsonb_build_object('status', 'VOIDED', 'amount', NULL, 'reason', void_reason)
+      FROM payments WHERE voided_at IS NOT NULL) entries
+    ORDER BY day, action, entity_id;
+
+  PERFORM setval('invoice_no_seq', 1000 + 50500), setval('receipt_no_seq', 1000 + (SELECT max(no) FROM big_paid));
+  ANALYZE audit_logs;
 END $$;
