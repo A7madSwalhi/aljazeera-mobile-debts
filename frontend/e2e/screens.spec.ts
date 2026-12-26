@@ -6,6 +6,7 @@ import {
   INVOICE_REVIEW,
   PAYMENT_REVIEW,
   review,
+  rowOf,
   sidewaysScroll,
 } from './support/screens.ts'
 import { expect, test } from './support/test.ts'
@@ -52,6 +53,15 @@ test('TC-37 no screen is wider than the display', async ({ page, admin }) => {
     ],
     [`/invoices?q=${customer.phone}`, 'الفواتير'],
     [`/invoices/new?customer=${customer.id}`, 'فاتورة جديدة', fillInvoice],
+    // The page asks about the invoice above, which was not saved, and then lists it
+    [
+      '/invoices/drafts',
+      'مسودات الفواتير',
+      async () => {
+        await button(page, 'حفظ كمسودة').click()
+        await expect(rowOf(page, 'مسودات الفواتير', customer.fullName)).toBeVisible()
+      },
+    ],
     [
       `/invoices/${invoice.id}`,
       `فاتورة ${invoice.invoiceNo}`,

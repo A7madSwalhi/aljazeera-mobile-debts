@@ -561,6 +561,17 @@ describe('the list of the drafts', () => {
     await waitFor(() => expect(remove).not.toBeInTheDocument())
   })
 
+  it('shows the invoice that came back and was saved into it', async () => {
+    await open('/invoices/new')
+    await scan()
+    lines = []
+    await open('/invoices/drafts', 'مسودات الفواتير')
+    await dialog(RETURNED)
+    lines = [line]
+    await click('حفظ كمسودة')
+    expect(await screen.findByRole('link', { name: 'إكمال مسودة محمد العلي' })).toBeInTheDocument()
+  })
+
   it('says why a draft that is gone was not deleted', async () => {
     lines = [{ ...line, id: 99 }]
     await open('/invoices/drafts', 'مسودات الفواتير')

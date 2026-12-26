@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { api, ApiError } from '../api/client.ts'
 import { useAnswer } from '../api/use-answer.ts'
 import { Alert } from '../components/Alert.tsx'
@@ -34,8 +34,17 @@ type Message = { tone: 'ok' | 'warn'; text: string }
 
 const nameOf = ({ customerName }: DraftLine) => customerName ?? 'دون زبون'
 
-/** The invoices that are not finished: those of the user, and all of them for an ADMIN (FR-23). */
+/**
+ * The invoices that are not finished: those of the user, and all of them for an ADMIN (FR-23).
+ * Every visit reads the list, also from this same page: an invoice from before a reload may have
+ * just been saved into it.
+ */
 export function InvoiceDraftsPage() {
+  const { key } = useLocation()
+  return <InvoiceDrafts key={key} />
+}
+
+function InvoiceDrafts() {
   const isAdmin = usePermission('ADMIN')
   const [page, setPage] = useState(0)
   const {
