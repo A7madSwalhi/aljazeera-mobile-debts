@@ -201,6 +201,8 @@ erDiagram
 | products.brand | varchar(50) | اختياري. الشركة المصنّعة للجهاز أو شركة الاتصالات للبطاقة |
 | products.face_value | decimal(12,3) | قيمة الرصيد في بطاقات الشحن، وفارغ لغيرها. سعر البيع يبقى في default_price |
 | categories.is_card | boolean | صحيح لتصنيفات بطاقات الشحن، فتصبح `face_value` إلزامية لسلعها |
+| settings.late_days | integer | > 0، لحساب المتأخرين (BR-21). الكود يقرأ الإعدادات بـ `SettingsRepository.current()` في كل مرة، ولا يحتفظ بنسخة منها |
+| settings.updated_at | timestamptz | وقت آخر تعديل. الحفظ يقارنه بما رآه المستخدم، فلا يمحو تعديل مستخدم آخر |
 
 ## رقم الفاتورة ورقم الإيصال
 
