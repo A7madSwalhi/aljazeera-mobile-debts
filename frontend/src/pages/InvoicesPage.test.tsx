@@ -31,12 +31,15 @@ const voided = {
 
 const fetchMock = vi.fn<typeof fetch>()
 let asked: Record<string, string>[]
+/** What a link waits for, as the real one waits for the session. */
+let session: Promise<void> | undefined
 let respond: (query: Record<string, string>) => Response | Promise<Response>
 const listOf = (items: object[], total = items.length, page = '0') =>
   Response.json({ items, page: Number(page), size: 20, total })
 
 beforeEach(() => {
   asked = []
+  session = undefined
   respond = ({ page }) => listOf([part, old, voided], 3, page)
   vi.stubGlobal('fetch', fetchMock)
   // jsdom has no layout
@@ -64,7 +67,10 @@ async function open(
     [
       {
         id: APP_ROUTE,
-        loader: () => ({ ...user, role, permissions: can }),
+        loader: async () => {
+          await session
+          return { ...user, role, permissions: can }
+        },
         shouldRevalidate: () => true,
         hydrateFallbackElement: <></>,
         children: [
@@ -122,6 +128,20 @@ it('shows the invoices, and marks an old debt and a voided one', async () => {
   for (const customer of screen.getAllByRole('link', { name: 'محمد العلي' }))
     expect(customer).toHaveAttribute('href', '/customers/5')
   expect(clear()).not.toBeInTheDocument()
+})
+
+it('opens the invoice that is pressed right after typing', async () => {
+  const router = await open()
+  await screen.findByRole('table')
+  let answer = () => {}
+  session = new Promise((resolve) => (answer = resolve))
+  await userEvent.type(field(), '1042')
+  await userEvent.click(screen.getByRole('link', { name: '1042' }))
+  // Longer than the wait after the last key
+  await act(() => new Promise((resolve) => setTimeout(resolve, 400)))
+  answer()
+  expect(await screen.findByRole('heading', { name: 'صفحة الفاتورة' })).toBeVisible()
+  expect(router.state.location.pathname).toBe('/invoices/12')
 })
 
 it('asks once after typing, and keeps the search in the address', async () => {
