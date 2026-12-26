@@ -6,6 +6,7 @@ import com.aljazeera.debts.invoices.InvoiceType;
 import com.aljazeera.debts.payments.PaymentDistribution.Open;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.HashSet;
@@ -19,6 +20,9 @@ import java.util.Optional;
 final class PaymentRules {
 
   private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/uuuu");
+
+  /** BR-11. A payment entered exactly this long ago is still a similar one. */
+  static final Duration SIMILAR_WITHIN = Duration.ofMinutes(5);
 
   private PaymentRules() {}
 
