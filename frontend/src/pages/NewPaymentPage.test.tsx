@@ -220,6 +220,14 @@ it('saves the typed amount once and shows the receipt', async () => {
   ])
 })
 
+it('offers the receipt of the saved payment to whoever may see payments', async () => {
+  await openForm()
+  await userEvent.type(field(AMOUNT), '50')
+  await save()
+  await click('تنزيل PDF للطباعة')
+  expect(asked.at(-1)).toBe('/api/payments/9/pdf')
+})
+
 it('fills in all that remains', async () => {
   answer = () => receipt('150.000', '0.000')
   await openForm()

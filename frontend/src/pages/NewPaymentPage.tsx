@@ -11,6 +11,7 @@ import { BackToAccount } from '../layout/BackToAccount.tsx'
 import { Page } from '../layout/Page.tsx'
 import { usePermission } from '../permissions.ts'
 import { CustomerPicker } from './CustomerPicker.tsx'
+import { PdfDownload } from './PdfDownload.tsx'
 import { PaymentForm, type PayingCustomer, type SavedPayment } from './PaymentForm.tsx'
 
 const PATH = '/payments/new'
@@ -137,6 +138,7 @@ type SavedMessageProps = { name: string; payment: SavedPayment; onAnother: () =>
 
 function SavedMessage({ name, payment, onAnother }: SavedMessageProps) {
   const canSeeDebtors = usePermission('CUSTOMERS:view')
+  const canPrint = usePermission('PAYMENTS:view')
   const box = useRef<HTMLDivElement>(null)
 
   // The button that saved is gone
@@ -162,6 +164,9 @@ function SavedMessage({ name, payment, onAnother }: SavedMessageProps) {
             <Button variant="secondary" onClick={onAnother}>
               تسجيل دفعة أخرى
             </Button>
+            {canPrint && (
+              <PdfDownload path={`/api/payments/${payment.id}/pdf`} variant="secondary" />
+            )}
           </div>
         </div>
       </Card>

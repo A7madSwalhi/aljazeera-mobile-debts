@@ -36,6 +36,7 @@ import {
   type Voided,
   type VoidedReceipt,
 } from './use-invoice.ts'
+import { PdfDownload } from './PdfDownload.tsx'
 import { VoidInvoice } from './VoidInvoice.tsx'
 
 /** One invoice: what was sold, what was paid, and what remains. */
@@ -50,7 +51,6 @@ function InvoiceView({ id }: { id: string }) {
   const { invoice, failure, reload } = useInvoice(id)
   const canPay = usePermission('PAYMENTS:create')
   const canEdit = usePermission('INVOICES:edit')
-  const canEditPayments = usePermission('PAYMENTS:edit')
   const isAdmin = usePermission('ADMIN')
   const navigate = useNavigate()
   const noticeBox = useRef<HTMLDivElement>(null)
@@ -132,7 +132,7 @@ function InvoiceView({ id }: { id: string }) {
         </>
       }
       action={
-        ((isOpen && canPay) || canVoid) && (
+        !voided && (
           <div className="flex flex-wrap gap-3">
             {isOpen && canPay && (
               <Link
@@ -157,6 +157,7 @@ function InvoiceView({ id }: { id: string }) {
                 {isOldDebt(invoice) ? 'إلغاء الدين' : 'إلغاء الفاتورة'}
               </Button>
             )}
+            <PdfDownload path={`/api/invoices/${invoice.id}/pdf`} variant="secondary" />
           </div>
         )
       }
@@ -212,7 +213,7 @@ function InvoiceView({ id }: { id: string }) {
             <LedgerTable
               caption="الدفعات"
               columns={
-                canEditPayments && payments.length > 0
+                payments.length > 0
                   ? [...paymentColumns, actionColumn(startChange)]
                   : paymentColumns
               }

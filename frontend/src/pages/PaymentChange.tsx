@@ -7,6 +7,7 @@ import { ReceiptNo } from '../components/MovementLine.tsx'
 import { usePermission } from '../permissions.ts'
 import { todayInShop } from '../shop-date.ts'
 import { CorrectPayment } from './CorrectPayment.tsx'
+import { PdfDownload } from './PdfDownload.tsx'
 import type { Payment } from './use-payment.ts'
 import { VoidPayment } from './VoidPayment.tsx'
 
@@ -24,8 +25,9 @@ export type Notice = { tone: 'ok' | 'warn'; text: ReactNode }
 
 type PaymentButtonsProps = { payment: Receipt; onStart: (change: PaymentChange) => void }
 
-/** For a payment that counts, and a user who may edit payments. */
+/** For a payment that counts. Whoever sees it may print it, and changing it has its own permission. */
 export function PaymentButtons({ payment, onStart }: PaymentButtonsProps) {
+  const canEdit = usePermission('PAYMENTS:edit')
   const isAdmin = usePermission('ADMIN')
   // For screen readers, which read the button without its row
   const name = <span className="sr-only">الإيصال R-{payment.receiptNo}</span>
@@ -41,8 +43,15 @@ export function PaymentButtons({ payment, onStart }: PaymentButtonsProps) {
   return (
     <div className="flex flex-wrap gap-2">
       {/* The replacement keeps the day, and a past day is for an ADMIN only (BR-17) */}
-      {(isAdmin || payment.paidAt >= todayInShop()) && button('correct', 'تصحيح')}
-      {button('void', 'إلغاء')}
+      {canEdit && (isAdmin || payment.paidAt >= todayInShop()) && button('correct', 'تصحيح')}
+      {canEdit && button('void', 'إلغاء')}
+      <PdfDownload
+        path={`/api/payments/${payment.id}/pdf`}
+        variant="secondary"
+        className={rowButton}
+      >
+        تنزيل PDF <span className="sr-only">للإيصال R-{payment.receiptNo}</span>
+      </PdfDownload>
     </div>
   )
 }

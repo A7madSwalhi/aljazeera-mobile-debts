@@ -22,7 +22,7 @@ import {
 } from '../report-filters.ts'
 import { useCurrentUser } from '../session.ts'
 import type { CustomerChoice } from './CustomerPicker.tsx'
-import { ReportDownload } from './ReportDownload.tsx'
+import { PdfDownload } from './PdfDownload.tsx'
 import { ReportFilterFields } from './ReportFilterFields.tsx'
 import { ReportInvoices } from './ReportInvoices.tsx'
 import { ReportTable, ReportTotals, type Report } from './ReportTable.tsx'
@@ -97,10 +97,11 @@ export function ReportsPage({ title }: { title: string }) {
       title={title}
       action={
         isAllowed && (
-          <ReportDownload
+          <PdfDownload
             // Other filters are another file, and what is said about this one is over
             key={pdf}
             path={pdf}
+            align="end"
             // Only what the page shows: not while a number is typed or the answer is on its way
             disabled={
               shown?.search !== search ||
