@@ -44,7 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
  * Selling on credit (UC-04). Everything is saved in one transaction or nothing is (NFR-02). It
  * locks the customer, then the request key, then the products by their number, always in this
  * order, so that two sales never wait for each other. A first payment (FR-05) is part of the same
- * transaction, and its request key is the key of the invoice.
+ * transaction, and its request key is the key of the invoice. So is the end of its draft (BR-26).
  */
 @Service
 class InvoiceService {
@@ -108,6 +108,7 @@ class InvoiceService {
   private final ProductRepository products;
   private final PaymentRepository payments;
   private final PaymentRecorder paymentRecorder;
+  private final InvoiceDraftService drafts;
   private final AuditService auditService;
   private final EntityManager entityManager;
   private final Clock clock;
@@ -119,6 +120,7 @@ class InvoiceService {
       ProductRepository products,
       PaymentRepository payments,
       PaymentRecorder paymentRecorder,
+      InvoiceDraftService drafts,
       AuditService auditService,
       EntityManager entityManager,
       Clock clock) {
@@ -128,6 +130,7 @@ class InvoiceService {
     this.products = products;
     this.payments = payments;
     this.paymentRecorder = paymentRecorder;
+    this.drafts = drafts;
     this.auditService = auditService;
     this.entityManager = entityManager;
     this.clock = clock;
@@ -199,6 +202,8 @@ class InvoiceService {
         AuditValues.none(),
         describeNew(invoice, saved));
     Optional<Payment> firstPayment = typed.firstPayment().map(paid -> savePayment(invoice, paid));
+    // It was filled from a draft with the same key, which is finished now
+    drafts.complete(actor, invoice);
     return new Saved(invoice, firstPayment, true);
   }
 

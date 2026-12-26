@@ -7,6 +7,8 @@ public enum AuditEntityType {
   PRODUCT,
   /** Also an opening balance: its type field is OPENING_BALANCE. */
   INVOICE,
+  /** An invoice that is not finished. Only its user and an ADMIN read these lines (BR-26). */
+  INVOICE_DRAFT,
   PAYMENT,
   /** Also logins and passwords. */
   USER,

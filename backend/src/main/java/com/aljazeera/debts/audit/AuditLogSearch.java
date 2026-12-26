@@ -50,7 +50,10 @@ class AuditLogSearch {
   private static final List<String> SEARCHED_LISTS =
       List.of("$.items[*].description", "$.allocations[*].invoiceNo");
 
-  /** What the log is about, by its present name or number. A deleted category has only its log. */
+  /**
+   * What the log is about, by its present name or number. A deleted category and a draft have only
+   * their log.
+   */
   private static final String MATCHING_SUBJECTS =
       """
       SELECT 'CUSTOMER' AS type, id FROM customers WHERE %1$s
@@ -63,6 +66,8 @@ class AuditLogSearch {
         WHERE %5$s OR customer_id IN (SELECT id FROM customers WHERE %1$s)
       UNION ALL SELECT 'PAYMENT', id FROM payments
         WHERE %6$s OR customer_id IN (SELECT id FROM customers WHERE %1$s)
+      UNION ALL SELECT 'INVOICE_DRAFT', entity_id FROM audit_logs
+        WHERE entity_type = 'INVOICE_DRAFT' AND (%7$s OR %8$s)
       """
           .formatted(
               contains("full_name"),
@@ -71,7 +76,9 @@ class AuditLogSearch {
               contains("username"),
               contains("invoice_no::text"),
               // As the receipt is shown and printed
-              contains("'R-' || receipt_no"));
+              contains("'R-' || receipt_no"),
+              contains("new_values ->> 'customerName'"),
+              contains("old_values ->> 'customerName'"));
 
   private static final String MATCHES =
       """
@@ -99,7 +106,10 @@ class AuditLogSearch {
       SELECT a.id, a.created_at, a.action, a.entity_type, a.entity_id, a.old_values, a.new_values,
              a.user_id, actor.full_name AS actor_name,
              coalesce(i.invoice_no, p.receipt_no) AS number,
-             coalesce(c.full_name, product.name, category.name, u.full_name, deleted.name) AS name,
+             coalesce(c.full_name, product.name, category.name, u.full_name, deleted.name,
+               CASE WHEN a.entity_type = 'INVOICE_DRAFT' THEN
+                 coalesce(a.new_values ->> 'customerName', a.old_values ->> 'customerName',
+                   draft.name) END) AS name,
              u.username, i.type AS invoice_type
       FROM audit_logs a
       LEFT JOIN users actor ON actor.id = a.user_id
@@ -116,6 +126,13 @@ class AuditLogSearch {
         WHERE a.entity_type = 'CATEGORY' AND d.entity_type = 'CATEGORY'
           AND d.entity_id = a.entity_id AND d.action = 'DELETE'
         LIMIT 1) deleted ON true
+      LEFT JOIN LATERAL (
+        SELECT coalesce(d.new_values ->> 'customerName', d.old_values ->> 'customerName') AS name
+        FROM audit_logs d
+        WHERE a.entity_type = 'INVOICE_DRAFT' AND d.entity_type = 'INVOICE_DRAFT'
+          AND d.entity_id = a.entity_id AND d.id < a.id
+          AND (jsonb_exists(d.new_values, 'customerName') OR jsonb_exists(d.old_values, 'customerName'))
+        ORDER BY d.id DESC LIMIT 1) draft ON true
       WHERE a.id IN (:ids)
       ORDER BY a.created_at DESC, a.id DESC
       """;
@@ -136,9 +153,15 @@ class AuditLogSearch {
    * @param action null for every action
    * @param day in the shop, or null for every day
    * @param types what the reader may see
+   * @param draftsOf the drafts of others are not shown to this reader (BR-26). Null for all of them
    */
   record Filter(
-      String q, Long userId, AuditAction action, LocalDate day, Set<AuditEntityType> types) {}
+      String q,
+      Long userId,
+      AuditAction action,
+      LocalDate day,
+      Set<AuditEntityType> types,
+      Long draftsOf) {}
 
   /** The newest first. */
   @Transactional(readOnly = true)
@@ -146,6 +169,10 @@ class AuditLogSearch {
     List<String> conditions = new ArrayList<>(List.of("a.entity_type IN (:types)"));
     Map<String, Object> values = new HashMap<>();
     values.put("types", filter.types().stream().map(Enum::name).toList());
+    if (filter.draftsOf() != null) {
+      conditions.add("(a.entity_type <> 'INVOICE_DRAFT' OR a.user_id = :draftsOf)");
+      values.put("draftsOf", filter.draftsOf());
+    }
     if (filter.userId() != null) {
       conditions.add("a.user_id = :userId");
       values.put("userId", filter.userId());
