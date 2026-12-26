@@ -467,6 +467,24 @@ class OpeningBalanceIT {
     keyUsed(add(customer, debt(key, "40", "2025-03-10", null)));
   }
 
+  @Test
+  void aSaleWithTheKeyOfAnOldDebtIsRefused() throws Exception {
+    String key = key();
+    add(customer, debt(key, "40", TODAY, null)).andExpect(status().isCreated());
+    String sale =
+        """
+        {"requestKey": "%s", "customerId": %d, "items": [
+          {"productId": %d, "quantity": 1, "unitPrice": "40"}]}
+        """
+            .formatted(
+                key, customer, jdbc.queryForObject("SELECT min(id) FROM products", Long.class));
+    perform(post("/api/invoices").content(sale), admin)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("REQUEST_KEY_USED"));
+    assertThat(count("invoices")).isEqualTo(1);
+    assertThat(count("invoice_items")).isZero();
+  }
+
   // ---- at the same moment
 
   @Test
