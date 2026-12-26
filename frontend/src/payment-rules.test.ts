@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest'
-import { balanceAfter, checkPaymentAmount, checkPaymentDate } from './payment-rules.ts'
+import {
+  balanceAfter,
+  checkPaymentAmount,
+  checkPaymentDate,
+  distribute,
+  minutesAgo,
+  totalRemaining,
+  type OpenInvoice,
+} from './payment-rules.ts'
 
 const NOT_AN_AMOUNT = 'أدخل مبلغًا أكبر من صفر، بثلاث منازل عشرية كحد أقصى'
 
@@ -31,10 +39,80 @@ it.each([
   expect(balanceAfter(typed, remaining)).toBe(after)
 })
 
+// TC-28
+it('names the chosen invoices when the amount is too large for them', () => {
+  expect(checkPaymentAmount('110', '110.000', true)).toBeUndefined()
+  expect(checkPaymentAmount('120', '110.000', true)).toBe(
+    'المبلغ أكبر من المتبقي على الفواتير المختارة، وهو 110.000 د.أ',
+  )
+  // The rest of the debt stays, also while the amount is wrong
+  expect(balanceAfter('50', '150.000', '110.000')).toBe('100.000')
+  expect(balanceAfter('120', '150.000', '110.000')).toBe('150.000')
+})
+
+const open = (id: number, remaining: string): OpenInvoice => ({
+  id,
+  invoiceNo: 1000 + id,
+  type: 'SALE',
+  invoiceDate: '2026-12-01',
+  remaining,
+})
+
+// The same cases as PaymentDistributionTest.java
+it.each<[string, string[], [number, string][]]>([
+  [
+    '50',
+    ['40.000', '110.000'],
+    [
+      [1, '40.000'],
+      [2, '10.000'],
+    ],
+  ],
+  ['40', ['40.000', '110.000'], [[1, '40.000']]],
+  ['٠٫٠٠١', ['40.000'], [[1, '0.001']]],
+  [
+    '150',
+    ['40.000', '110.000'],
+    [
+      [1, '40.000'],
+      [2, '110.000'],
+    ],
+  ],
+  [
+    '0.3',
+    ['0.100', '0.200'],
+    [
+      [1, '0.100'],
+      [2, '0.200'],
+    ],
+  ],
+  ['151', ['40.000', '110.000'], []],
+  ['', ['40.000'], []],
+  ['5', [], []],
+])('distributes %s over %j', (typed, remaining, shares) => {
+  const invoices = remaining.map((amount, index) => open(index + 1, amount))
+  expect([...distribute(typed, invoices)]).toEqual(shares)
+})
+
+it('adds up what remains without a floating point number', () => {
+  expect(totalRemaining([])).toBe('0.000')
+  expect(totalRemaining([open(1, '0.100'), open(2, '0.200')])).toBe('0.300')
+})
+
 it('needs a day that is not in the future', () => {
   expect(checkPaymentDate('2026-12-26', '2026-12-26')).toBeUndefined()
   expect(checkPaymentDate('', '2026-12-26')).toBe('اختر تاريخ الدفعة')
   expect(checkPaymentDate('2026-12-27', '2026-12-26')).toBe(
     'تاريخ الدفعة لا يمكن أن يكون في المستقبل',
   )
+})
+
+it.each([
+  [0, 'قبل أقل من دقيقة'],
+  [1, 'قبل دقيقة'],
+  [2, 'قبل دقيقتين'],
+  [3, 'قبل 3 دقائق'],
+  [5, 'قبل 5 دقائق'],
+])('says %s minutes in words', (minutes, words) => {
+  expect(minutesAgo(minutes)).toBe(words)
 })

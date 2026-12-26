@@ -93,6 +93,7 @@ class AccessIT {
       POST /api/invoices/{id}/void INVOICES_EDIT
       POST /api/invoices/{id}/correct INVOICES_EDIT
       POST /api/payments          PAYMENTS_CREATE
+      POST /api/payments/preview  PAYMENTS_CREATE
       GET  /api/payments/{id}     PAYMENTS_VIEW
       GET  /api/payments/customers PAYMENTS_CREATE
       GET  /api/payments/customers/{id} PAYMENTS_CREATE

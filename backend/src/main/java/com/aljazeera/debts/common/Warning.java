@@ -8,5 +8,7 @@ public enum Warning {
   /** Another customer has the same phone. */
   DUPLICATE_PHONE,
   /** A product is sold for more or less than its current price (BR-18). */
-  PRICE_DIFFERS
+  PRICE_DIFFERS,
+  /** The customer paid the same amount a few minutes ago (BR-11). */
+  SIMILAR_PAYMENT
 }

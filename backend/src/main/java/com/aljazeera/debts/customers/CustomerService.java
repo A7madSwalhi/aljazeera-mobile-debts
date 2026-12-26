@@ -11,6 +11,7 @@ import com.aljazeera.debts.common.FieldErrors;
 import com.aljazeera.debts.common.PageView;
 import com.aljazeera.debts.common.TypedText;
 import com.aljazeera.debts.common.Warning;
+import com.aljazeera.debts.customers.PayingCustomer.OpenInvoice;
 import com.aljazeera.debts.invoices.Invoice;
 import com.aljazeera.debts.invoices.InvoiceBalanceRepository;
 import com.aljazeera.debts.invoices.OpeningBalanceRequest;
@@ -18,6 +19,7 @@ import com.aljazeera.debts.invoices.OpeningBalanceService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.springframework.http.HttpStatus;
@@ -96,10 +98,17 @@ class CustomerService {
             PageView.request(page, size)));
   }
 
+  /** What remains is added up from the same invoices, so that the two always agree. */
   @Transactional(readOnly = true)
-  PayingCustomer findPaying(Long id) {
+  PayingCustomer findPaying(Long id, boolean withInvoices) {
     Customer customer = customers.findById(id).orElseThrow(CustomerService::notFound);
-    return new PayingCustomer(id, customer.getFullName(), balances.customerBalance(id));
+    List<OpenInvoice> open =
+        balances.findOpenByCustomerId(id).stream().map(OpenInvoice::of).toList();
+    return new PayingCustomer(
+        id,
+        customer.getFullName(),
+        open.stream().map(OpenInvoice::remaining).reduce(BigDecimal.ZERO, BigDecimal::add),
+        withInvoices ? open : null);
   }
 
   /** Both the customer and the old debt are saved, or neither is. */

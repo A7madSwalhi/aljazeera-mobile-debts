@@ -1,7 +1,7 @@
-import type { ComponentProps } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 
 type CheckboxProps = Omit<ComponentProps<'input'>, 'type' | 'onChange' | 'checked'> & {
-  label: string
+  label: ReactNode
   /** Keeps the label for screen readers only, for example in a table with a header. */
   hideLabel?: boolean
   checked: boolean

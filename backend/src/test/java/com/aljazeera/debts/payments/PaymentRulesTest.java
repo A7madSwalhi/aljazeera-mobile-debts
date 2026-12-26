@@ -6,6 +6,7 @@ import com.aljazeera.debts.invoices.InvoiceType;
 import com.aljazeera.debts.payments.PaymentDistribution.Open;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -31,9 +32,26 @@ class PaymentRulesTest {
   @Test
   void theRemainingAmountIsTheMost() {
     BigDecimal remaining = new BigDecimal("150.0");
-    assertThat(PaymentRules.checkRemaining(new BigDecimal("150"), remaining)).isEmpty();
-    assertThat(PaymentRules.checkRemaining(new BigDecimal("150.001"), remaining))
+    assertThat(PaymentRules.checkRemaining(new BigDecimal("150"), remaining, false)).isEmpty();
+    assertThat(PaymentRules.checkRemaining(new BigDecimal("150.001"), remaining, false))
         .contains("المبلغ أكبر من المتبقي على الزبون، وهو 150.000 د.أ");
+  }
+
+  /** TC-28 */
+  @Test
+  void whatRemainsOnTheChosenInvoicesIsTheMost() {
+    BigDecimal remaining = new BigDecimal("110");
+    assertThat(PaymentRules.checkRemaining(new BigDecimal("110"), remaining, true)).isEmpty();
+    assertThat(PaymentRules.checkRemaining(new BigDecimal("120"), remaining, true))
+        .contains("المبلغ أكبر من المتبقي على الفواتير المختارة، وهو 110.000 د.أ");
+  }
+
+  @Test
+  void aChoiceIsOfDifferentInvoices() {
+    assertThat(PaymentRules.checkChoice(List.of(1L, 2L))).isEmpty();
+    assertThat(PaymentRules.checkChoice(List.of())).contains("اختر فاتورة واحدة على الأقل");
+    assertThat(PaymentRules.checkChoice(List.of(1L, 2L, 1L)))
+        .contains("اختيرت الفاتورة نفسها أكثر من مرة");
   }
 
   @Test

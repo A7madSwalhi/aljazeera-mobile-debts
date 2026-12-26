@@ -1,12 +1,16 @@
 package com.aljazeera.debts.payments;
 
 import com.aljazeera.debts.common.TypedAmount;
+import com.aljazeera.debts.invoices.Invoice;
 import com.aljazeera.debts.invoices.InvoiceType;
 import com.aljazeera.debts.payments.PaymentDistribution.Open;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -17,6 +21,9 @@ final class PaymentRules {
 
   private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/uuuu");
 
+  /** BR-11. A payment entered exactly this long ago is still a similar one. */
+  static final Duration SIMILAR_WITHIN = Duration.ofMinutes(5);
+
   private PaymentRules() {}
 
   static Optional<String> checkAmount(String typed) {
@@ -25,13 +32,41 @@ final class PaymentRules {
         : Optional.of("أدخل مبلغًا أكبر من صفر، بثلاث منازل عشرية كحد أقصى");
   }
 
-  /** BR-04 */
-  static Optional<String> checkRemaining(BigDecimal amount, BigDecimal remaining) {
+  /** BR-19 */
+  static Optional<String> checkChoice(List<Long> invoiceIds) {
+    if (invoiceIds.isEmpty()) {
+      return Optional.of("اختر فاتورة واحدة على الأقل");
+    }
+    return new HashSet<>(invoiceIds).size() < invoiceIds.size()
+        ? Optional.of("اختيرت الفاتورة نفسها أكثر من مرة")
+        : Optional.empty();
+  }
+
+  /** Why a chosen invoice of this customer cannot be paid. */
+  static String notOpen(Invoice invoice) {
+    boolean isOldDebt = invoice.getType() == InvoiceType.OPENING_BALANCE;
+    String state =
+        invoice.getVoidedAt() != null
+            ? (isOldDebt ? "ملغى" : "ملغاة")
+            : (isOldDebt ? "مسدد" : "مسددة");
+    return "%s %d %s. راجع اختيارك"
+        .formatted(nameOf(invoice.getType()), invoice.getInvoiceNo(), state);
+  }
+
+  /**
+   * BR-04, and BR-19 for chosen invoices.
+   *
+   * @param remaining on what may be paid
+   */
+  static Optional<String> checkRemaining(
+      BigDecimal amount, BigDecimal remaining, boolean isChosen) {
     return amount.compareTo(remaining) <= 0
         ? Optional.empty()
         : Optional.of(
-            "المبلغ أكبر من المتبقي على الزبون، وهو %s د.أ"
-                .formatted(remaining.setScale(3, RoundingMode.UNNECESSARY).toPlainString()));
+            "المبلغ أكبر من المتبقي على %s، وهو %s د.أ"
+                .formatted(
+                    isChosen ? "الفواتير المختارة" : "الزبون",
+                    remaining.setScale(3, RoundingMode.UNNECESSARY).toPlainString()));
   }
 
   /** BR-15 */

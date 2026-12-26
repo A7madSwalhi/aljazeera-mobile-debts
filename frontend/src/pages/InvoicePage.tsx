@@ -110,7 +110,7 @@ function InvoiceView({ id }: { id: string }) {
           <div className="flex flex-wrap gap-3">
             {isOpen && canPay && (
               <Link
-                to={`/payments/new?customer=${invoice.customerId}`}
+                to={`/payments/new?customer=${invoice.customerId}&invoice=${invoice.id}`}
                 className={buttonClass('primary', 'hover:text-paper')}
               >
                 تسجيل دفعة
