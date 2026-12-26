@@ -9,6 +9,9 @@ public interface InvoiceRepository extends BaseRepository<Invoice, Long> {
 
   Optional<Invoice> findByRequestKey(UUID requestKey);
 
+  /** The invoice that corrected this one. */
+  Optional<Invoice> findByReplacesId(Long invoiceId);
+
   /**
    * Until the transaction ends, everyone else who asks for the same key waits. A key that is not
    * saved yet has no row to lock, and the customer may differ, so this is a lock on the text. Look

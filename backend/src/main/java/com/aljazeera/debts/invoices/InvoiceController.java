@@ -7,6 +7,8 @@ import com.aljazeera.debts.invoices.InvoiceService.Saved;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -18,9 +20,18 @@ import org.springframework.web.bind.annotation.RestController;
 class InvoiceController {
 
   private final InvoiceService invoices;
+  private final InvoiceDetailsService details;
 
-  InvoiceController(InvoiceService invoices) {
+  InvoiceController(InvoiceService invoices, InvoiceDetailsService details) {
     this.invoices = invoices;
+    this.details = details;
+  }
+
+  /** Without what the user may not see: the payments, and the categories of the products. */
+  @GetMapping("/{id}")
+  @Access(Permission.INVOICES_VIEW)
+  InvoiceDetails read(@PathVariable Long id, @AuthenticationPrincipal CurrentUser user) {
+    return details.read(id, user);
   }
 
   /** 201 for a new invoice, and 200 when the same request had saved it before (NFR-08). */
