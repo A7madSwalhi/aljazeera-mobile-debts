@@ -26,7 +26,13 @@ export type Customer = {
 }
 
 /** Named as in the errors of the server. */
-type FieldName = 'fullName' | 'phone' | 'address' | 'openingBalance.amount' | 'openingBalance.date'
+type FieldName =
+  | 'fullName'
+  | 'phone'
+  | 'address'
+  | 'openingBalance.amount'
+  | 'openingBalance.date'
+  | 'openingBalance.notes'
 type Errors = Partial<Record<FieldName, string>>
 
 type CustomerFormProps = {
@@ -61,6 +67,7 @@ export function CustomerForm({
     address: customer?.address ?? '',
     'openingBalance.amount': '',
     'openingBalance.date': '',
+    'openingBalance.notes': '',
   })
   const [errors, setErrors] = useState<Errors>({})
   const [failure, setFailure] = useState('')
@@ -104,13 +111,15 @@ export function CustomerForm({
     if (saving.current) return
     const debtAmount = values['openingBalance.amount']
     const debtDate = values['openingBalance.date']
-    const debtErrors = checkOptionalDebt(debtAmount, debtDate)
+    const debtNotes = values['openingBalance.notes']
+    const debtErrors = checkOptionalDebt(debtAmount, debtDate, debtNotes)
     const found: Errors = {
       fullName: checkCustomerName(values.fullName),
       phone: checkPhone(values.phone),
       address: checkAddress(values.address),
       'openingBalance.amount': debtErrors.amount,
       'openingBalance.date': debtErrors.date,
+      'openingBalance.notes': debtErrors.notes,
     }
     setFailure('')
     showErrors(found)
@@ -124,7 +133,12 @@ export function CustomerForm({
       confirmed: warning ? [warning.name] : [],
       // Left out of the request without a debt
       openingBalance: debtAmount.trim()
-        ? { requestKey, amount: toAmountText(debtAmount), date: debtDate, notes: null }
+        ? {
+            requestKey,
+            amount: toAmountText(debtAmount),
+            date: debtDate,
+            notes: debtNotes.trim() || null,
+          }
         : undefined,
     }
     await request(async () => {
@@ -180,6 +194,11 @@ export function CustomerForm({
                 type="date"
                 max={todayInShop()}
                 {...field('openingBalance.date')}
+              />
+              <Field
+                label="ملاحظة (اختياري)"
+                placeholder="مثال: صفحة 12 في الدفتر"
+                {...field('openingBalance.notes')}
               />
             </>
           )}

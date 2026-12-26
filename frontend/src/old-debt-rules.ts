@@ -24,14 +24,17 @@ export function checkDebtNotes(notes: string) {
 }
 
 /**
- * The two fields beside a new customer, who may have no old debt. A date without an amount is a
- * mistake, or what was typed would be lost silently.
+ * The three fields beside a new customer, who may have no old debt. A date or a note without an
+ * amount is a mistake, or what was typed would be lost silently.
  */
-export function checkOptionalDebt(amount: string, date: string) {
+export function checkOptionalDebt(amount: string, date: string, notes: string) {
   if (amount.trim() === '')
-    return date === '' ? {} : { amount: 'أدخل مبلغ الدين القديم، أو امسح تاريخه' }
+    return date === '' && notes.trim() === ''
+      ? {}
+      : { amount: 'أدخل مبلغ الدين القديم، أو امسح تاريخه وملاحظته' }
   return {
     amount: checkDebtAmount(amount) && 'أدخل دينًا قديمًا أكبر من صفر، أو اترك الحقل فارغًا',
     date: checkDebtDate(date),
+    notes: checkDebtNotes(notes),
   }
 }

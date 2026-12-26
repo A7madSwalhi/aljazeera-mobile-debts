@@ -432,6 +432,7 @@ function custom(permission: string): CurrentUser {
 const KEY = expect.stringMatching(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
 const DEBT = 'دين قديم من الدفتر (اختياري)'
 const DEBT_DATE = 'تاريخ الدين القديم'
+const NOTE = 'ملاحظة (اختياري)'
 const setDate = (label: string, value: string) =>
   fireEvent.change(field(label), { target: { value } })
 const keys = () =>
@@ -445,6 +446,7 @@ it('adds a customer with an old debt in one request', async () => {
   await fillNew()
   await userEvent.type(field(DEBT), '٤٠٫٥')
   setDate(DEBT_DATE, '2025-03-10')
+  await userEvent.type(field(NOTE), ' صفحة 12 ')
   await save()
   expect(await screen.findByText('أُضيف أحمد النمر')).toBeInTheDocument()
   expect(sent).toEqual([
@@ -456,7 +458,7 @@ it('adds a customer with an old debt in one request', async () => {
         phone: '0790000103',
         address: null,
         confirmed: [],
-        openingBalance: { requestKey: KEY, amount: '40.5', date: '2025-03-10', notes: null },
+        openingBalance: { requestKey: KEY, amount: '40.5', date: '2025-03-10', notes: 'صفحة 12' },
       },
     },
   ])
@@ -468,7 +470,12 @@ it('checks the old debt of a new customer before sending', async () => {
   setDate(DEBT_DATE, '2025-03-10')
   await save()
   expect(field(DEBT)).toHaveFocus()
-  expect(field(DEBT)).toHaveAccessibleDescription('أدخل مبلغ الدين القديم، أو امسح تاريخه')
+  const missing = 'أدخل مبلغ الدين القديم، أو امسح تاريخه وملاحظته'
+  expect(field(DEBT)).toHaveAccessibleDescription(missing)
+  setDate(DEBT_DATE, '')
+  await userEvent.type(field(NOTE), 'صفحة 12')
+  await save()
+  expect(field(DEBT)).toHaveAccessibleDescription(missing)
   await userEvent.type(field(DEBT), '40')
   setDate(DEBT_DATE, '')
   await save()
@@ -495,8 +502,20 @@ it('keeps the key of a new customer with a debt over a warning and a lost answer
   expect(new Set(keys()).size).toBe(1)
 })
 
-it('shows the refusal of the server under the old debt of a new customer', async () => {
-  const errors = { 'openingBalance.date': 'تاريخ الدين لا يمكن أن يكون في المستقبل' }
+it('does not ask for a note', async () => {
+  await open()
+  await fillNew()
+  await userEvent.type(field(DEBT), '40')
+  setDate(DEBT_DATE, '2025-03-10')
+  await save()
+  expect(await screen.findByText('أُضيف أحمد النمر')).toBeInTheDocument()
+  expect(sent[0].body).toMatchObject({ openingBalance: { notes: null } })
+})
+
+it.each([
+  [DEBT_DATE, { 'openingBalance.date': 'تاريخ الدين لا يمكن أن يكون في المستقبل' }],
+  [NOTE, { 'openingBalance.notes': 'الملاحظة 500 حرف على الأكثر' }],
+])('shows the refusal of the server under its field: %s', async (label, errors) => {
   changeAnswer = () =>
     Response.json({ code: 'VALIDATION_FAILED', detail: 'x', errors }, { status: 422 })
   await open()
@@ -504,8 +523,8 @@ it('shows the refusal of the server under the old debt of a new customer', async
   await userEvent.type(field(DEBT), '40')
   setDate(DEBT_DATE, '2025-03-10')
   await save()
-  await waitFor(() => expect(field(DEBT_DATE)).toHaveFocus())
-  expect(field(DEBT_DATE)).toHaveAccessibleDescription(errors['openingBalance.date'])
+  await waitFor(() => expect(field(label)).toHaveFocus())
+  expect(field(label)).toHaveAccessibleDescription(Object.values(errors)[0])
   expect(screen.queryByText('x')).not.toBeInTheDocument()
 })
 
@@ -601,6 +620,7 @@ it('hides the old debts from everyone but an ADMIN', async () => {
   await click('إضافة زبون')
   expect(screen.queryByLabelText(DEBT)).not.toBeInTheDocument()
   expect(screen.queryByLabelText(DEBT_DATE)).not.toBeInTheDocument()
+  expect(screen.queryByLabelText(NOTE)).not.toBeInTheDocument()
 })
 
 it('has no old debt in the form that edits a customer', async () => {

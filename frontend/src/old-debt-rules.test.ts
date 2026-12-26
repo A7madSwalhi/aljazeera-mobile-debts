@@ -30,9 +30,11 @@ it('checks the length of the note', () => {
 })
 
 it('lets a new customer have no old debt, but not a half of one', () => {
-  expect(checkOptionalDebt(' ', '')).toEqual({})
-  expect(checkOptionalDebt('', '2025-03-10').amount).toMatch(/امسح تاريخه/)
-  expect(checkOptionalDebt('0', '2025-03-10').amount).toMatch(/اترك الحقل فارغًا/)
-  expect(checkOptionalDebt('40', '').date).toBe('اختر تاريخ الدين')
-  expect(Object.values(checkOptionalDebt('40', '2025-03-10')).some(Boolean)).toBe(false)
+  expect(checkOptionalDebt(' ', '', ' ')).toEqual({})
+  expect(checkOptionalDebt('', '2025-03-10', '').amount).toMatch(/امسح تاريخه وملاحظته/)
+  expect(checkOptionalDebt('', '', 'صفحة 12').amount).toMatch(/امسح تاريخه وملاحظته/)
+  expect(checkOptionalDebt('0', '2025-03-10', '').amount).toMatch(/اترك الحقل فارغًا/)
+  expect(checkOptionalDebt('40', '', '').date).toBe('اختر تاريخ الدين')
+  expect(checkOptionalDebt('40', '2025-03-10', 'ص'.repeat(501)).notes).toMatch(/500 حرف/)
+  expect(Object.values(checkOptionalDebt('40', '2025-03-10', '')).some(Boolean)).toBe(false)
 })
