@@ -18,13 +18,21 @@ type LedgerTableProps<Row> = {
   columns: readonly LedgerColumn<Row>[]
   rows: readonly Row[]
   rowKey: (row: Row) => string | number
+  /** For the table itself, such as a smaller least width beside another card. */
+  className?: string
 }
 
 /**
  * Roles are written out because the card layout changes `display`,
  * and browsers then stop exposing the table to screen readers.
  */
-export function LedgerTable<Row>({ caption, columns, rows, rowKey }: LedgerTableProps<Row>) {
+export function LedgerTable<Row>({
+  caption,
+  columns,
+  rows,
+  rowKey,
+  className = '',
+}: LedgerTableProps<Row>) {
   const scroller = useRef<HTMLDivElement>(null)
   const scrolls = useOverflowsInline(scroller)
 
@@ -35,7 +43,7 @@ export function LedgerTable<Row>({ caption, columns, rows, rowKey }: LedgerTable
       // The keyboard can only scroll what it can focus
       {...(scrolls && { tabIndex: 0, role: 'region', 'aria-label': caption })}
     >
-      <table role="table" aria-label={caption} className="ledger">
+      <table role="table" aria-label={caption} className={`ledger ${className}`}>
         <thead role="rowgroup">
           <tr role="row">
             {columns.map((column) => (

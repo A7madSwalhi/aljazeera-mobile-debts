@@ -1,0 +1,56 @@
+package com.aljazeera.debts.invoices;
+
+import com.aljazeera.debts.common.TypedAmount;
+import com.aljazeera.debts.common.TypedText;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.Optional;
+import java.util.regex.Pattern;
+
+/**
+ * What an invoice may contain. Every check returns the Arabic message of the problem, or empty. The
+ * page repeats them in frontend/src/invoice-rules.ts.
+ */
+final class InvoiceRules {
+
+  private static final Pattern WHOLE_NUMBER = Pattern.compile("[0-9]{1,10}");
+
+  /** What fits in numeric(12,3). */
+  private static final BigDecimal MAX_TOTAL = new BigDecimal("999999999.999");
+
+  private InvoiceRules() {}
+
+  /** Empty if the text is not a whole number from 1 to the largest that the column holds. */
+  static Optional<Integer> parseQuantity(String typed) {
+    String latin = TypedText.toLatinDigits(TypedText.clean(typed));
+    return WHOLE_NUMBER.matcher(latin).matches()
+        ? Optional.of(Long.parseLong(latin))
+            .filter(quantity -> quantity > 0 && quantity <= Integer.MAX_VALUE)
+            .map(Long::intValue)
+        : Optional.empty();
+  }
+
+  static Optional<String> checkQuantity(String typed) {
+    return parseQuantity(typed).isPresent()
+        ? Optional.empty()
+        : Optional.of("أدخل كمية صحيحة أكبر من صفر");
+  }
+
+  static Optional<String> checkUnitPrice(String typed) {
+    return TypedAmount.parsePositive(typed).isPresent()
+        ? Optional.empty()
+        : Optional.of("أدخل سعرًا أكبر من صفر، بثلاث منازل عشرية كحد أقصى");
+  }
+
+  static Optional<String> checkTotal(BigDecimal total) {
+    return total.compareTo(MAX_TOTAL) <= 0
+        ? Optional.empty()
+        : Optional.of("مجموع الفاتورة أكبر من 999999999.999 د.أ. راجع الكميات والأسعار");
+  }
+
+  static Optional<String> checkDueDate(LocalDate dueDate, LocalDate invoiceDate) {
+    return dueDate == null || !dueDate.isBefore(invoiceDate)
+        ? Optional.empty()
+        : Optional.of("تاريخ الاستحقاق لا يكون قبل تاريخ الفاتورة");
+  }
+}

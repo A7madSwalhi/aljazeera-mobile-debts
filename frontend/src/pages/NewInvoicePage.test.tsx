@@ -1,0 +1,408 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { APP_ROUTE, type CurrentUser } from '../session.ts'
+import { NewInvoicePage } from './NewInvoicePage.tsx'
+
+const sara = { id: 2, fullName: 'سارة حداد', phone: '0780000102' }
+const phone = { id: 26, name: 'Samsung Galaxy A17', defaultPrice: '199.000', active: true }
+const card = { id: 230, name: 'أورنج نص بنص 5 دينار', defaultPrice: '6.550', active: true }
+/** What the scanner reads. */
+const barcodes = new Map([
+  ['111', phone],
+  ['222', card],
+])
+
+const admin: CurrentUser = {
+  id: 1,
+  username: 'owner',
+  fullName: 'صاحب المحل',
+  role: 'ADMIN',
+  mustChangePassword: false,
+  permissions: [],
+}
+const seller: CurrentUser = {
+  ...admin,
+  role: 'CUSTOM',
+  permissions: ['INVOICES:view', 'INVOICES:create'],
+}
+
+type Body = {
+  requestKey: string
+  customerId: number
+  dueDate: string | null
+  items: { productId: number; quantity: number; unitPrice: string }[]
+}
+
+const fetchMock = vi.fn<typeof fetch>()
+const savedInvoice = () =>
+  Response.json({ id: 9, invoiceNo: 1043, totalAmount: '212.100' }, { status: 201 })
+const refusal = (status: number, code: string, detail: string, errors = {}) =>
+  Response.json({ status, code, detail, errors }, { status })
+/** The answer to the save. */
+let answer: () => Response | Promise<Response>
+/** Every invoice that was sent. */
+let sent: Body[]
+/** Every address that was read. */
+let asked: Set<string>
+
+beforeEach(() => {
+  // 11:00 in Amman. Only the date: the timers of the pickers stay real
+  vi.useFakeTimers({ now: new Date('2026-12-26T08:00:00Z'), toFake: ['Date'] })
+  sent = []
+  asked = new Set()
+  answer = savedInvoice
+  Element.prototype.scrollIntoView = () => {}
+  vi.stubGlobal('fetch', fetchMock)
+  fetchMock.mockImplementation(async (input, init) => {
+    const { pathname, searchParams } = new URL(String(input), 'http://shop')
+    if (pathname === '/api/auth/csrf')
+      return Response.json({ headerName: 'X-CSRF-TOKEN', token: 't' })
+    if (init?.method === 'POST' && pathname === '/api/customers')
+      return Response.json({ id: 7 }, { status: 201 })
+    if (init?.method === 'POST') {
+      sent.push(JSON.parse(String(init.body)))
+      return answer()
+    }
+    asked.add(pathname)
+    const scanned = barcodes.get(searchParams.get('barcode') ?? '')
+    const items = pathname.endsWith('/customers') ? [sara] : scanned ? [scanned] : []
+    return Response.json({ items, page: 0, size: 6, total: items.length })
+  })
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  fetchMock.mockReset()
+})
+
+async function open(user = admin) {
+  const router = createMemoryRouter(
+    [
+      {
+        id: APP_ROUTE,
+        loader: () => user,
+        element: (
+          <>
+            <Link to="/invoices/new">القائمة</Link>
+            <Outlet />
+          </>
+        ),
+        children: [
+          { path: '/invoices/new', element: <NewInvoicePage title="فاتورة جديدة" /> },
+          { path: '/', element: <p>المدينون</p> },
+        ],
+      },
+    ],
+    { initialEntries: ['/invoices/new'] },
+  )
+  render(<RouterProvider router={router} />)
+  await screen.findByRole('heading', { name: 'فاتورة جديدة' })
+}
+
+const button = (name: string | RegExp) => screen.getByRole('button', { name })
+const click = (name: string | RegExp) => userEvent.click(button(name))
+const field = (label: string | RegExp) => screen.getByLabelText<HTMLInputElement>(label)
+const customerField = () => screen.getByRole<HTMLInputElement>('combobox', { name: 'الزبون' })
+const productField = () => screen.getByRole<HTMLInputElement>('combobox', { name: 'أضف سلعة' })
+const review = () => click('مراجعة الفاتورة')
+const save = () => click('حفظ الفاتورة')
+const DUE = /تاريخ الاستحقاق/
+const setDue = (date: string) => fireEvent.change(field(DUE), { target: { value: date } })
+async function retype(label: string, text: string) {
+  await userEvent.clear(field(label))
+  if (text) await userEvent.type(field(label), text)
+}
+/** As a barcode scanner does. */
+async function scan(barcode: string) {
+  await userEvent.type(productField(), `${barcode}{Enter}`)
+  await waitFor(() => expect(productField()).toHaveValue(''))
+}
+async function chooseSara() {
+  await userEvent.type(customerField(), 'سارة')
+  await userEvent.click(await screen.findByRole('option', { name: /سارة/ }))
+}
+/** The invoice of the design: 199.000 and 2 × 6.550. */
+async function fill() {
+  await chooseSara()
+  await scan('111')
+  await scan('222')
+  await scan('222')
+}
+const QUANTITY = `كمية ${card.name}`
+const PRICE = `سعر ${phone.name}`
+
+it('adds the products with their prices, and one more piece for a second scan', async () => {
+  await open()
+  await fill()
+  expect(field(PRICE)).toHaveValue('199.000')
+  expect(field(QUANTITY)).toHaveValue('2')
+  const row = screen.getByRole('row', { name: /أورنج/ })
+  expect(within(row).getByText('13.100')).toBeInTheDocument()
+  expect(screen.getAllByText('212.100')).toHaveLength(2)
+})
+
+it('reviews the invoice, saves it once and shows its number', async () => {
+  await open()
+  await fill()
+  await retype(PRICE, '١٩٠٫٥')
+  await retype(QUANTITY, '٣')
+  setDue('2027-01-25')
+  await review()
+
+  const step = screen.getByRole('group', { name: 'تأكد من الفاتورة قبل الحفظ' })
+  expect(step).toHaveFocus()
+  expect(step).toHaveTextContent(
+    'سارة حداد، بتاريخ 26/12/2026، مجموع الفاتورة 210.150 د.أ، وتاريخ الاستحقاق 25/01/2027.',
+  )
+  expect(sent).toEqual([])
+
+  await userEvent.dblClick(button('حفظ الفاتورة'))
+  const message = (await screen.findByText('حُفظت الفاتورة 1043')).closest('[role=status]')
+  expect(message).toHaveFocus()
+  // The amount of the server, not of the page
+  expect(message).toHaveTextContent('أُضيف 212.100 د.أ إلى دين سارة حداد.')
+  expect(sent).toEqual([
+    {
+      requestKey: expect.stringMatching(/^[\da-f-]{36}$/),
+      customerId: 2,
+      dueDate: '2027-01-25',
+      items: [
+        { productId: 26, quantity: 1, unitPrice: '190.5' },
+        { productId: 230, quantity: 3, unitPrice: '6.550' },
+      ],
+    },
+  ])
+  await userEvent.click(screen.getByRole('link', { name: 'قائمة المدينين' }))
+  expect(await screen.findByText('المدينون')).toBeInTheDocument()
+})
+
+it('opens an empty form from the menu after a save, with another key', async () => {
+  await open()
+  for (const time of [1, 2]) {
+    await fill()
+    await review()
+    await save()
+    await screen.findByText('حُفظت الفاتورة 1043')
+    expect(sent).toHaveLength(time)
+    await userEvent.click(screen.getByRole('link', { name: 'القائمة' }))
+    await waitFor(() => expect(customerField()).toHaveValue(''))
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  }
+  expect(sent[1].requestKey).not.toBe(sent[0].requestKey)
+})
+
+it('keeps what was typed when the menu opens the same page', async () => {
+  await open()
+  await fill()
+  await userEvent.click(screen.getByRole('link', { name: 'القائمة' }))
+  await act(async () => {})
+  expect(field(QUANTITY)).toHaveValue('2')
+})
+
+// ---- mistakes
+
+it('shows every mistake at its field and goes to the first', async () => {
+  await open()
+  await review()
+  expect(screen.getByText('اختر الزبون')).toBeInTheDocument()
+  expect(screen.getByText('أضف سلعة واحدة على الأقل')).toBeInTheDocument()
+  expect(customerField()).toHaveFocus()
+
+  await fill()
+  expect(screen.queryByText('اختر الزبون')).not.toBeInTheDocument()
+  await retype(QUANTITY, '0')
+  await retype(PRICE, '')
+  setDue('2026-12-25')
+  expect(screen.getAllByText('...')).toHaveLength(4)
+  await review()
+  expect(field(PRICE)).toHaveAccessibleDescription(/أدخل سعرًا أكبر من صفر/)
+  expect(field(QUANTITY)).toHaveAccessibleDescription('أدخل كمية صحيحة أكبر من صفر')
+  expect(field(DUE)).toHaveAccessibleDescription('تاريخ الاستحقاق لا يكون قبل تاريخ الفاتورة')
+  expect(field(PRICE)).toHaveFocus()
+
+  await userEvent.type(field(PRICE), '1')
+  expect(field(PRICE)).not.toHaveAttribute('aria-invalid')
+  expect(field(QUANTITY)).toHaveAttribute('aria-invalid')
+  expect(sent).toEqual([])
+})
+
+it('does not take a half-typed due date for no date', async () => {
+  await open()
+  await fill()
+  Object.defineProperty(field(DUE), 'validity', { value: { badInput: true } })
+  await review()
+  expect(field(DUE)).toHaveAccessibleDescription('أكمل تاريخ الاستحقاق أو امسحه')
+})
+
+it('refuses a total that is too large', async () => {
+  await open()
+  await fill()
+  await retype(PRICE, '999999999.999')
+  await review()
+  expect(productField()).toHaveAccessibleDescription(/مجموع الفاتورة أكبر من/)
+  await click(`إزالة ${phone.name}`)
+  expect(productField()).not.toHaveAttribute('aria-invalid')
+})
+
+it('removes a line and goes back to the search', async () => {
+  await open()
+  await fill()
+  await click(`إزالة ${phone.name}`)
+  expect(screen.queryByText(phone.name)).not.toBeInTheDocument()
+  expect(productField()).toHaveFocus()
+  expect(screen.getAllByText('13.100')).toHaveLength(3)
+  await click(`إزالة ${card.name}`)
+  expect(screen.getByText('أضف سلعة واحدة على الأقل.')).toBeInTheDocument()
+})
+
+it('goes back from the review with everything typed', async () => {
+  await open()
+  await fill()
+  await review()
+  await click('تعديل')
+  expect(button('مراجعة الفاتورة')).toHaveFocus()
+  expect(customerField()).toHaveValue('سارة حداد، 0780000102')
+  expect(field(QUANTITY)).toHaveValue('2')
+})
+
+// ---- a new customer from inside the invoice
+
+it('adds a customer and chooses it, and the items stay', async () => {
+  await open()
+  await scan('111')
+  await click('زبون جديد')
+  await review()
+  expect(screen.getByRole('alert')).toHaveTextContent('احفظ الزبون الجديد أو اضغط "رجوع"')
+
+  await userEvent.type(field('اسم الزبون'), 'أحمد النمر')
+  await userEvent.type(field('رقم الهاتف'), '0790000107')
+  await click('حفظ الزبون')
+  await waitFor(() => expect(customerField()).toHaveValue('أحمد النمر، 0790000107'))
+  expect(customerField()).toHaveFocus()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+  await review()
+  await save()
+  await screen.findByText('حُفظت الفاتورة 1043')
+  expect(sent[0]).toMatchObject({ customerId: 7, items: [{ productId: 26 }] })
+})
+
+it('keeps the chosen customer when the new one is not saved', async () => {
+  await open()
+  await chooseSara()
+  await click('زبون جديد')
+  await click('رجوع')
+  expect(button('زبون جديد')).toHaveFocus()
+  expect(customerField()).toHaveValue('سارة حداد، 0780000102')
+})
+
+/** The lists of customers and products are closed to this user, so the page must not ask them. */
+it('sells for a user who may see neither the customers nor the products', async () => {
+  await open(seller)
+  expect(screen.queryByRole('button', { name: 'زبون جديد' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: /إدارة السلع/ })).not.toBeInTheDocument()
+  await fill()
+  await review()
+  await save()
+  await screen.findByText('حُفظت الفاتورة 1043')
+  expect(screen.queryByRole('link', { name: 'قائمة المدينين' })).not.toBeInTheDocument()
+  expect([...asked].sort()).toEqual(['/api/invoices/customers', '/api/invoices/products'])
+})
+
+it('opens the products in another tab, so that the invoice stays', async () => {
+  await open()
+  expect(screen.getByRole('link', { name: /إدارة السلع/ })).toHaveAttribute('target', '_blank')
+})
+
+// ---- a save that fails
+
+it('sends the same request again after a lost answer', async () => {
+  await open()
+  await fill()
+  await review()
+  answer = () => Promise.reject(new TypeError('Failed to fetch'))
+  await save()
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('تعذر الاتصال بالنظام')
+  expect(alert).toHaveTextContent('قد تكون الفاتورة حُفظت قبل الخطأ')
+  expect(button('حفظ الفاتورة')).toHaveFocus()
+
+  answer = () => Response.json({ id: 9, invoiceNo: 1043, totalAmount: '212.100' })
+  await save()
+  await screen.findByText('حُفظت الفاتورة 1043')
+  expect(sent).toHaveLength(2)
+  expect(sent[1]).toEqual(sent[0])
+})
+
+it('keeps the key after an edit, and offers a new invoice when it was saved before', async () => {
+  await open()
+  await fill()
+  await review()
+  answer = () => new Response('Bad gateway', { status: 502 })
+  await save()
+  expect(await screen.findByRole('alert')).toHaveTextContent('قد تكون الفاتورة حُفظت قبل الخطأ')
+
+  await click('تعديل')
+  await retype(QUANTITY, '1')
+  await review()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  const detail = 'حُفظت هذه الفاتورة سابقًا برقم 1043 وبمحتوى مختلف، ولم يُحفظ التعديل.'
+  answer = () => refusal(409, 'REQUEST_KEY_USED', detail)
+  await save()
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent(detail)
+  expect(alert).not.toHaveTextContent('قد تكون')
+  expect(sent[1].requestKey).toBe(sent[0].requestKey)
+
+  await click('بدء فاتورة جديدة')
+  expect(customerField()).toHaveValue('')
+  answer = savedInvoice
+  await fill()
+  await review()
+  await save()
+  await screen.findByText('حُفظت الفاتورة 1043')
+  expect(sent[2].requestKey).not.toBe(sent[0].requestKey)
+})
+
+it('shows a refusal of the server at its field, with everything typed', async () => {
+  await open()
+  await fill()
+  await review()
+  answer = () =>
+    refusal(422, 'VALIDATION_FAILED', 'راجع الحقول', {
+      'items[1].productId': 'هذه السلعة موقوفة. أزلها من الفاتورة',
+      customerId: 'هذا الزبون موقوف. فعّله أو اختر زبونًا آخر',
+    })
+  await save()
+  expect(await screen.findByText(/هذا الزبون موقوف/)).toBeInTheDocument()
+  expect(customerField()).toHaveFocus()
+  expect(customerField()).toHaveValue('سارة حداد، 0780000102')
+  const row = screen.getByRole('row', { name: /أورنج/ })
+  expect(within(row).getByText(/هذه السلعة موقوفة/)).toBeInTheDocument()
+
+  await click(`إزالة ${card.name}`)
+  expect(screen.queryByText(/هذه السلعة موقوفة/)).not.toBeInTheDocument()
+})
+
+it('goes to a stopped product when that is the only problem', async () => {
+  await open()
+  await fill()
+  await review()
+  answer = () =>
+    refusal(422, 'VALIDATION_FAILED', 'راجع الحقول', { 'items[0].productId': 'هذه السلعة موقوفة' })
+  await save()
+  await waitFor(() => expect(screen.getByText('هذه السلعة موقوفة')).toHaveFocus())
+})
+
+it('stays in the review after any other refusal', async () => {
+  await open()
+  await fill()
+  await review()
+  answer = () => refusal(403, 'ACCESS_DENIED', 'لا تملك صلاحية لهذه العملية.')
+  await save()
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent('لا تملك صلاحية لهذه العملية.')
+  expect(alert).not.toHaveTextContent('قد تكون')
+})

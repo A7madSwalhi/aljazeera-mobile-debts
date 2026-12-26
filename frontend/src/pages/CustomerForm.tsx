@@ -27,18 +27,19 @@ type Errors = Partial<Record<FieldName, string>>
 type CustomerFormProps = {
   /** Undefined for a new customer. */
   customer?: Customer
-  onSaved: (fullName: string) => void
-  /** The customer was deactivated or activated. */
-  onStatusChanged: () => void
-  onStatusRefused: () => void
+  /** As saved. A new customer has its number from the server. */
+  onSaved: (customer: Customer) => void
+  /** The customer was deactivated or activated. A new one has no status to change. */
+  onStatusChanged?: () => void
+  onStatusRefused?: () => void
   onClose: () => void
 }
 
 export function CustomerForm({
   customer,
   onSaved,
-  onStatusChanged,
-  onStatusRefused,
+  onStatusChanged = () => {},
+  onStatusRefused = () => {},
   onClose,
 }: CustomerFormProps) {
   const form = useRef<HTMLFormElement>(null)
@@ -107,10 +108,14 @@ export function CustomerForm({
     }
     await request(async () => {
       try {
-        await (customer
-          ? api.put(`/api/customers/${customer.id}`, body)
-          : api.post('/api/customers', body))
-        onSaved(fullName)
+        const details = { fullName, phone: body.phone, address: body.address }
+        if (customer) {
+          await api.put(`/api/customers/${customer.id}`, body)
+          onSaved({ ...customer, ...details })
+        } else {
+          const { id } = await api.post<{ id: number }>('/api/customers', body)
+          onSaved({ id, ...details, active: true, invoiceCount: 0, remaining: '0.000' })
+        }
       } catch (error) {
         if (!(error instanceof ApiError)) throw error
         if (error.warning) {

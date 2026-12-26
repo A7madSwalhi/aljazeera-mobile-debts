@@ -1,16 +1,15 @@
-package com.aljazeera.debts.auth;
+package com.aljazeera.debts.common;
 
-import com.aljazeera.debts.common.ClockConfiguration;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 
 /** Stands still until a test moves it. */
-final class MovableClock extends Clock {
+public final class MovableClock extends Clock {
 
-  volatile Instant now;
+  public volatile Instant now;
 
-  MovableClock(Instant now) {
+  public MovableClock(Instant now) {
     this.now = now;
   }
 

@@ -37,11 +37,12 @@ class CustomerController {
     return customers.search(q, active, page, size);
   }
 
+  /** The answer has the number, to choose the new customer in the invoice that added it. */
   @PostMapping
   @Access(Permission.CUSTOMERS_CREATE)
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  void create(@RequestBody CustomerRequest request, @AuthenticationPrincipal CurrentUser actor) {
-    customers.create(actor.id(), request);
+  @ResponseStatus(HttpStatus.CREATED)
+  Created create(@RequestBody CustomerRequest request, @AuthenticationPrincipal CurrentUser actor) {
+    return new Created(customers.create(actor.id(), request));
   }
 
   @PutMapping("/{id}")
@@ -63,6 +64,8 @@ class CustomerController {
       @AuthenticationPrincipal CurrentUser actor) {
     customers.changeStatus(actor.id(), id, request.active());
   }
+
+  record Created(Long id) {}
 
   record StatusRequest(boolean active) {}
 }

@@ -1,0 +1,15 @@
+/** As DD/MM/YYYY, whatever the zone and the language of the device. */
+const shopDay = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Amman',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+})
+
+const swap = (date: string, from: string, to: string) => date.split(from).reverse().join(to)
+
+/** Today in the shop as YYYY-MM-DD, like the dates of the API. The server decides with its own. */
+export const todayInShop = () => swap(shopDay.format(new Date()), '/', '-')
+
+/** 2026-12-25 as 25/12/2026. */
+export const formatDate = (date: string) => swap(date, '-', '/')
