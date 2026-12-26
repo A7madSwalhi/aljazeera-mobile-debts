@@ -247,6 +247,23 @@
 - الفعال فقط. الاستثناء الوحيد سلعة موقوفة طُلبت بـ `barcode`، وتعود مع `"active": false` لتظهر رسالة أنها موقوفة.
 - الزبائن مرتبون بالاسم وليس بالمتبقي، حتى لا يكشف الترتيب من عليه دين أكبر.
 
+صفحة الفاتورة، `GET /api/invoices/{id}`:
+
+```json
+{ "id": 12, "invoiceNo": 1036, "type": "SALE", "status": "PARTIALLY_PAID", "customerId": 5, "customerName": "محمد العلي", "invoiceDate": "2026-11-15", "dueDate": null, "notes": null, "totalAmount": "46.000", "paid": "20.000", "remaining": "26.000", "discountTotal": "4.000",
+  "items": [{ "id": 31, "description": "شاحن سريع", "category": "إكسسوارات", "quantity": 2, "unitPrice": "23.000", "listPrice": "25.000", "discount": "2.000", "lineTotal": "46.000" }],
+  "payments": [{ "id": 8, "receiptNo": 2094, "paidAt": "2026-12-25", "method": "CASH", "amount": "20.000", "remainingAfter": "26.000", "first": false }],
+  "voided": null }
+```
+
+- `status`: ‏`UNPAID` أو `PARTIALLY_PAID` أو `PAID` أو `VOIDED`. الحالة والمدفوع والمتبقي والخصم تُحسب عند القراءة، وكلها من لحظة واحدة.
+- `discount` للقطعة الواحدة، من سعري البند المحفوظين (BR-20)، و`null` إذا لم يكن `unitPrice` أقل من `listPrice` أو كان `listPrice` فارغًا. `discountTotal` لكل القطع، و`null` دون خصم.
+- `payments` من الأقدم، ودون الملغاة. `amount` هو ما ذهب إلى هذه الفاتورة من الدفعة، و`remainingAfter` المتبقي عليها بعدها. `first` للدفعة الأولى، والطريقة في [database.md](database.md).
+- الملغاة: `paid` و`remaining` فارغان، و`voided` فيه `{ "at", "by", "reason", "replacement": { "id", "invoiceNo" } }`، و`replacement` فارغ إذا أُلغيت دون تصحيح.
+- الرصيد الافتتاحي بالشكل نفسه، و`items` فيه قائمة فارغة.
+- من لا يملك مشاهدة الدفعات يصله `payments` فارغًا (`null`)، ومن لا يملك مشاهدة السلع يصله `category` فارغًا. اسم الزبون والمدفوع والمتبقي جزء من الفاتورة، فتظهر لكل من يشاهدها.
+- فاتورة غير موجودة: 404 `INVOICE_NOT_FOUND`.
+
 ## المتابعة والإدارة
 
 | الطلب | الوصف | الصلاحية | Story |
