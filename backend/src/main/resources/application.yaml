@@ -23,8 +23,9 @@ app:
   backups-dir: target/backups
   # The daily backup. The tests turn it off
   backup-schedule: true
-  # The program that reads the database. The Dockerfile installs it
+  # The programs that read and restore the database. The Dockerfile installs them
   pg-dump: pg_dump
+  pg-restore: pg_restore
 
 server:
   tomcat:

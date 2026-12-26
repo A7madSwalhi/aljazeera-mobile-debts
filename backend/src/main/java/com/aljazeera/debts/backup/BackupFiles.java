@@ -12,7 +12,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Comparator;
+import java.util.List;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -121,9 +124,24 @@ class BackupFiles {
   /** The file, not followed if someone put a link in its place. */
   Path resolve(String name) throws IOException {
     if (!NAME.matcher(name).matches()) {
-      throw new BackupException("اسم ملف النسخة غير صحيح");
+      throw new BackupException(
+          "اكتب اسم الملف وحده كما يظهر في القائمة، دون مجلد، مثل debts-20261226-2300-0a1b2c3d.zip");
     }
     return directory.resolve(name);
+  }
+
+  /** The newest first, by the date in the name. */
+  List<String> names() throws IOException {
+    if (!Files.isDirectory(directory)) {
+      return List.of();
+    }
+    try (Stream<Path> found = Files.list(directory)) {
+      return found
+          .map(file -> file.getFileName().toString())
+          .filter(name -> NAME.matcher(name).matches())
+          .sorted(Comparator.reverseOrder())
+          .toList();
+    }
   }
 
   boolean exists(String name) throws IOException {

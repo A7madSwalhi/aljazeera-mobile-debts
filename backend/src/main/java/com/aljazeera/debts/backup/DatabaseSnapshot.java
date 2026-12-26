@@ -23,7 +23,7 @@ import javax.sql.DataSource;
 final class DatabaseSnapshot implements AutoCloseable {
 
   /** Two numbers: a space apart from the request keys, which lock with one. */
-  private static final String LOCK = "SELECT pg_try_advisory_xact_lock(37, 1)";
+  static final String BACKUP = "37, 1";
 
   private final Connection connection;
   private final String id;
@@ -40,7 +40,8 @@ final class DatabaseSnapshot implements AutoCloseable {
       connection.setAutoCommit(false);
       connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
       connection.setReadOnly(true);
-      if (texts(connection, LOCK).equals(List.of("t"))) {
+      if (texts(connection, "SELECT pg_try_advisory_xact_lock(" + BACKUP + ")")
+          .equals(List.of("t"))) {
         String id = texts(connection, "SELECT pg_export_snapshot()").getFirst();
         return Optional.of(new DatabaseSnapshot(connection, id));
       }
@@ -58,6 +59,10 @@ final class DatabaseSnapshot implements AutoCloseable {
 
   /** The names in the products. Each has its small photo beside it. */
   List<String> images() throws SQLException {
+    return images(connection);
+  }
+
+  static List<String> images(Connection connection) throws SQLException {
     return texts(
         connection,
         "SELECT DISTINCT image_path FROM products WHERE image_path IS NOT NULL ORDER BY 1");
@@ -65,6 +70,10 @@ final class DatabaseSnapshot implements AutoCloseable {
 
   /** To compare after a restore. */
   Contents contents() throws SQLException {
+    return contents(connection);
+  }
+
+  static Contents contents(Connection connection) throws SQLException {
     List<String> tables =
         texts(
             connection,

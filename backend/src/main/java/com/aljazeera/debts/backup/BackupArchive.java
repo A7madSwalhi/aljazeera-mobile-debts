@@ -16,12 +16,15 @@ import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 import tools.jackson.core.JacksonException;
@@ -45,6 +48,7 @@ final class BackupArchive {
       Pattern.compile(DATABASE.replace(".", "\\.") + "|" + IMAGES + "[A-Za-z0-9_-]+\\.jpg");
 
   private static final String DAMAGED = "ملف النسخة ناقص أو تالف";
+  static final String NEWER = "الملف من إصدار أحدث من هذا النظام. حدّث النظام أولًا";
   private static final JsonMapper JSON = new JsonMapper();
 
   private BackupArchive() {}
@@ -138,7 +142,22 @@ final class BackupArchive {
    * is a {@link BackupException}.
    */
   static Manifest verify(Path file) throws IOException {
-    try (ZipFile zip = new ZipFile(file.toFile())) {
+    try (ZipFile zip = open(file)) {
+      return verify(zip);
+    }
+  }
+
+  /** An open file stays readable even if its name is deleted meanwhile. */
+  static ZipFile open(Path file) throws IOException {
+    try {
+      return new ZipFile(file.toFile());
+    } catch (ZipException | IllegalArgumentException e) {
+      throw new BackupException(DAMAGED, e);
+    }
+  }
+
+  static Manifest verify(ZipFile zip) throws IOException {
+    try {
       ZipEntry last = zip.getEntry(MANIFEST);
       if (last == null) {
         throw new BackupException(DAMAGED);
@@ -154,7 +173,20 @@ final class BackupArchive {
         }
         manifest = JSON.readValue(bytes, Manifest.class);
       }
-      if (manifest == null || manifest.files() == null) {
+      // First: the rest of a newer format may look like damage
+      if (manifest != null && manifest.format() > FORMAT) {
+        throw new BackupException(NEWER);
+      }
+      if (manifest == null
+          || manifest.format() != FORMAT
+          || Stream.of(
+                  manifest.createdAt(),
+                  manifest.schemaVersion(),
+                  manifest.rows(),
+                  manifest.totalDebt(),
+                  manifest.missingImages(),
+                  manifest.files())
+              .anyMatch(Objects::isNull)) {
         throw new BackupException(DAMAGED);
       }
       Set<String> names =
@@ -167,19 +199,31 @@ final class BackupArchive {
         throw new BackupException(DAMAGED);
       }
       for (Part part : manifest.files()) {
-        try (DigestInputStream in =
-            new DigestInputStream(zip.getInputStream(zip.getEntry(part.name())), sha256())) {
-          long size = in.transferTo(OutputStream.nullOutputStream());
-          if (size != part.size() || !hex(in.getMessageDigest()).equals(part.sha256())) {
-            throw new BackupException(DAMAGED);
-          }
-        }
+        copy(zip, part, OutputStream.nullOutputStream());
       }
       return manifest;
     } catch (NoSuchFileException | BackupException e) {
       throw e;
     } catch (IOException | JacksonException | IllegalArgumentException e) {
       throw new BackupException(DAMAGED, e);
+    }
+  }
+
+  /** Compares it again: the file could have changed since it was verified. */
+  static void copy(ZipFile zip, Part part, OutputStream out) throws IOException {
+    try (DigestInputStream in =
+        new DigestInputStream(zip.getInputStream(zip.getEntry(part.name())), sha256())) {
+      long size = in.transferTo(out);
+      if (size != part.size() || !hex(in.getMessageDigest()).equals(part.sha256())) {
+        throw new BackupException(DAMAGED);
+      }
+    }
+  }
+
+  static String sha256(InputStream content) throws IOException {
+    try (DigestInputStream in = new DigestInputStream(content, sha256())) {
+      in.transferTo(OutputStream.nullOutputStream());
+      return hex(in.getMessageDigest());
     }
   }
 
