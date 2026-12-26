@@ -48,7 +48,7 @@
 | بعد حفظ الدفعة | [payment-saved.png](../../design/screens/states/payment-saved.png) |
 | تصحيح دفعة | [customer-correct-payment.png](../../design/screens/states/customer-correct-payment.png) |
 | إضافة دين قديم | [customer-add-old-debt.png](../../design/screens/states/customer-add-old-debt.png) |
-| زبون جديد | [customer-form-new.png](../../design/screens/states/customer-form-new.png) |
+| زبون جديد، ومعه حقل ملاحظة اختياري للدين القديم ليس في الصورة | [customer-form-new.png](../../design/screens/states/customer-form-new.png) |
 | تأكيد إيقاف زبون | [customer-form-edit-stop-confirm.png](../../design/screens/states/customer-form-edit-stop-confirm.png) |
 | رفض إيقاف زبون عليه دين | [customer-stop-blocked.png](../../design/screens/states/customer-stop-blocked.png) |
 | تعديل بطاقة شحن | [product-form-card.png](../../design/screens/states/product-form-card.png) |

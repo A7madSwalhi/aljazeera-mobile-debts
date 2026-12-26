@@ -399,7 +399,7 @@ class InvoiceService {
     }
     return Optional.of(
         canChooseDate
-            ? "هذا الزبون موقوف. اختر تاريخًا قبل اليوم، أو فعّله أولًا"
+            ? InvoiceRules.STOPPED_CUSTOMER_TODAY
             : "هذا الزبون موقوف. فعّله أو اختر زبونًا آخر");
   }
 

@@ -21,6 +21,10 @@ final class InvoiceRules {
   /** Not a rule of the shop: 26 typed as the year of a date field arrives as the year 0026. */
   private static final int FIRST_YEAR = 1900;
 
+  /** The owner, beside BR-09: a stopped customer gets a debt only if it is from before today. */
+  static final String STOPPED_CUSTOMER_TODAY =
+      "هذا الزبون موقوف. اختر تاريخًا قبل اليوم، أو فعّله أولًا";
+
   private InvoiceRules() {}
 
   /** Empty if the text is not a whole number from 1 to the largest that the column holds. */
@@ -64,10 +68,18 @@ final class InvoiceRules {
         : Optional.of("الدفعة الأولى يجب أن تكون أقل من مجموع الفاتورة");
   }
 
-  /** BR-15 */
   static Optional<String> checkInvoiceDate(LocalDate date, LocalDate today) {
+    return checkDate("تاريخ الفاتورة", date, today);
+  }
+
+  /**
+   * BR-15, for an invoice and for an old debt.
+   *
+   * @param name of the date, for the message
+   */
+  static Optional<String> checkDate(String name, LocalDate date, LocalDate today) {
     if (date.isAfter(today)) {
-      return Optional.of("تاريخ الفاتورة لا يمكن أن يكون في المستقبل");
+      return Optional.of(name + " لا يمكن أن يكون في المستقبل");
     }
     return date.getYear() < FIRST_YEAR
         ? Optional.of("اكتب سنة التاريخ بأربعة أرقام، مثل 2026")
