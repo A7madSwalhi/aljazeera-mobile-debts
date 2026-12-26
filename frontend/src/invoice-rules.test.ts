@@ -1,0 +1,69 @@
+import { expect, it } from 'vitest'
+import {
+  checkDueDate,
+  checkQuantity,
+  checkTotal,
+  checkUnitPrice,
+  invoiceTotal,
+  lineTotal,
+  parseQuantity,
+} from './invoice-rules.ts'
+
+const line = (quantity: string, unitPrice: string) => ({ quantity, unitPrice })
+
+it.each([
+  ['1', 1n],
+  [' 12 ', 12n],
+  ['٢٠', 20n],
+  ['2147483647', 2147483647n],
+])('reads the quantity %s', (typed, quantity) => {
+  expect(parseQuantity(typed)).toBe(quantity)
+  expect(checkQuantity(typed)).toBeUndefined()
+})
+
+it.each(['', '0', '-1', '1.5', '1٫5', '1,000', '1e3', '2147483648', '99999999999999', 'x'])(
+  'refuses the quantity "%s"',
+  (typed) => {
+    expect(parseQuantity(typed)).toBeNull()
+    expect(checkQuantity(typed)).toBe('أدخل كمية صحيحة أكبر من صفر')
+  },
+)
+
+it('refuses a price of zero or with four decimals', () => {
+  expect(checkUnitPrice('٦٫٥٥')).toBeUndefined()
+  for (const wrong of ['', '0', '0.000', '-1', '1.0001'])
+    expect(checkUnitPrice(wrong)).toBe('أدخل سعرًا أكبر من صفر، بثلاث منازل عشرية كحد أقصى')
+})
+
+// The first one is 0.30000000000000004 with floating point
+it.each([
+  [line('3', '0.1'), '0.300'],
+  [line('3', '0.001'), '0.003'],
+  [line('7', '8.519'), '59.633'],
+  [line('٢', '٦٫٥٥'), '13.100'],
+  [line('1', '999999999.999'), '999999999.999'],
+])('multiplies %o exactly', (one, total) => {
+  expect(lineTotal(one)).toBe(total)
+})
+
+it('adds the lines, and has no total while one of them is wrong', () => {
+  expect(invoiceTotal([])).toBe('0.000')
+  expect(invoiceTotal([line('1', '199'), line('2', '6.55')])).toBe('212.100')
+  expect(invoiceTotal([line('1', '199'), line('', '6.55')])).toBeNull()
+  expect(lineTotal(line('1', ''))).toBeNull()
+})
+
+it('refuses a total that the database cannot hold', () => {
+  const message = 'مجموع الفاتورة أكبر من 999999999.999 د.أ. راجع الكميات والأسعار'
+  expect(checkTotal([line('1', '999999999.999')])).toBeUndefined()
+  expect(checkTotal([line('1', '999999999.999'), line('1', '0.001')])).toBe(message)
+  expect(checkTotal([line('x', '1')])).toBeUndefined()
+})
+
+it('accepts a due date from the day of the invoice', () => {
+  expect(checkDueDate('', '2026-12-26')).toBeUndefined()
+  expect(checkDueDate('2026-12-26', '2026-12-26')).toBeUndefined()
+  expect(checkDueDate('2026-12-25', '2026-12-26')).toBe(
+    'تاريخ الاستحقاق لا يكون قبل تاريخ الفاتورة',
+  )
+})

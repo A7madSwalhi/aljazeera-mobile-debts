@@ -41,6 +41,11 @@ let sent: { method?: string; path: string; body: unknown }[]
 /** The q and page of every list that was asked for. */
 let asked: string[]
 let total: number
+/** As the server: the number of a new customer, and nothing after an edit. */
+const savedAnswer = () =>
+  sent.at(-1)?.method === 'POST' && sent.at(-1)?.path === '/api/customers'
+    ? Response.json({ id: 9 }, { status: 201 })
+    : new Response(null, { status: 204 })
 let customers: Customer[]
 const scrollIntoView = vi.fn()
 
@@ -49,7 +54,7 @@ beforeEach(() => {
   asked = []
   total = 2
   customers = [khaled, omar]
-  changeAnswer = () => new Response(null, { status: 204 })
+  changeAnswer = savedAnswer
   Element.prototype.scrollIntoView = scrollIntoView
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockImplementation(async (input, init) => {
@@ -91,7 +96,7 @@ const save = () => click('حفظ الزبون')
 const DUPLICATE = 'هذا الرقم مسجل باسم خالد النمر. إذا كان الرقم مشتركًا، احفظ للمتابعة.'
 const warnOnce = () => {
   changeAnswer = () => {
-    changeAnswer = () => new Response(null, { status: 204 })
+    changeAnswer = savedAnswer
     const problem = { code: 'CONFIRMATION_REQUIRED', detail: DUPLICATE, warning: 'DUPLICATE_PHONE' }
     return Response.json(problem, { status: 409 })
   }

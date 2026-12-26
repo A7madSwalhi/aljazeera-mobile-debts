@@ -11,6 +11,7 @@ import { CategoriesPage } from './pages/CategoriesPage.tsx'
 import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx'
 import { CustomersPage } from './pages/CustomersPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
+import { NewInvoicePage } from './pages/NewInvoicePage.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
 import { ProductsPage } from './pages/ProductsPage.tsx'
 import { SetupPage } from './pages/SetupPage.tsx'
@@ -31,6 +32,7 @@ const SETUP_PATH = '/setup'
 /** The pages built so far. The other sections stay empty until their own story. */
 const pages: Record<string, ComponentType<{ title: string }>> = {
   '/customers': CustomersPage,
+  '/invoices/new': NewInvoicePage,
   '/categories': CategoriesPage,
   '/products': ProductsPage,
   '/users': UsersPage,

@@ -60,8 +60,20 @@ class CustomerService {
             PageView.request(page, size)));
   }
 
+  /** The active customers for a new invoice, found by the same rules. */
+  @Transactional(readOnly = true)
+  PageView<CustomerChoice> searchChoices(String q, int page, int size) {
+    return PageView.of(
+        customers.searchChoices(
+            TypedText.toSearchText(q),
+            TypedText.toNumberText(q),
+            true,
+            PageView.request(page, size)));
+  }
+
+  /** Returns the number of the new customer. */
   @Transactional
-  void create(Long actorId, CustomerRequest request) {
+  Long create(Long actorId, CustomerRequest request) {
     CustomerRequest checked = check(request);
     customers.lockTable();
     warnOfDuplicatePhone(checked, NOT_SAVED_YET);
@@ -75,6 +87,7 @@ class CustomerService {
         customer,
         AuditValues.none(),
         describe(customer).with("active", customer.isActive()));
+    return customer.getId();
   }
 
   @Transactional

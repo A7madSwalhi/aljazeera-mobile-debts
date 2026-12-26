@@ -2,16 +2,18 @@ import { api } from '../api/client.ts'
 import { Combobox, type Found } from '../components/Combobox.tsx'
 import type { FieldFrameProps } from '../components/FieldFrame.tsx'
 import { Phone } from '../components/Phone.tsx'
-import type { Customer } from './CustomerForm.tsx'
 
 /** Fits a phone without a scroll bar inside the list. */
 const RESULTS = '6'
 
+/** All that the user of an invoice may see of a customer, even without the customers page. */
+export type CustomerChoice = { id: number; fullName: string; phone: string }
+
 type CustomerPickerProps = Omit<FieldFrameProps, 'label'> & {
   label?: string
-  value: Customer | null
+  value: CustomerChoice | null
   /** Null when the user starts to look for another one. */
-  onChange: (customer: Customer | null) => void
+  onChange: (customer: CustomerChoice | null) => void
 }
 
 /** Finds an active customer by a part of the name or the phone, and shows the chosen one. */
@@ -37,6 +39,6 @@ export function CustomerPicker({ label = 'الزبون', ...rest }: CustomerPick
 }
 
 function searchCustomers(q: string, signal: AbortSignal) {
-  const parameters = new URLSearchParams({ q, active: 'true', size: RESULTS })
-  return api.get<Found<Customer>>(`/api/customers?${parameters}`, signal)
+  const parameters = new URLSearchParams({ q, size: RESULTS })
+  return api.get<Found<CustomerChoice>>(`/api/invoices/customers?${parameters}`, signal)
 }

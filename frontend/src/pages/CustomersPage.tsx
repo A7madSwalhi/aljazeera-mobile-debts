@@ -63,7 +63,7 @@ export function CustomersPage({ title }: { title: string }) {
     messageBox.current?.focus()
   }
 
-  function saved(fullName: string) {
+  function saved({ fullName }: Customer) {
     done(`${editing === 'new' ? 'أُضيف' : 'حُفظ تعديل'} ${fullName}`)
     clearTimeout(typing.current)
     setText('')

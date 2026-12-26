@@ -219,8 +219,9 @@ class CustomerManagementIT {
   @Test
   void aNewCustomerIsSavedCleanAndLogged() throws Exception {
     create(body("  محمد   العلي ", "٠٧٩ ٠٠٠ ٠١٠١", " ماركا ", "null"))
-        .andExpect(status().isNoContent())
-        .andExpect(content().string(""));
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$").value(aMapWithSize(1)))
+        .andExpect(jsonPath("$.id").value(only().getId()));
 
     Customer customer = only();
     assertThat(customer.getFullName()).isEqualTo("محمد العلي");
@@ -269,7 +270,7 @@ class CustomerManagementIT {
     }
     assertThat(customers.findAll()).hasSize(1);
 
-    create(body("أحمد العلي", PHONE, "", CONFIRMED)).andExpect(status().isNoContent());
+    create(body("أحمد العلي", PHONE, "", CONFIRMED)).andExpect(status().isCreated());
     assertThat(customers.findAll())
         .extracting(Customer::getFullName)
         .containsExactlyInAnyOrder("محمد العلي", "أحمد العلي");
@@ -309,7 +310,7 @@ class CustomerManagementIT {
                 () -> code(create(body("محمد", PHONE, "", "null"))),
                 () -> code(update(id, body("سارة", PHONE, "", "null")))));
 
-    assertThat(answers).containsExactlyInAnyOrder(204, 409, 409);
+    assertThat(answers).containsExactlyInAnyOrder(201, 409, 409);
     assertThat(customers.findAll()).extracting(Customer::getPhone).containsOnlyOnce(PHONE);
   }
 
@@ -468,7 +469,7 @@ class CustomerManagementIT {
     assertThat(logs(id)).isEmpty();
   }
 
-  /** The other order: an invoice that locks the customer first, as S-19 will, sees the change. */
+  /** The other order: an invoice that locks the customer first sees the change. */
   @Test
   void anInvoiceThatWaitedForTheDeactivationFindsTheCustomerInactive() throws Exception {
     long id = insert("محمد العلي", PHONE);

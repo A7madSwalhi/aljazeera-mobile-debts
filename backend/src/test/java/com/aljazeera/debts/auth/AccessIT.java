@@ -83,6 +83,9 @@ class AccessIT {
       POST /api/customers         CUSTOMERS_CREATE
       PUT  /api/customers/{id}    CUSTOMERS_EDIT
       POST /api/customers/{id}/status CUSTOMERS_EDIT
+      POST /api/invoices          INVOICES_CREATE
+      GET  /api/invoices/customers INVOICES_CREATE
+      GET  /api/invoices/products INVOICES_CREATE
       GET  /api/categories        PRODUCTS_VIEW
       POST /api/categories        PRODUCTS_CREATE
       PUT  /api/categories/{id}   PRODUCTS_EDIT

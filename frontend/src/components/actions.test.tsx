@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { expect, it, vi } from 'vitest'
@@ -63,6 +63,16 @@ it('confirms once however many times it is pressed, then works again', async () 
   await act(async () => finish())
   await userEvent.click(button('حفظ الدفعة'))
   expect(onConfirm).toHaveBeenCalledTimes(2)
+})
+
+it('is not confirmed by the second half of a double click on what opened it', () => {
+  const onConfirm = vi.fn()
+  renderConfirm(onConfirm)
+  fireEvent.click(button('حفظ الدفعة'), { detail: 2 })
+  expect(onConfirm).not.toHaveBeenCalled()
+  // The keyboard sends 0
+  fireEvent.click(button('حفظ الدفعة'), { detail: 0 })
+  expect(onConfirm).toHaveBeenCalledOnce()
 })
 
 it('moves the focus to the review, before its buttons', async () => {
