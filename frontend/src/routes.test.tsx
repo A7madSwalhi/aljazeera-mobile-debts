@@ -172,6 +172,8 @@ describe('page protection', () => {
   it('asks nothing while the page is idle', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     await open('/')
+    // The page asks for its list once, and is idle after the answer
+    await screen.findByText('لا توجد ديون على الزبائن.')
     const requests = fetchMock.mock.calls.length
     await act(() => vi.advanceTimersByTimeAsync(60 * 60 * 1000))
     vi.useRealTimers()
