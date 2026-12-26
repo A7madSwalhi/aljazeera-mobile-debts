@@ -20,7 +20,8 @@ COPY --from=frontend /src/dist src/main/resources/static
 RUN ./mvnw -B -ntp package -DskipTests && cp target/*.jar /app.jar
 
 FROM eclipse-temurin:${JAVA_VERSION}-jre-alpine
-RUN apk add --no-cache tzdata && adduser -D -u 10001 app && mkdir -p /data/images /data/backups && chown -R app /data
+# pg_dump للنسخ الاحتياطي، وpg_restore للاستعادة. رقمه لا يقل عن رقم postgres في compose.yaml
+RUN apk add --no-cache tzdata postgresql18-client && adduser -D -u 10001 app && mkdir -p /data/images /data/backups && chmod 700 /data/backups && chown -R app /data
 ENV TZ=Asia/Amman JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70"
 WORKDIR /app
 COPY --from=backend /app.jar app.jar
