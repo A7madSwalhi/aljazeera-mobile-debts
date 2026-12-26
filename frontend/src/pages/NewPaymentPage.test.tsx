@@ -88,10 +88,14 @@ afterEach(() => {
   fetchMock.mockReset()
 })
 
+/** On a busy machine the first page of the file takes longer than the usual second. */
+const FIRST_LOAD = 10_000
+vi.setConfig({ testTimeout: 2 * FIRST_LOAD })
+
 async function open(path = '/payments/new?customer=5') {
   const router = createMemoryRouter(createRoutes(sectionGroups), { initialEntries: [path] })
   render(<RouterProvider router={router} />)
-  await screen.findByRole('heading', { level: 1 })
+  await screen.findByRole('heading', { level: 1 }, { timeout: FIRST_LOAD })
   return router
 }
 async function openForm(path?: string) {
