@@ -50,6 +50,7 @@ test('TC-37 no screen is wider than the display', async ({ page, admin }) => {
       customer.fullName,
       () => button(page, `تصحيح الإيصال R-${receipt.receiptNo}`).click(),
     ],
+    [`/invoices?q=${customer.phone}`, 'الفواتير'],
     [`/invoices/new?customer=${customer.id}`, 'فاتورة جديدة', fillInvoice],
     [
       `/invoices/${invoice.id}`,

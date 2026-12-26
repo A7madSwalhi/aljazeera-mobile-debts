@@ -8,6 +8,7 @@ import {
   field,
   idIn,
   INVOICE_REVIEW,
+  invoiceRow,
   link,
   money,
   openSection,
@@ -61,7 +62,7 @@ test('TC-03 TC-06 TC-10 TC-11 TC-15 TC-17 TC-33 every screen shows the same bala
     invoiced: '260.000',
     paid: '60.000',
     invoiceCount: 1,
-    invoice: { id: 0, no: 0, remaining: '200.000', status: 'مدفوعة جزئيًا' },
+    invoice: { id: 0, no: 0, total: '260.000', remaining: '200.000', status: 'مدفوعة جزئيًا' },
   }
 
   await test.step('TC-03 a sale of 260.000 with a first payment of 60.000', async () => {
@@ -150,7 +151,8 @@ test('TC-03 TC-06 TC-10 TC-11 TC-15 TC-17 TC-33 every screen shows the same bala
   await test.step('TC-11 an invoice with payments is not voided', async () => {
     await page.goto(`/invoices/${account.invoice.id}`)
     await button(page, 'إلغاء الفاتورة').click()
-    await expect(page.getByRole('alert')).toContainText('عليها دفعات')
+    // A new shop also has a warning about its first backup
+    await expect(page.getByRole('alert').filter({ hasText: 'عليها دفعات' })).toBeVisible()
     await expect(page.getByRole('dialog')).toBeHidden()
     // Nor by a request without the page
     const refusal = await admin.send(`/api/invoices/${account.invoice.id}/void`, { reason: 'خطأ' })
@@ -161,13 +163,20 @@ test('TC-03 TC-06 TC-10 TC-11 TC-15 TC-17 TC-33 every screen shows the same bala
   await test.step('the second invoice is voided', async () => {
     await page.goto(`/customers/${customer.id}`)
     const line = rowOf(page, 'كل الفواتير', chargerName).filter({ hasNotText: phoneName })
-    await line.getByRole('rowheader').getByRole('link').click()
+    const number = line.getByRole('rowheader').getByRole('link')
+    const invoiceNo = Number(await number.textContent())
+    await number.click()
     await button(page, 'إلغاء الفاتورة').click()
     const dialog = page.getByRole('dialog', { name: /^إلغاء الفاتورة \d+؟$/ })
     await field(dialog, 'سبب الإلغاء').fill('رجع الزبون عن الشراء')
     await button(dialog, 'نعم، تأكيد الإلغاء').click()
     await expect(page.getByText(`رصيد ${buyer.fullName} الآن ${money('195.000')}`)).toBeVisible()
     await expect(page.getByText('ملغاة', { exact: true })).toBeVisible()
+    await link(page, 'كل الفواتير').click()
+    await field(page, 'بحث').fill(String(invoiceNo))
+    const listed = invoiceRow(page, 'الفواتير', invoiceNo)
+    await expect(cell(listed, 'الحالة')).toHaveText('ملغاة')
+    await expect(cell(listed, 'المتبقي (د.أ)')).toHaveText('لا يُحسب')
 
     Object.assign(account, { remaining: '195.000', invoiced: '260.000', invoiceCount: 1 })
     await expectEverywhere(page, before, account)

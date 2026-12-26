@@ -49,6 +49,8 @@
 | TC-39 | `routes.test.tsx`: `of %s is the first allowed section` و`shows only the allowed sections with %s, and refuses the others` | `permissions.spec.ts` |
 | TC-40 | `PasswordChangeIT.theFifthWrongPasswordLocksWhereverItIsTyped`، وبالترتيب المذكور تمامًا `ResetAdminIT.afterALockFromTheChangePageTheTemporaryPasswordWorksThereToo` | |
 | TC-45 | `ResetAdminIT.theTemporaryPasswordOpensALockedAccount` و`ResetAdminIT.anotherAccountIsRefused` | |
+| TC-46 | `InvoiceSearchIT.theOrderIsTheNumberThenTheAmountThenTheRest` | |
+| TC-47 | `InvoiceSearchIT.aPhoneFindsNothingForAReaderWhoMayNotSeeCustomers` | |
 
 ## TC-17: سجل كل عملية
 

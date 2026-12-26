@@ -45,8 +45,8 @@ export const rowOf = (page: Page, table: string, name: string) =>
   rows(page, table).filter({ hasText: name })
 
 /** By its whole number: the same digits may be a part of the name of a product in another row. */
-export const invoiceRow = (page: Page, invoiceNo: number) =>
-  rows(page, 'كل الفواتير').filter({
+export const invoiceRow = (page: Page, table: string, invoiceNo: number) =>
+  rows(page, table).filter({
     has: page.getByRole('link', { name: String(invoiceNo), exact: true }),
   })
 

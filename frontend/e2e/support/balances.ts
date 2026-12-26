@@ -3,7 +3,7 @@ import { expect, type Page } from '@playwright/test'
 import type { Customer } from './api.ts'
 import { sum } from './money.ts'
 import { amountsIn } from './pdf.ts'
-import { button, cell, fact, field, invoiceRow, money, rowOf, rows } from './screens.ts'
+import { button, cell, fact, field, invoiceRow, link, money, rowOf, rows } from './screens.ts'
 
 /** The two sums of the whole shop on the home page. */
 export type ShopTotals = { debt: string; collectedToday: string }
@@ -26,8 +26,8 @@ export type Account = {
   paid: string
   /** Without the voided ones. */
   invoiceCount: number
-  /** The one that stays open to the end. */
-  invoice: { id: number; no: number; remaining: string; status: string }
+  /** The one that stays to the end. All the payments go to it. */
+  invoice: { id: number; no: number; total: string; remaining: string; status: string }
 }
 
 /** Every screen that shows what a customer owes says the same, and so do the reports and the PDF. */
@@ -62,13 +62,21 @@ export async function expectEverywhere(page: Page, before: ShopTotals, account: 
   await expect(fact(page, 'المتبقي عليه')).toHaveText(money(remaining))
   await expect(fact(page, 'مجموع فواتيره')).toHaveText(money(invoiced))
   await expect(fact(page, 'المدفوع')).toHaveText(money(paid))
-  const invoiceLine = invoiceRow(page, invoice.no)
+  const invoiceLine = invoiceRow(page, 'كل الفواتير', invoice.no)
   await expect(cell(invoiceLine, 'المتبقي (د.أ)')).toHaveText(invoice.remaining)
   await expect(cell(invoiceLine, 'الحالة')).toHaveText(invoice.status)
   await expect(cell(rows(page, 'كشف الحساب').last(), 'الرصيد بعدها (د.أ)')).toHaveText(remaining)
 
-  // The invoice
-  await page.goto(`/invoices/${invoice.id}`)
+  // All the invoices, and from there the invoice
+  await page.goto('/invoices')
+  await field(page, 'بحث').fill(String(invoice.no))
+  const listed = invoiceRow(page, 'الفواتير', invoice.no)
+  await expect(cell(listed, 'المجموع (د.أ)')).toHaveText(invoice.total)
+  await expect(cell(listed, 'المدفوع (د.أ)')).toHaveText(paid)
+  await expect(cell(listed, 'المتبقي (د.أ)')).toHaveText(invoice.remaining)
+  await expect(cell(listed, 'الحالة')).toHaveText(invoice.status)
+  await link(listed, String(invoice.no)).click()
+  await expect(page).toHaveURL(`/invoices/${invoice.id}`)
   await expect(fact(page, 'المتبقي')).toHaveText(money(invoice.remaining))
   await expect(page.getByText(invoice.status, { exact: true })).toBeVisible()
 

@@ -57,7 +57,7 @@ test('TC-27 TC-28 a payment goes only to the chosen invoice, and not above what 
 
   await page.goto(`/customers/${customer.id}`)
   const remainingOn = ({ invoiceNo }: typeof older) =>
-    cell(invoiceRow(page, invoiceNo), 'المتبقي (د.أ)')
+    cell(invoiceRow(page, 'كل الفواتير', invoiceNo), 'المتبقي (د.أ)')
   await expect(remainingOn(older)).toHaveText('40.000')
   await expect(remainingOn(newer)).toHaveText('60.000')
 })
