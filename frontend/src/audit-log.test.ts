@@ -91,7 +91,7 @@ it('describes an old debt', () => {
       oldValues: { status: 'UNPAID', reason: null, remaining: '40.000' },
       newValues: { status: 'VOIDED', reason: 'مكرر', remaining: null },
     }),
-  ).toEqual(['الحالة: غير مدفوع > ملغى', 'المتبقي: 40.000 > فارغ', 'السبب: مكرر'])
+  ).toEqual(['الحالة: غير مدفوع > ملغى', 'المتبقي: 40.000 > لا شيء', 'السبب: مكرر'])
 })
 
 it('describes a corrected invoice and its replacement', () => {
@@ -290,7 +290,7 @@ it.each<[string, Partly, string, string[]]>([
     'مستخدم: سارة',
     [
       'الدور: مشاهدة فقط > صلاحيات مخصصة',
-      'الصلاحيات: فارغ > الزبائن: مشاهدة وإضافة | سجل العمليات: مشاهدة',
+      'الصلاحيات: حسب الدور > الزبائن: مشاهدة وإضافة | سجل العمليات: مشاهدة',
     ],
   ],
   [

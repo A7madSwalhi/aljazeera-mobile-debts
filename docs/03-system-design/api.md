@@ -271,9 +271,26 @@
 | --- | --- | --- | --- |
 | `GET /api/reports/{type}` | بيانات التقرير: customers, invoices, collection, ageing, customer-details | REPORTS مشاهدة | S-34، S-35 |
 | `GET /api/reports/{type}.pdf` | التقرير نفسه PDF | REPORTS مشاهدة | S-36 |
-| `GET /api/audit-logs?q=&userId=&action=&day=&page=` | السجل | AUDIT_LOGS مشاهدة | S-32 |
+| `GET /api/audit-logs?q=&userId=&action=&day=&page=&size=` | السجل | AUDIT_LOGS مشاهدة | S-32 |
+| `GET /api/audit-logs/users` | أسماء المستخدمين لفلتر السجل | AUDIT_LOGS مشاهدة | S-32 |
 | `GET /api/settings` | الإعدادات | ADMIN | S-33 |
 | `PUT /api/settings` | تعديل | ADMIN | S-33 |
 | `GET /api/backups` | قائمة النسخ | ADMIN | S-37 |
 | `POST /api/backups` | نسخة الآن | ADMIN | S-37 |
 | `GET /api/backups/{id}/file` | تنزيل | ADMIN | S-37 |
+
+`GET /api/audit-logs` يعيد صفحة من السجل، الأحدث أولًا. للقراءة فقط: لا نقطة تضيف إليه أو تغيّره (BR-12).
+
+```json
+{ "id": 91, "createdAt": "2026-12-25T11:10:00Z", "user": { "id": 1, "fullName": "صاحب المحل" }, "action": "UPDATE", "entityType": "PRODUCT", "entityId": 7,
+  "subject": { "number": null, "name": "شاحن سريع", "username": null, "invoiceType": null },
+  "oldValues": { "defaultPrice": "23.000" }, "newValues": { "defaultPrice": "25.000" } }
+```
+
+- الفلاتر كلها اختيارية وتعمل معًا، والفارغ يعني الكل. `action` من [audit.md](audit.md)، وقيمة غير معروفة فيه أو يوم غير صحيح يعيدان 400.
+- `day` يوم واحد بتوقيت `Asia/Amman`، من منتصف الليل إلى منتصف الليل.
+- `q` جزء من رقم الفاتورة أو الإيصال (`2094` أو `R-2094`)، أو اسم الزبون أو السلعة أو التصنيف أو المستخدم. يبحث في الاسم الحالي وفي الأسماء داخل القيم، فيجد الاسم القديم أيضًا. لا يبحث في المبالغ والهواتف والتواريخ.
+- `subject` ما تخصه العملية باسمه الحالي، لأن سطر تغيير السعر مثلًا ليس فيه اسم السلعة. `number` لرقم الفاتورة أو الإيصال، و`name` معه اسم الزبون. التصنيف المحذوف يأخذ اسمه من سطر حذفه.
+- `user` فارغ (`null`) عندما لا يوجد مستخدم داخل. `oldValues` و`newValues` كما في [audit.md](audit.md)، ودون أي كلمة سر أو hash حتى لو وُجد في السطر.
+- مستخدم CUSTOM لا تصله أسطر قسم لا يملك مشاهدته: الزبائن، والسلع والتصنيفات، والفواتير، والدفعات. باقي الأسطر، ومنها المستخدمون والدخول، تظهر لكل من يملك السجل.
+- `GET /api/audit-logs/users` يعيد `[{ "id", "fullName" }]` لكل المستخدمين، ومنهم الموقوف. قائمة `GET /api/users` تبقى لـ ADMIN.

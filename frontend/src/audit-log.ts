@@ -150,7 +150,14 @@ const isEmpty = (value: unknown) =>
   value === undefined ||
   (typeof value === 'object' && Object.keys(value).length === 0)
 
-const emptyWords = (name: string) => (name === 'image' ? 'دون صورة' : EMPTY)
+const emptyWords = (name: string) => emptyNames[name] ?? EMPTY
+const emptyNames: Record<string, string | undefined> = {
+  image: 'دون صورة',
+  // Only a CUSTOM user has a list
+  permissions: 'حسب الدور',
+  // A voided invoice does not count any more
+  remaining: 'لا شيء',
+}
 
 /** Beside it already, unless the name has changed since. */
 function isInSubject(name: string, value: unknown, { subject }: AuditEntry) {

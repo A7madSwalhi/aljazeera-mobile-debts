@@ -117,7 +117,6 @@ export function AuditLogPage({ title }: { title: string }) {
               {list.items.length > 0 ? (
                 <LedgerTable
                   caption="سجل العمليات"
-                  className="tablet:min-w-[860px]"
                   columns={columns}
                   rows={list.items}
                   rowKey={(entry) => entry.id}
@@ -283,10 +282,10 @@ function ChangeLine({ change: { label, before, after } }: { change: Change }) {
 
 /** A list has a line for each of its parts. */
 function Lines({ words }: { words: Change['after'] }) {
-  if (typeof words === 'string') return <bdi>{words}</bdi>
+  if (typeof words === 'string') return words
   // Nothing tells the parts apart but their text, and it does not change
   return words.map((line, index) => (
-    <span key={index} className="block">
+    <span key={index} className="mt-1 block border-s-2 border-line ps-2.5">
       {line}
     </span>
   ))
