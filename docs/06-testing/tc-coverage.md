@@ -51,6 +51,7 @@
 | TC-45 | `ResetAdminIT.theTemporaryPasswordOpensALockedAccount` و`ResetAdminIT.anotherAccountIsRefused` | |
 | TC-46 | `InvoiceSearchIT.theOrderIsTheNumberThenTheAmountThenTheRest` | |
 | TC-47 | `InvoiceSearchIT.aPhoneFindsNothingForAReaderWhoMayNotSeeCustomers` | |
+| TC-54 | `BrandNamesIT.aBrandOfANewProductAppearsByItselfAndItsNameWorksAtOnce` | `brand-names.spec.ts` |
 
 ## TC-17: سجل كل عملية
 

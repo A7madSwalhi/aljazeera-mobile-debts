@@ -12,7 +12,14 @@ import {
   review,
   rowOf,
 } from './support/screens.ts'
-import { addDraft, LONG_REASON, openShop, type Shop } from './support/shop.ts'
+import {
+  addDraft,
+  LONG_BRAND,
+  LONG_REASON,
+  nameBrand,
+  openShop,
+  type Shop,
+} from './support/shop.ts'
 import { expect, pageWithoutSession, test } from './support/test.ts'
 
 /**
@@ -521,7 +528,11 @@ test('TC-37 the reports', async ({ page }) => {
   })
 })
 
-test('TC-37 the log, the users, the settings and the password', async ({ page, addUser }) => {
+test('TC-37 the log, the users, the settings and the password', async ({
+  page,
+  admin,
+  addUser,
+}) => {
   const look = await watch(page)
   await page.goto('/audit-log')
   await look('the log', table(page, 'سجل العمليات'))
@@ -551,6 +562,32 @@ test('TC-37 the log, the users, the settings and the password', async ({ page, a
   await page.route('**/api/backups', (route) => route.fulfill({ json: copies }))
   await page.goto('/settings')
   await look('copies of every kind', table(page, 'النسخ الاحتياطية'))
+
+  await page.goto('/settings')
+  await look('the names of the brands', field(page, LONG_BRAND))
+  const saveNames = button(page, 'حفظ أسماء الشركات')
+  await field(page, LONG_BRAND).fill('م'.repeat(51))
+  await saveNames.click()
+  await look('a name of a brand that is too long', page.locator('[aria-invalid]'))
+  await nameBrand(admin, LONG_BRAND, 'ماركة')
+  await field(page, LONG_BRAND).fill('ماركة أخرى')
+  await saveNames.click()
+  await look('names that someone else changed', button(page, 'عرض الأسماء الحالية'), {
+    expected: refused(409),
+  })
+  await button(page, 'عرض الأسماء الحالية').click()
+  await field(page, LONG_BRAND).fill('ماركة أخرى')
+  await saveNames.click()
+  await look('saved names of the brands', page.getByText('حُفظت أسماء الشركات'))
+  await whileOffline(page, '**/api/brand-names', async () => {
+    await page.goto('/settings')
+    await look('names of the brands that do not arrive', button(page, 'إعادة المحاولة'), {
+      expected: OFFLINE,
+    })
+  })
+  await page.route('**/api/brand-names', (route) => route.fulfill({ json: [] }))
+  await page.goto('/settings')
+  await look('no brand yet', page.getByText('لا توجد شركات بعد.'))
 
   await page.goto('/password')
   await look('the password', button(page, 'حفظ كلمة السر'))

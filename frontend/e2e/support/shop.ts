@@ -7,6 +7,11 @@ export const LONG_REASON = 'سبب طويل جدًا لأن المبلغ كتب 
 const LONG_NOTE = 'صفحة 12 في الدفتر القديم '.repeat(19).trim()
 /** Also without a space, where a line can break only inside the word. */
 const ONE_WORD = 'عبد'.repeat(30)
+/** 50 letters, and ten names of 50 letters */
+export const LONG_BRAND = 'Marka'.repeat(10)
+const LONG_NAMES = Array.from({ length: 10 }, (_, no) =>
+  `${no}${'ماركة '.repeat(8)}`.padEnd(50, 'م'),
+).join('، ')
 const LARGEST = '999999999.999'
 
 export type Shop = Awaited<ReturnType<typeof openShop>>
@@ -22,7 +27,8 @@ export async function openShop(admin: Api) {
   // 200 letters with the number that addProduct adds
   const product = await admin.addProduct('جهاز طويل الاسم '.repeat(11).trim(), '123456.789')
   const cheap = await admin.addProduct('شاحن', '10.000')
-  const dearest = await admin.addProduct('سلعة'.repeat(40), LARGEST)
+  const dearest = await admin.addProduct('سلعة'.repeat(40), LARGEST, LONG_BRAND)
+  await nameBrand(admin, LONG_BRAND, LONG_NAMES)
   const stoppedProduct = await admin.addProduct('سلعة موقوفة', '10.000')
 
   const voidInvoice = ({ id }: Invoice) =>
@@ -78,6 +84,14 @@ export async function openShop(admin: Api) {
     receipt,
     largestInvoice,
   }
+}
+
+/** The settings that a page has open are then outdated, as after a change of another ADMIN. */
+export async function nameBrand(admin: Api, brand: string, names: string) {
+  type Line = { brand: string; version: number }
+  const line = (await admin.get<Line[]>('/api/brand-names')).find((one) => one.brand === brand)
+  const change = { brand, names, version: line?.version }
+  await admin.change('/api/brand-names', { brands: [change] }, 'PUT')
 }
 
 /** With everything that may have changed when somebody opens it again. */

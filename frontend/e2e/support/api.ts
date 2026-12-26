@@ -72,11 +72,12 @@ export class Api {
     return category
   }
 
-  async addProduct(name: string, price: string): Promise<Product> {
+  async addProduct(name: string, price: string, brand?: string): Promise<Product> {
     const product = {
       name: newProductName(name),
       categoryId: (await this.ordinaryCategory()).id,
       defaultPrice: price,
+      brand,
     }
     const { id } = await this.change<{ id: number }>('/api/products', product)
     return { id, name: product.name, price }
