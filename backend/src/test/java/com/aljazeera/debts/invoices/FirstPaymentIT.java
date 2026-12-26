@@ -2,9 +2,11 @@ package com.aljazeera.debts.invoices;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -163,6 +165,38 @@ class FirstPaymentIT {
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.debtAmount").value(debt));
     assertThat(text("SELECT remaining::text FROM invoice_balances")).isEqualTo(debt);
+  }
+
+  // ---- on the page of the invoice (S-23)
+
+  @Test
+  void theInvoiceShowsThePaymentAsAnOrdinaryReceipt() throws Exception {
+    create(key(), paid("60", "CLIQ")).andExpect(status().isCreated());
+
+    read(only("id", "invoices"))
+        .andExpect(jsonPath("$.status").value("PARTIALLY_PAID"))
+        .andExpect(jsonPath("$.totalAmount").value("260.000"))
+        .andExpect(jsonPath("$.paid").value("60.000"))
+        .andExpect(jsonPath("$.remaining").value("200.000"))
+        .andExpect(jsonPath("$.payments", hasSize(1)))
+        .andExpect(jsonPath("$.payments[0].id").value(only("id", "payments")))
+        .andExpect(jsonPath("$.payments[0].receiptNo").value(only("receipt_no", "payments")))
+        .andExpect(jsonPath("$.payments[0].paidAt").value("2026-12-26"))
+        .andExpect(jsonPath("$.payments[0].method").value("CLIQ"))
+        .andExpect(jsonPath("$.payments[0].amount").value("60.000"))
+        .andExpect(jsonPath("$.payments[0].remainingAfter").value("200.000"))
+        .andExpect(jsonPath("$.payments[0].first").value(true));
+  }
+
+  @Test
+  void anInvoiceWithoutAFirstPaymentHasNoReceipts() throws Exception {
+    create(key(), NONE).andExpect(status().isCreated());
+
+    read(only("id", "invoices"))
+        .andExpect(jsonPath("$.status").value("UNPAID"))
+        .andExpect(jsonPath("$.paid").value("0.000"))
+        .andExpect(jsonPath("$.remaining").value("260.000"))
+        .andExpect(jsonPath("$.payments", hasSize(0)));
   }
 
   // ---- refusals
@@ -349,6 +383,15 @@ class FirstPaymentIT {
                   {"productId": %d, "quantity": 2, "unitPrice": "5"}]}
                 """
                     .formatted(key, customer, firstPayment, phone, card)));
+  }
+
+  private ResultActions read(long invoice) throws Exception {
+    return mvc.perform(
+            get("/api/invoices/{id}", invoice)
+                .with(
+                    authentication(
+                        UsernamePasswordAuthenticationToken.authenticated(actor, null, List.of()))))
+        .andExpect(status().isOk());
   }
 
   private void can(String... permissions) {
