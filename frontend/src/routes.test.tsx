@@ -28,11 +28,23 @@ const NEEDS_CHANGE = { code: 'PASSWORD_CHANGE_REQUIRED', detail: 'غيّر كل�
 /** All that a temporary password reaches. */
 const openWithTemporary = ['csrf', 'me', 'password', 'logout'].map((name) => `/api/auth/${name}`)
 
+const noDebtors = {
+  totals: { debt: '0.000', lateDebt: '0.000', collectedToday: '0.000', debtors: 0 },
+  items: [],
+  page: 0,
+  size: 20,
+  total: 0,
+}
+/** The first page has a heading of its own, and not its name in the menu. */
+const DEBTORS = 'إجمالي الديون على الزبائن'
+
 async function answer(path: string): Promise<Response> {
   if (server.user && !server.user.mustChangePassword && path.startsWith('/api/products?'))
     return Response.json({ items: [], page: 0, size: 20, total: 0, brands: [] })
   if (server.user && !server.user.mustChangePassword && path.startsWith('/api/customers?'))
     return Response.json({ items: [], page: 0, size: 20, total: 0 })
+  if (server.user && !server.user.mustChangePassword && path.startsWith('/api/debtors?'))
+    return Response.json(noDebtors)
   if (server.user && !server.user.mustChangePassword && path.startsWith('/api/audit-logs?'))
     return Response.json({ items: [], page: 0, size: 20, total: 0 })
   if (server.user?.mustChangePassword && !openWithTemporary.includes(path))
@@ -175,7 +187,8 @@ describe('page protection', () => {
   it('asks nothing while the page is idle', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     await open('/')
-    // The page itself asks this once, after it appears
+    // The page asks for its list and for the backups once, and is idle after the answers
+    await screen.findByText('لا توجد ديون على الزبائن.')
     await vi.waitFor(() =>
       expect(fetchMock.mock.calls.map(([path]) => path)).toContain('/api/backups/status'),
     )
@@ -323,7 +336,7 @@ describe('sections', () => {
 
   it.each(sections)('$path opens the page $title', async ({ path, title }) => {
     await open(path)
-    expect(heading()).toHaveTextContent(title)
+    expect(heading()).toHaveTextContent(path === '/' ? DEBTORS : title)
     // An effect sets it, which may run just after the heading appears
     await waitFor(() => expect(document.title).toBe(`${title} | الجزيرة موبيل`))
     // Exactly one: the home address must not match every page
@@ -405,7 +418,9 @@ describe('permissions', () => {
       server.user = user
       for (const start of ['/', '/login', '/setup']) {
         const router = await open(start)
-        expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(title)
+        expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(
+          path === '/' ? DEBTORS : title,
+        )
         expect(router.state.location.pathname).toBe(path)
         expect(currentLinks()).toEqual([title])
         cleanup()
@@ -490,7 +505,7 @@ describe('other pages', () => {
     await open('/no-such-page')
     expect(heading()).toHaveTextContent('الصفحة غير موجودة')
     await userEvent.click(screen.getByRole('link', { name: 'الصفحة الرئيسية' }))
-    await waitFor(() => expect(heading()).toHaveTextContent('المدينون'))
+    await waitFor(() => expect(heading()).toHaveTextContent(DEBTORS))
   })
 
   it('shows the login page without the menu', async () => {
@@ -553,7 +568,7 @@ describe('menu', () => {
       await userEvent.click(screen.getByRole('link', { name: title }))
       await waitFor(() => {
         expectOpen(false)
-        expect(heading()).toHaveTextContent(title)
+        expect(heading()).toHaveTextContent(title === 'المدينون' ? DEBTORS : title)
         expect(main()).toHaveFocus()
       })
     },
@@ -571,7 +586,7 @@ describe('menu', () => {
     await act(() => router.navigate('/customers'))
     await userEvent.click(menuButton())
     await act(() => router.navigate(-1))
-    expect(heading()).toHaveTextContent('المدينون')
+    expect(heading()).toHaveTextContent(DEBTORS)
     expectOpen(false)
   })
 
