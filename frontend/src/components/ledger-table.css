@@ -82,6 +82,10 @@
       tbody tr:last-child {
         border-block-end: 0;
       }
+      /* Between two tables in one card */
+      &.ledger-plain tbody tr:last-child {
+        border-block-end: 2px solid var(--color-line);
+      }
       tbody th,
       tbody td {
         display: flex;
