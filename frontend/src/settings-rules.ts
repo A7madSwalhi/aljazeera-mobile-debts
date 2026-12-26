@@ -19,6 +19,15 @@ export function checkShopPhone(shopPhone: string) {
 
 export const checkShopAddress = checkAddress
 
+/** From a time field, which is empty until the hours and the minutes are there. */
+export function checkBackupTime(backupTime: string) {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(backupTime)) return 'اختر وقت النسخة اليومية'
+}
+
+export function checkBackupKeep(backupKeep: string) {
+  if (parseQuantity(backupKeep) === null) return 'أدخل عدد نسخ صحيحًا أكبر من صفر'
+}
+
 /** A whole number in the same column type as a quantity. */
 export function checkLateDays(lateDays: string) {
   if (parseQuantity(lateDays) === null) return 'أدخل عدد أيام صحيحًا أكبر من صفر'
