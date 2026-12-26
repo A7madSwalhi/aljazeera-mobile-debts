@@ -5,6 +5,7 @@ import { Badge } from '../components/Badge.tsx'
 import { buttonClass } from '../components/button-class.ts'
 import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
+import { CustomerLink } from '../components/CustomerLink.tsx'
 import { Field } from '../components/Field.tsx'
 import { LedgerTable, type LedgerColumn } from '../components/LedgerTable.tsx'
 import { Money } from '../components/Money.tsx'
@@ -303,11 +304,8 @@ const columns: LedgerColumn<InvoiceLine>[] = [
     key: 'customer',
     header: 'الزبون',
     // Without a least width a long name has one word in a line on a tablet
-    className: 'tablet:w-[24%] tablet:min-w-32',
-    // Leads to the account of the customer once it exists (S-30)
-    cell: ({ customerName }) => (
-      <bdi className="min-w-0 font-semibold wrap-anywhere">{customerName}</bdi>
-    ),
+    className: 'font-semibold tablet:w-[24%] tablet:min-w-32',
+    cell: ({ customerId, customerName }) => <CustomerLink id={customerId} name={customerName} />,
   },
   {
     key: 'total',

@@ -70,6 +70,7 @@ async function open(
         children: [
           { path: '/invoices', element: <InvoicesPage title="الفواتير" /> },
           { path: '/invoices/:id', element: <h1>صفحة الفاتورة</h1> },
+          { path: '/customers/:id', element: <h1>صفحة الزبون</h1> },
         ],
       },
     ],
@@ -118,6 +119,8 @@ it('shows the invoices, and marks an old debt and a voided one', async () => {
   expect(screen.getByRole('status')).toHaveTextContent('عدد النتائج: 3، صفحة 1 من 1')
   expect(screen.getByRole('button', { name: 'السابق' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'التالي' })).toBeDisabled()
+  for (const customer of screen.getAllByRole('link', { name: 'محمد العلي' }))
+    expect(customer).toHaveAttribute('href', '/customers/5')
   expect(clear()).not.toBeInTheDocument()
 })
 
@@ -138,7 +141,10 @@ it('asks once after typing, and keeps the search in the address', async () => {
   expect(field()).toHaveFocus()
 })
 
-it('comes back from an invoice to the same search, filters and page', async () => {
+it.each([
+  ['an invoice', '1042', 'صفحة الفاتورة'],
+  ['a customer', 'محمد العلي', 'صفحة الزبون'],
+])('comes back from %s to the same search, filters and page', async (_, link, opened) => {
   respond = ({ page }) => listOf([part], 45, page)
   const router = await open(
     '/invoices?q=محمد&status=PARTIALLY_PAID&period=BETWEEN&from=2026-11-01&to=2026-12-01',
@@ -155,8 +161,8 @@ it('comes back from an invoice to the same search, filters and page', async () =
   await waitFor(() => expect(asked.at(-1)).toEqual(query))
   await screen.findByText('عدد النتائج: 45، صفحة 2 من 3')
 
-  await userEvent.click(screen.getByRole('link', { name: '1042' }))
-  await screen.findByRole('heading', { name: 'صفحة الفاتورة' })
+  await userEvent.click(screen.getByRole('link', { name: link }))
+  await screen.findByRole('heading', { name: opened })
   const before = asked.length
   await act(() => router.navigate(-1))
   await screen.findByText('عدد النتائج: 45، صفحة 2 من 3')
@@ -256,6 +262,8 @@ it('offers the phone only to a user who may see customers', async () => {
   await screen.findByRole('table')
   expect(field()).toHaveAttribute('placeholder', 'رقم الفاتورة أو اسم الزبون أو المبلغ')
   expect(screen.queryByRole('link', { name: 'فاتورة جديدة' })).not.toBeInTheDocument()
+  expect(screen.getAllByText('محمد العلي')).toHaveLength(3)
+  expect(screen.queryByRole('link', { name: 'محمد العلي' })).not.toBeInTheDocument()
 })
 
 it('says to the others that a phone also works', async () => {
