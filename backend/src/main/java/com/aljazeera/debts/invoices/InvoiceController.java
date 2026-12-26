@@ -27,11 +27,17 @@ class InvoiceController {
   private final InvoiceService invoices;
   private final InvoiceDetailsService details;
   private final InvoiceSearch search;
+  private final InvoicePdfService pdfs;
 
-  InvoiceController(InvoiceService invoices, InvoiceDetailsService details, InvoiceSearch search) {
+  InvoiceController(
+      InvoiceService invoices,
+      InvoiceDetailsService details,
+      InvoiceSearch search,
+      InvoicePdfService pdfs) {
     this.invoices = invoices;
     this.details = details;
     this.search = search;
+    this.pdfs = pdfs;
   }
 
   /** With the name of the customer, as the page of an invoice, and never the phone. */
@@ -57,6 +63,13 @@ class InvoiceController {
   @Access(Permission.INVOICES_VIEW)
   InvoiceDetails read(@PathVariable Long id, @AuthenticationPrincipal CurrentUser user) {
     return details.read(id, user);
+  }
+
+  /** To print for the customer. A voided invoice has none. */
+  @GetMapping("/{id}/pdf")
+  @Access(Permission.INVOICES_VIEW)
+  ResponseEntity<byte[]> pdf(@PathVariable Long id, @AuthenticationPrincipal CurrentUser reader) {
+    return pdfs.print(id, reader).toResponse();
   }
 
   /** 201 for a new invoice, and 200 when the same request had saved it before (NFR-08). */
