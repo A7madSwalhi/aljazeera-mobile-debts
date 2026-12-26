@@ -177,7 +177,7 @@ const field = (label: string) => screen.getByLabelText(label)
 
 it('shows what remains, every invoice and payment, and the statement', async () => {
   await open({}, viewer)
-  await waitFor(() => expect(document.title).toBe('حساب محمد العلي | الجزيرة موبيل'))
+  expect(document.title).toBe('حساب محمد العلي | الجزيرة موبيل')
   expect(screen.getByText('079 000 0101')).toBeInTheDocument()
   expect(screen.getByText('المتبقي عليه').nextSibling).toHaveTextContent('150.000 د.أ')
   expect(screen.getByText('مجموع فواتيره').nextSibling).toHaveTextContent('385.000 د.أ')
@@ -407,7 +407,7 @@ it('does not try again for a customer who does not exist', async () => {
   )
   expect(await screen.findByText('الزبون غير موجود')).toBeInTheDocument()
   expect(button('إعادة المحاولة')).not.toBeInTheDocument()
-  expect(link('العودة إلى الزبائن')).toHaveAttribute('href', '/customers')
+  expect(link('العودة إلى المدينين')).toHaveAttribute('href', '/')
 })
 const refusal = (status: number) =>
   Response.json({ status, code: 'X', detail: 'الزبون غير موجود' }, { status })

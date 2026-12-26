@@ -102,7 +102,7 @@ function CustomerView({ id }: { id: string }) {
 
   if (!account) {
     return (
-      <Page title="حساب الزبون" back={backToCustomers}>
+      <Page title="حساب الزبون" back={backToDebtors}>
         <Card>
           {failure ? (
             <ErrorState
@@ -120,7 +120,7 @@ function CustomerView({ id }: { id: string }) {
   const { invoices, payments, statement } = account
   return (
     <>
-      {backToCustomers}
+      {backToDebtors}
       <Summary account={account} oldDebtButton={oldDebtButton} onAddOldDebt={startOldDebt} />
       {notice && (
         <div ref={noticeBox} tabIndex={-1} className="outline-none">
@@ -190,9 +190,9 @@ function CustomerView({ id }: { id: string }) {
   )
 }
 
-const backToCustomers = (
-  <Link to="/customers" className="-my-2 inline-flex min-h-11 items-center self-start font-medium">
-    العودة إلى الزبائن
+const backToDebtors = (
+  <Link to="/" className="-my-2 inline-flex min-h-11 items-center self-start font-medium">
+    العودة إلى المدينين
   </Link>
 )
 
