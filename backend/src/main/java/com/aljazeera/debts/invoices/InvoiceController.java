@@ -39,8 +39,11 @@ class InvoiceController {
   @Access(Permission.INVOICES_CREATE)
   ResponseEntity<InvoiceSummary> create(
       @RequestBody InvoiceRequest request, @AuthenticationPrincipal CurrentUser actor) {
+    if (request.firstPayment() != null) {
+      actor.require(Permission.PAYMENTS_CREATE);
+    }
     Saved saved = invoices.create(actor.id(), request);
     return ResponseEntity.status(saved.isNew() ? HttpStatus.CREATED : HttpStatus.OK)
-        .body(InvoiceSummary.of(saved.invoice()));
+        .body(InvoiceSummary.of(saved.invoice(), saved.firstPayment()));
   }
 }
