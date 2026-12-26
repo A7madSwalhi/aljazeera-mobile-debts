@@ -332,7 +332,87 @@ class PastInvoiceIT {
         Map.of("items[0].productId", "هذه السلعة موقوفة. أزلها من الفاتورة"));
   }
 
+  // ---- the correction of a past invoice (BR-10, BR-17)
+
+  @Test
+  void onlyAnAdminCorrectsAPastInvoice() throws Exception {
+    long wrong = pastInvoice();
+    actor = insertUser(Role.CUSTOM, "INVOICES:view", "INVOICES:create", "INVOICES:edit");
+    for (String date : new String[] {null, "2025-03-10", TODAY}) {
+      correct(wrong, key(), date, "170")
+          .andExpect(status().isForbidden())
+          .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+    }
+    assertThat(text("SELECT voided_at::text FROM invoices")).isNull();
+
+    // Another price than the price of the product, and no question
+    actor = owner;
+    CLOCK.now = MIDNIGHT;
+    correct(wrong, key(), null, "170").andExpect(status().isCreated());
+    assertThat(
+            text(
+                """
+                SELECT invoice_date || '|' || total_amount || '|' || coalesce(list_price::text, '-')
+                FROM invoices i JOIN invoice_items ON invoice_id = i.id WHERE replaces_id = ?
+                """,
+                wrong))
+        .isEqualTo("2025-03-10|170.000|-");
+    assertThat(
+            jdbc.queryForObject(
+                    "SELECT created_at FROM invoices WHERE replaces_id = ?",
+                    java.sql.Timestamp.class,
+                    wrong)
+                .toInstant())
+        .isEqualTo(MIDNIGHT);
+  }
+
+  /** Another date is refused, and not lost silently. */
+  @Test
+  void aCorrectionDoesNotMoveTheInvoice() throws Exception {
+    long wrong = pastInvoice();
+    for (String date : List.of("2025-03-11", TODAY, "2026-12-27")) {
+      correct(wrong, key(), date, "170")
+          .andExpect(status().isUnprocessableContent())
+          .andExpect(
+              jsonPath(
+                  "$.errors",
+                  is(
+                      Map.of(
+                          "invoiceDate",
+                          "لا يتغير تاريخ الفاتورة في التصحيح. ألغِ الفاتورة وسجّل فاتورة جديدة"
+                              + " بالتاريخ الصحيح"))));
+    }
+    assertThat(text("SELECT voided_at::text FROM invoices")).isNull();
+    correct(wrong, key(), "2025-03-10", "170").andExpect(status().isCreated());
+  }
+
+  @Test
+  void theSameCorrectionAgainReturnsTheFirstReplacement() throws Exception {
+    long wrong = pastInvoice();
+    String key = key();
+    String first = body(correct(wrong, key, null, "170"), 201);
+    CLOCK.now = MIDNIGHT;
+    assertThat(body(correct(wrong, key, null, "170"), 200)).isEqualTo(first);
+    assertThat(body(correct(wrong, key, "2025-03-10", "170"), 200)).isEqualTo(first);
+    keyUsed(correct(wrong, key, "2025-03-11", "170"));
+    assertThat(count("invoices")).isEqualTo(2);
+  }
+
   // ---- helpers
+
+  private long pastInvoice() throws Exception {
+    create(key(), "2025-03-10", null, "250").andExpect(status().isCreated());
+    return only("id");
+  }
+
+  private ResultActions correct(long wrong, String key, String date, String price)
+      throws Exception {
+    return perform(
+        post("/api/invoices/{id}/correct", wrong)
+            .content(
+                "{\"reason\": \"خطأ في السعر\", \"replacement\": %s}"
+                    .formatted(sale(key, date, null, price))));
+  }
 
   private static final String FIRST_PAYMENT =
       "\"firstPayment\": {\"amount\": \"60\", \"method\": \"CASH\"}";
@@ -345,21 +425,21 @@ class PastInvoiceIT {
    * @param date null leaves it out, and "null" sends a null
    * @param more another field as JSON, or null
    */
-  private ResultActions create(String key, String date, String more, String price)
-      throws Exception {
+  private String sale(String key, String date, String more, String price) {
     String sentDate =
         date == null
             ? ""
             : "\"invoiceDate\": %s,".formatted(date.equals("null") ? date : "\"" + date + "\"");
-    return perform(
-        post("/api/invoices")
-            .content(
-                """
-                {"requestKey": "%s", "customerId": %d, %s %s
-                 "items": [{"productId": %d, "quantity": 1, "unitPrice": "%s"}]}
-                """
-                    .formatted(
-                        key, customer, sentDate, more == null ? "" : more + ",", phone, price)));
+    return """
+    {"requestKey": "%s", "customerId": %d, %s %s
+     "items": [{"productId": %d, "quantity": 1, "unitPrice": "%s"}]}
+    """
+        .formatted(key, customer, sentDate, more == null ? "" : more + ",", phone, price);
+  }
+
+  private ResultActions create(String key, String date, String more, String price)
+      throws Exception {
+    return perform(post("/api/invoices").content(sale(key, date, more, price)));
   }
 
   private ResultActions perform(MockHttpServletRequestBuilder request) throws Exception {
