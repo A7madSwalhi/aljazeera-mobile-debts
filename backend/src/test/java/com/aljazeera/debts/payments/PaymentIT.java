@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -474,6 +475,24 @@ class PaymentIT {
     assertThat(logs(admin)).isEqualTo(1);
   }
 
+  /** The lock of the customer does not stop these two, so the key needs its own. */
+  @Test
+  void theSameKeyForTwoCustomersAtOnceSavesOnePayment() throws Exception {
+    long other = insertCustomer("سارة حداد", true);
+    insertInvoice(other, "SALE", "2026-01-01", "500");
+    String key = key();
+    List<ResultActions> answers =
+        together(
+            () ->
+                jdbc.queryForList(
+                    "SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(?, 0))", key),
+            List.of(
+                () -> pay(admin, key, "50", "CASH", NO_DATE),
+                () -> send(body(key, "" + other, "50", "CASH", NO_DATE), admin)));
+    assertThat(answers.stream().map(PaymentIT::code)).containsExactlyInAnyOrder(201, 409);
+    assertThat(count("payments")).isEqualTo(1);
+  }
+
   /** The whole debt was filled in, and a sale is saved before the payment gets the lock. */
   @Test
   void aSaleMeanwhileDoesNotChangeWhatIsPaid() throws Exception {
@@ -501,7 +520,11 @@ class PaymentIT {
               voidInvoice(older);
             },
             List.of(() -> pay("150"), () -> pay("50")));
-    exceeds(answers.getFirst(), code(answers.get(1)) == 201 ? "60.000" : "110.000");
+    // Nobody knows which of the two gets the lock first
+    answers
+        .getFirst()
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.errors.amount").value(matchesPattern(".* (110|60)\\.000 د\\.أ")));
     answers.get(1).andExpect(status().isCreated());
     assertThat(remaining(newer)).isEqualTo("60.000");
     noVoidedInvoiceIsPaid();
@@ -575,17 +598,24 @@ class PaymentIT {
         post("/api/payments").contentType(MediaType.APPLICATION_JSON).content(body), user);
   }
 
-  /** 20.000 for the same customer. */
+  /** One piece for the same customer, at its own price so that nothing has to be confirmed. */
   private ResultActions sell(String key, String firstPayment) throws Exception {
+    Map<String, Object> product =
+        jdbc.queryForMap(
+            """
+            SELECT id, default_price::text AS price FROM products
+            WHERE is_active AND default_price > 20 ORDER BY id LIMIT 1
+            """);
     return perform(
         post("/api/invoices")
             .contentType(MediaType.APPLICATION_JSON)
             .content(
                 """
                 {"requestKey": "%s", "customerId": %d, "firstPayment": %s, "items": [
-                  {"productId": %d, "quantity": 1, "unitPrice": "20"}]}
+                  {"productId": %s, "quantity": 1, "unitPrice": "%s"}]}
                 """
-                    .formatted(key, customer, firstPayment, min("id", "products WHERE is_active"))),
+                    .formatted(
+                        key, customer, firstPayment, product.get("id"), product.get("price"))),
         admin);
   }
 
@@ -738,10 +768,6 @@ class PaymentIT {
 
   private long max(String column, String table) {
     return only("max(" + column + ")", table);
-  }
-
-  private long min(String column, String table) {
-    return only("min(" + column + ")", table);
   }
 
   private long count(String table) {
