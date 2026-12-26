@@ -56,7 +56,7 @@ export const choices = {
   ],
   basis: [
     { value: 'REMAINING', label: 'المتبقي' },
-    { value: 'TOTAL', label: 'المجموع' },
+    { value: 'TOTAL', label: 'مجموع الفواتير' },
   ],
   status: [
     { value: '', label: 'الكل' },
