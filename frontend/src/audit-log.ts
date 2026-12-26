@@ -1,5 +1,6 @@
 import { methodNames } from './payment-methods.ts'
 import { actionNames as permissionNames, permissionSections } from './pages/user-permissions.ts'
+import { backupKinds } from './backups.ts'
 import { roleNames } from './permissions.ts'
 import { formatDate, formatMoment } from './shop-date.ts'
 
@@ -155,8 +156,9 @@ const emptyNames: Record<string, string | undefined> = {
   image: 'دون صورة',
   // Only a CUSTOM user has a list
   permissions: 'حسب الدور',
-  // A voided invoice does not count any more
+  // A voided invoice or payment does not count any more
   remaining: 'لا شيء',
+  amount: 'لا شيء',
 }
 
 /** Beside it already, unless the name has changed since. */
@@ -220,6 +222,8 @@ const statuses: Record<string, [ofInvoice: string, ofDebt: string]> = {
   PARTIALLY_PAID: ['مدفوعة جزئيًا', 'مدفوع جزئيًا'],
   PAID: ['مسددة', 'مسدد'],
   VOIDED: ['ملغاة', 'ملغى'],
+  // A payment that counts
+  ACTIVE: ['فعالة', 'فعال'],
 }
 
 /** BR-20: the original price beside the price of the sale, when they differ. */
@@ -239,6 +243,10 @@ function item({ description, quantity, unitPrice, listPrice, lineTotal, ...other
 
 function allocation({ invoiceNo, amount, ...others }: Values) {
   return [inline(invoiceNo), `المبلغ ${inline(amount)}`, ...rest(others)].join('، ')
+}
+
+function chosenInvoice({ invoiceNo, ...others }: Values) {
+  return [inline(invoiceNo), ...rest(others)].join('، ')
 }
 
 /** The fields of a part that this version does not know. */
@@ -310,6 +318,7 @@ const fields: Record<string, Field> = {
   amount: text('المبلغ'),
   method: { label: 'طريقة الدفع', words: oneOf(methodNames) },
   paidAt: text('تاريخ الدفعة'),
+  chosenInvoices: { label: 'اختار الفواتير', words: listOf(chosenInvoice) },
   allocations: { label: 'على الفاتورة', words: listOf(allocation) },
   remaining: text('المتبقي'),
   replacementNo: {
@@ -331,6 +340,7 @@ const fields: Record<string, Field> = {
   backupKeep: text('عدد النسخ المحفوظة'),
   // A backup
   fileName: text('اسم الملف'),
+  kind: { label: 'نوع النسخة', words: oneOf(backupKinds) },
 }
 
 /** Not one of the names every object has, such as constructor. */

@@ -1,6 +1,7 @@
 package com.aljazeera.debts.products;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
@@ -8,6 +9,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -24,12 +27,14 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * file that is missing. A crash at a bad moment can only leave a file that nothing uses.
  */
 @Component
-class ImageStore {
+public class ImageStore {
 
   private static final Logger LOG = LoggerFactory.getLogger(ImageStore.class);
   private static final String EXTENSION = ".jpg";
 
   private final Path directory;
+  private final List<String> unused = new ArrayList<>();
+  private int holds;
 
   /**
    * Without a usable folder the application does not start, instead of failing at a first photo.
@@ -73,6 +78,47 @@ class ImageStore {
     return file.exists() ? Optional.of(file) : Optional.empty();
   }
 
+  /** The files of a photo: the full one and the small one. */
+  public static List<String> filesOf(String name) {
+    return List.of(name, thumbnailOf(name));
+  }
+
+  /** For a backup. A missing file is a {@link java.nio.file.NoSuchFileException}. */
+  public InputStream open(String file) throws IOException {
+    return Files.newInputStream(directory.resolve(file));
+  }
+
+  /**
+   * Until it is closed, a photo that is replaced or removed stays on the disk. So a backup that
+   * holds before it looks at the database finds every photo that the database named then.
+   */
+  public synchronized Hold holdFiles() {
+    holds++;
+    return new Hold();
+  }
+
+  /** Deletes what became unused in the meantime. After a crash it stays, and nothing uses it. */
+  public final class Hold implements AutoCloseable {
+
+    private boolean closed;
+
+    private Hold() {}
+
+    @Override
+    public void close() {
+      synchronized (ImageStore.this) {
+        if (closed) {
+          return;
+        }
+        closed = true;
+        if (--holds == 0) {
+          unused.forEach(ImageStore.this::deleteFiles);
+          unused.clear();
+        }
+      }
+    }
+  }
+
   private static String thumbnailOf(String name) {
     return name.replace(EXTENSION, "-thumb" + EXTENSION);
   }
@@ -98,9 +144,17 @@ class ImageStore {
     }
   }
 
+  private synchronized void delete(String name) {
+    if (holds > 0) {
+      unused.add(name);
+    } else {
+      deleteFiles(name);
+    }
+  }
+
   /** The change itself is already decided, so a file that stays is not an error for the user. */
-  private void delete(String name) {
-    for (String file : new String[] {name, thumbnailOf(name)}) {
+  private void deleteFiles(String name) {
+    for (String file : filesOf(name)) {
       try {
         Files.deleteIfExists(directory.resolve(file));
       } catch (IOException e) {

@@ -1,0 +1,4 @@
+# Added to the application.yaml of the application in every test
+app:
+  # A test decides itself when a backup runs
+  backup-schedule: false

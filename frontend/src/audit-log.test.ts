@@ -131,6 +131,61 @@ it('describes a corrected invoice and its replacement', () => {
   ).toEqual(['بدل الفاتورة: 1042'])
 })
 
+it('describes a voided payment, and a corrected one', () => {
+  const payment: Partly = { entityType: 'PAYMENT', subject: { number: 2094, name: 'محمد العلي' } }
+  expect(
+    lines({
+      ...payment,
+      action: 'VOID',
+      oldValues: { status: 'ACTIVE', reason: null, amount: '50.000' },
+      newValues: { status: 'VOIDED', reason: 'مكررة', amount: null },
+    }),
+  ).toEqual(['الحالة: فعالة > ملغاة', 'المبلغ: 50.000 > لا شيء', 'السبب: مكررة'])
+  const share = { invoiceId: 1, invoiceNo: 1036 }
+  expect(
+    lines({
+      ...payment,
+      action: 'CORRECT',
+      oldValues: {
+        amount: '50.000',
+        reason: null,
+        allocations: [{ ...share, amount: '50.000' }],
+        replacementId: null,
+        replacementNo: null,
+      },
+      newValues: {
+        amount: '5.000',
+        reason: 'خطأ في المبلغ',
+        allocations: [{ ...share, amount: '5.000' }],
+        replacementId: 95,
+        replacementNo: 2095,
+      },
+    }),
+  ).toEqual([
+    'المبلغ: 50.000 > 5.000',
+    'على الفاتورة: 1036، المبلغ 50.000 > 1036، المبلغ 5.000',
+    'الإيصال البديل: R-2095',
+    'السبب: خطأ في المبلغ',
+  ])
+  expect(lines({ ...payment, action: 'CREATE', newValues: { replacesNo: 2094 } })).toEqual([
+    'بدل الإيصال: R-2094',
+  ])
+})
+
+it('names the invoices that were chosen for a payment', () => {
+  const newValues = {
+    chosenInvoices: [
+      { invoiceId: 1, invoiceNo: 1036 },
+      { invoiceId: 2, invoiceNo: 1042 },
+    ],
+    allocations: [{ amount: '30.000', invoiceId: 1, invoiceNo: 1036 }],
+  }
+  expect(lines({ action: 'CREATE', entityType: 'PAYMENT', newValues })).toEqual([
+    'اختار الفواتير: 1036 | 1042',
+    'على الفاتورة: 1036، المبلغ 30.000',
+  ])
+})
+
 it('describes a payment and the invoices it went to', () => {
   const payment: Partly = {
     action: 'CREATE',
@@ -326,7 +381,16 @@ it.each<[string, Partly, string, string[]]>([
     'إعدادات المحل',
     ['هاتف المحل: فارغ > 0790000103', 'يتأخر الزبون بعد (يوم): 30 > 45'],
   ],
-  ['a backup', { action: 'CREATE', entityType: 'BACKUP' }, 'نسخة احتياطية', []],
+  [
+    'a backup',
+    {
+      action: 'CREATE',
+      entityType: 'BACKUP',
+      newValues: { fileName: 'debts-20261226-2300-0a1b2c3d.zip', kind: 'AUTO' },
+    },
+    'نسخة احتياطية',
+    ['اسم الملف: debts-20261226-2300-0a1b2c3d.zip', 'نوع النسخة: تلقائية'],
+  ],
 ])('describes %s', (_, partly, on, changes) => {
   expect(subject(partly)).toBe(on)
   expect(lines(partly)).toEqual(changes)

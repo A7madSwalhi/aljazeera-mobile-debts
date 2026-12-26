@@ -16,4 +16,13 @@ public interface PaymentAllocationRepository extends BaseRepository<PaymentAlloc
       order by p.paidAt, p.createdAt, p.id
       """)
   List<PaymentAllocation> findActiveByInvoiceId(Long invoiceId);
+
+  /** The voided payments, in the same order. */
+  @Query(
+      """
+      select a from PaymentAllocation a join fetch a.payment p
+      where a.invoice.id = :invoiceId and p.voidedAt is not null
+      order by p.paidAt, p.createdAt, p.id
+      """)
+  List<PaymentAllocation> findVoidedByInvoiceId(Long invoiceId);
 }

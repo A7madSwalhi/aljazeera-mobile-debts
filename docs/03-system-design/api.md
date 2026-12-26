@@ -27,7 +27,7 @@
 | 401 | لا توجد جلسة (`UNAUTHENTICATED`) |
 | 403 | لا توجد صلاحية (`ACCESS_DENIED`)، أو CSRF غير صالح (`CSRF_INVALID`)، أو يلزم تغيير كلمة السر (`PASSWORD_CHANGE_REQUIRED`) |
 | 404 | العنصر غير موجود |
-| 409 | تعارض: اسم مكرر، أو عملية ملغاة سابقًا، أو يلزم تأكيد (`CONFIRMATION_REQUIRED`) |
+| 409 | تعارض: اسم مكرر، أو عملية ملغاة سابقًا، أو يلزم تأكيد (`CONFIRMATION_REQUIRED`)، أو تغيّرت أرقام المراجعة (`REVIEW_OUTDATED`) |
 | 422 | مخالفة لقاعدة عمل، أو حقول غير صحيحة (`VALIDATION_FAILED` مع `errors` لكل حقل) |
 
 في الـ backend ارمِ `ApiException`، واجمع أخطاء الحقول بـ `FieldErrors`، وكلاهما في `common`. الـ `ApiExceptionHandler` يحوّلهما إلى هذه الصيغة.
@@ -252,6 +252,7 @@
 | `GET /api/payments/customers?q=&page=&size=` | البحث عن زبون عليه دين | PAYMENTS إضافة | S-26 |
 | `GET /api/payments/customers/{id}` | اسم الزبون والمتبقي عليه | PAYMENTS إضافة | S-26 |
 | `POST /api/payments/{id}/void` | إلغاء مع السبب | PAYMENTS تعديل | S-29 |
+| `POST /api/payments/{id}/correct/preview` | معاينة التصحيح | PAYMENTS تعديل | S-29 |
 | `POST /api/payments/{id}/correct` | تصحيح: إلغاء وبديل معًا | PAYMENTS تعديل | S-29 |
 
 إنشاء فاتورة، `POST /api/invoices`:
@@ -302,16 +303,18 @@
 ```json
 { "id": 12, "invoiceNo": 1036, "type": "SALE", "status": "PARTIALLY_PAID", "customerId": 5, "customerName": "محمد العلي", "invoiceDate": "2026-11-15", "dueDate": null, "notes": null, "totalAmount": "46.000", "paid": "20.000", "remaining": "26.000", "discountTotal": "4.000",
   "items": [{ "id": 31, "productId": 26, "description": "شاحن سريع", "category": "إكسسوارات", "quantity": 2, "unitPrice": "23.000", "listPrice": "25.000", "discount": "2.000", "lineTotal": "46.000" }],
-  "payments": [{ "id": 8, "receiptNo": 2094, "paidAt": "2026-12-25", "method": "CASH", "amount": "20.000", "remainingAfter": "26.000", "first": false }],
+  "payments": [{ "id": 8, "receiptNo": 2094, "paidAt": "2026-12-25", "method": "CASH", "amount": "20.000", "remainingAfter": "26.000", "first": false, "replacesNo": null }],
+  "voidedPayments": [{ "id": 7, "receiptNo": 2090, "paidAt": "2026-12-24", "method": "CASH", "amount": "46.000", "reason": "خطأ في المبلغ", "replacementNo": null }],
   "voided": null, "replaces": null }
 ```
 
 - `status`: ‏`UNPAID` أو `PARTIALLY_PAID` أو `PAID` أو `VOIDED`. الحالة والمدفوع والمتبقي والخصم تُحسب عند القراءة، وكلها من لحظة واحدة.
 - `discount` للقطعة الواحدة، من سعري البند المحفوظين (BR-20)، و`null` إذا لم يكن `unitPrice` أقل من `listPrice` أو كان `listPrice` فارغًا. `discountTotal` لكل القطع، و`null` دون خصم.
-- `payments` من الأقدم، ودون الملغاة. `amount` هو ما ذهب إلى هذه الفاتورة من الدفعة، و`remainingAfter` المتبقي عليها بعدها. `first` للدفعة الأولى، والطريقة في [database.md](database.md).
+- `payments` من الأقدم، ودون الملغاة. `amount` هو ما ذهب إلى هذه الفاتورة من الدفعة، و`remainingAfter` المتبقي عليها بعدها. `first` للدفعة الأولى، والطريقة في [database.md](database.md). `replacesNo` رقم الإيصال الملغى الذي صححته هذه الدفعة.
+- `voidedPayments` الدفعات الملغاة التي كانت على هذه الفاتورة، من الأقدم. لا تدخل في أي مجموع. `amount` ما كان عليها من الدفعة، و`replacementNo` رقم الإيصال البديل.
 - الملغاة: `paid` و`remaining` فارغان، و`voided` فيه `{ "at", "by", "reason", "replacement": { "id", "invoiceNo" } }`، و`replacement` فارغ إذا أُلغيت دون تصحيح. البديلة فيها `replaces` بالشكل `{ "id", "invoiceNo" }` للفاتورة التي حلّت محلها.
 - الرصيد الافتتاحي بالشكل نفسه، و`items` فيه قائمة فارغة.
-- من لا يملك مشاهدة الدفعات يصله `payments` فارغًا (`null`)، ومن لا يملك مشاهدة السلع يصله `category` فارغًا. اسم الزبون والمدفوع والمتبقي جزء من الفاتورة، فتظهر لكل من يشاهدها.
+- من لا يملك مشاهدة الدفعات يصله `payments` و`voidedPayments` فارغين (`null`)، ومن لا يملك مشاهدة السلع يصله `category` فارغًا. اسم الزبون والمدفوع والمتبقي جزء من الفاتورة، فتظهر لكل من يشاهدها.
 - فاتورة غير موجودة: 404 `INVOICE_NOT_FOUND`.
 
 إلغاء فاتورة، `POST /api/invoices/{id}/void`:
@@ -343,39 +346,94 @@
 - المقارنة عند تكرار `requestKey` تشمل السبب ورقم الفاتورة القديمة. مفتاح فاتورة جديدة لا يصلح لتصحيح، ولا العكس (`REQUEST_KEY_USED`).
 - دون `replacement` أو دون `requestKey` يعود 400.
 
-تسجيل دفعة، `POST /api/payments`:
+تسجيل دفعة خطوتان بالطلب نفسه: معاينة ثم حفظ. المعاينة، `POST /api/payments/preview`:
 
 ```json
-{ "requestKey": "0b8f7c1e-5d0a-4c55-9d5e-2f1f6b1f7a10", "customerId": 5, "amount": "70.000", "method": "CASH", "paidAt": null }
+{ "requestKey": "0b8f7c1e-5d0a-4c55-9d5e-2f1f6b1f7a10", "customerId": 5, "amount": "70.000", "method": "CASH", "paidAt": null, "invoiceIds": null }
 ```
+
+تعيد 200 مع ما سيحدث لو حُفظت الآن، بالحساب نفسه الذي يستخدمه الحفظ:
+
+```json
+{ "customerName": "محمد العلي", "amount": "70.000", "paidAt": "2026-12-26", "balanceBefore": "150.000", "balanceAfter": "80.000",
+  "allocations": [{ "invoiceId": 12, "invoiceNo": 1036, "type": "SALE", "amount": "40.000" }, { "invoiceId": 15, "invoiceNo": 1042, "type": "SALE", "amount": "30.000" }],
+  "similarPayment": { "receiptNo": 2094, "minutesAgo": 3 } }
+```
+
+- لا تحفظ شيئًا، ولا تكتب في سجل العمليات، ولا تقفل شيئًا. ترفض كل ما يرفضه الحفظ وبالردود نفسها.
+- `allocations` فارغ (`null`) لمن لا يملك مشاهدة الفواتير. الباقي تعرضه له صفحة الدفعة أصلًا.
+- `similarPayment` آخر دفعة غير ملغاة بالمبلغ نفسه للزبون نفسه، مر على إدخالها (`created_at`) 5 دقائق أو أقل (BR-11)، أو `null`. من أي مستخدم وبأي طريقة دفع، ومنها الدفعة الأولى مع فاتورة. لا يُذكر من سجلها. الدفعة الأولى في فاتورة جديدة لا تُسأل عن دفعة قبلها.
+- مفتاح محفوظ سابقًا يعيد 409 `REQUEST_KEY_USED` ورقم الإيصال في `detail`، ولو كان المحتوى نفسه.
+
+الحفظ، `POST /api/payments`، هو الطلب نفسه ومعه ما رآه المستخدم في المعاينة:
+
+```json
+{ "requestKey": "0b8f7c1e-5d0a-4c55-9d5e-2f1f6b1f7a10", "customerId": 5, "amount": "70.000", "method": "CASH", "paidAt": null, "invoiceIds": null,
+  "reviewed": { "paidAt": "2026-12-26", "balance": "150.000", "allocations": [{ "invoiceId": 12, "amount": "40.000" }, { "invoiceId": 15, "amount": "30.000" }], "similarReceiptNo": 2094 },
+  "confirmed": ["SIMILAR_PAYMENT"] }
+```
+
+- بعد قفل الزبون يُحسب كل شيء من جديد ويُقارن بـ `reviewed`: يوم الدفعة، والرصيد قبلها، وحصة كل فاتورة بالترتيب. أي فرق، أو `reviewed` ناقص، يعيد 409 `REVIEW_OUTDATED` ولا يُحفظ شيء. المعاينة الجديدة في `data.preview`، والواجهة تعرضها وتطلب التأكيد من جديد. من لا يملك مشاهدة الفواتير لا تُقارن له الحصص، لأنه لم يرها، ولا يُقال له إنها تغيّرت.
+- دفعة مشابهة دون تأكيد تعيد 409 `CONFIRMATION_REQUIRED` مع `SIMILAR_PAYMENT` و`data.preview`. التأكيد لإيصال `similarReceiptNo` فقط: دفعة مشابهة أحدث منه تعيد السؤال.
+- الترتيب: الرفض 422 أولًا، ثم `REVIEW_OUTDATED`، ثم الدفعة المشابهة. دفعتان متطابقتان في اللحظة نفسها: تُحفظ واحدة، والثانية يعود لها `REVIEW_OUTDATED` وفيه الرصيد الجديد والدفعة المشابهة معًا.
 
 يعيد 201 مع الإيصال، وهو رد `GET /api/payments/{id}` نفسه:
 
 ```json
 { "id": 8, "receiptNo": 2096, "customerId": 5, "customerName": "محمد العلي", "amount": "70.000", "method": "CASH", "paidAt": "2026-12-26", "createdAt": "2026-12-26T09:30:00Z", "createdBy": "سارة", "customerBalance": "80.000",
   "allocations": [{ "invoiceId": 12, "invoiceNo": 1036, "type": "SALE", "amount": "40.000" }, { "invoiceId": 15, "invoiceNo": 1042, "type": "SALE", "amount": "30.000" }],
-  "voided": null }
+  "voided": null, "replaces": null }
 ```
 
 - الخادم يوزع المبلغ من الأقدم: `invoiceDate` ثم `invoiceNo`، والدين القديم في مكانه بتاريخه، دون الفواتير الملغاة والمسددة. مجموع `allocations` يساوي `amount` تمامًا. الخوارزمية في `payments/PaymentDistribution`.
-- `customerBalance` رصيد الزبون الآن، وليس وقت الدفعة. `null` لمن لا يملك إضافة الدفعات ولا مشاهدة الزبائن. `voided` للدفعة الملغاة: `{ "at", "by", "reason" }`.
+- `customerBalance` رصيد الزبون الآن، وليس وقت الدفعة. `null` لمن لا يملك إضافة الدفعات ولا تعديلها ولا مشاهدة الزبائن. `voided` للدفعة الملغاة: `{ "at", "by", "reason", "replacement" }`. `replacement` للملغاة بتصحيح، و`replaces` في البديلة، بالشكل `{ "id", "receiptNo" }`.
 - الزبون الموقوف يدفع مثل غيره، ويبقى موقوفًا.
 - `amount` أكبر من صفر بثلاث منازل على الأكثر. أكبر من المتبقي على الزبون يعيد 422 `AMOUNT_EXCEEDS_BALANCE`، والمتبقي في `errors.amount`، ولا يُحفظ شيء. الخادم لا يغيّر المبلغ أبدًا: "سداد كامل" في الواجهة يعبّئ الحقل فقط، ويُرسل المبلغ الظاهر.
+- `invoiceIds` أرقام صفوف الفواتير المختارة (BR-19)، و`null` يعني كل المفتوحة. التوزيع على المختارة فقط ومن أقدمها، مهما كان ترتيبها في الطلب. مبلغ أكبر من المتبقي عليها معًا يعيد `AMOUNT_EXCEEDS_BALANCE` ولو كان دين الزبون أكبر.
+- تُرفض الدفعة كلها 422 مع `errors.invoiceIds` إذا كانت القائمة فارغة، أو تكررت فيها فاتورة، أو كانت فيها فاتورة ملغاة أو مسددة أو لزبون آخر أو غير موجودة. الفحص بعد قفل الزبون. آخر حالتين لهما الرسالة نفسها، فلا يُعرف منها وجود فاتورة لزبون آخر.
+- الاختيار يحتاج صلاحية مشاهدة الفواتير أيضًا، وإلا 403، لأن الرفض يذكر رقم الفاتورة وحالتها.
 - `paidAt` اختياري، و`null` يعني اليوم في عمّان عند الحفظ. يوم سابق لـ ADMIN فقط (BR-17)، وغيره 403.
 - الرفض 422 `VALIDATION_FAILED` مع `errors` للحقل `customerId` أو `amount` أو `paidAt`. ‏`paidAt` يُرفض في المستقبل، وقبل تاريخ أي فاتورة يصل إليها المبلغ (BR-16). الفاتورة الأحدث لا تُتجاوز، ورقمها وتاريخها في الرسالة.
 - طلب دون `requestKey` أو دون `method` معروفة يعيد 400.
-- تكرار `requestKey` من المستخدم نفسه وبالمحتوى نفسه يعيد 200 والإيصال الأول، ولو انتهى اليوم بينهما. محتوى مختلف أو مستخدم آخر يعيد 409 `REQUEST_KEY_USED`، ورقم الإيصال المحفوظ في `detail`. مفتاح فاتورة أو دين قديم لا يصلح لدفعة، ولا مفتاح دفعة لفاتورة، حتى لو كان للفاتورة دفعة أولى بالمبلغ نفسه.
+- تكرار `requestKey` من المستخدم نفسه وبالمحتوى نفسه يعيد 200 والإيصال الأول دون أي سؤال، ولو انتهى اليوم بينهما. `reviewed` و`confirmed` ليسا من المحتوى. الفواتير المختارة من المحتوى، دون ترتيبها، وتُقرأ من سجل الدفعة لأن `allocations` لا تُظهر مختارة لم يصلها المبلغ. محتوى مختلف أو مستخدم آخر يعيد 409 `REQUEST_KEY_USED`، ورقم الإيصال المحفوظ في `detail`. مفتاح فاتورة أو دين قديم لا يصلح لدفعة، ولا مفتاح دفعة لفاتورة، حتى لو كان للفاتورة دفعة أولى بالمبلغ نفسه.
 - دفعة غير موجودة: 404 `PAYMENT_NOT_FOUND`.
 - القواعد في `payments/PaymentRules`، وتكررها الواجهة في `payment-rules.ts`.
+
+إلغاء دفعة، `POST /api/payments/{id}/void`:
+
+```json
+{ "reason": "خطأ في المبلغ" }
+```
+
+- يعيد 200 مع الإيصال ملغى، و`customerBalance` فيه الرصيد بعد الإلغاء. تُكتب أعمدة الإلغاء فقط. يعود المبلغ دينًا على كل فاتورة وصل إليها، ولا يتغير توزيع الدفعات الأخرى.
+- `reason` كما في إلغاء الفاتورة. ملغاة سابقًا: 409 `PAYMENT_ALREADY_VOIDED`، ويبقى السبب الأول، فلا يحتاج الإلغاء `requestKey`.
+- كل من يملك تعديل الدفعات يلغي دفعة بأي تاريخ، ومنها الدفعة الأولى ودفعة زبون موقوف. بعد إلغاء كل دفعات الفاتورة يمكن إلغاؤها (BR-06).
+
+تصحيح دفعة خطوتان مثل التسجيل: `POST /api/payments/{id}/correct/preview` ثم `POST /api/payments/{id}/correct` مع `reviewed` و`confirmed`:
+
+```json
+{ "requestKey": "6f1d3a52-8c1e-4d0b-a7a5-3f0c9f3f5a11", "amount": "5.000", "reason": "خطأ في المبلغ",
+  "reviewed": { "paidAt": "2026-12-25", "balance": "150.000", "allocations": [{ "invoiceId": 12, "amount": "5.000" }], "similarReceiptNo": null }, "confirmed": [] }
+```
+
+- المعاينة بشكل معاينة الدفعة. `balanceBefore` الرصيد الآن والدفعة الخاطئة محسوبة، و`balanceAfter` بعد التصحيح. الحفظ يعيد 201 مع إيصال البديلة، و200 لتكرار الطلب نفسه.
+- تُلغى القديمة وتُحفظ البديلة مع `replaces_id` في transaction واحدة، أو لا يتغير شيء.
+- يتغير المبلغ فقط. الزبون والتاريخ وطريقة الدفع من الدفعة القديمة، وليست في الطلب. إذا كان التاريخ قبل اليوم فالتصحيح لـ ADMIN فقط (BR-17)، وغيره 403.
+- التوزيع والمتبقي يُحسبان كأن الدفعة القديمة ملغاة. إذا اختار المستخدم فواتيرها (BR-19) تبقى البديلة عليها وحدها، والدفعة الأولى تبقى على فاتورتها. غير ذلك من الأقدم.
+- مبلغ أكبر من المتاح: 422 `AMOUNT_EXCEEDS_BALANCE`، والمتاح في `errors.amount`، وتبقى القديمة فعالة. مبلغ يصل إلى فاتورة بعد تاريخ الدفعة (BR-16): 422 `VALIDATION_FAILED` مع `errors.amount`.
+- `REVIEW_OUTDATED` والدفعة المشابهة (BR-11) كما في التسجيل. الدفعة التي تُصحح لا تُحسب مشابهة.
+- المقارنة عند تكرار `requestKey` تشمل المبلغ والسبب والدفعة القديمة والمستخدم. مفتاح دفعة جديدة لا يصلح لتصحيح، ولا العكس.
 
 زبون الدفعة، لمن يملك إضافة الدفعات ولو لم يملك مشاهدة الزبائن:
 
 ```json
 { "items": [{ "id": 5, "fullName": "محمد العلي", "phone": "0790000101" }], "page": 0, "size": 20, "total": 1 }
-{ "id": 5, "fullName": "محمد العلي", "remaining": "150.000" }
+{ "id": 5, "fullName": "محمد العلي", "remaining": "150.000",
+  "invoices": [{ "id": 12, "invoiceNo": 1036, "type": "SALE", "invoiceDate": "2026-11-15", "remaining": "40.000" }] }
 ```
 
 - البحث بقواعد `GET /api/customers` نفسها، ويعيد من عليه دين فقط، الفعال والموقوف، مرتبين بالاسم ودون المبلغ.
+- `invoices` الفواتير والديون القديمة المفتوحة، الأقدم أولًا، ومجموعها `remaining`. `null` لمن لا يملك مشاهدة الفواتير.
 - المتبقي في الرد عن زبون واحد، لأن الدفعة لا تُسجل دونه. زبون غير موجود يعيد 404 `CUSTOMER_NOT_FOUND`.
 
 ## المتابعة والإدارة
@@ -391,7 +449,8 @@
 | `GET /api/audit-logs/users` | أسماء المستخدمين لفلتر السجل | AUDIT_LOGS مشاهدة | S-32 |
 | `GET /api/settings` | الإعدادات | ADMIN | S-33 |
 | `PUT /api/settings` | تعديل | ADMIN | S-33 |
-| `GET /api/backups` | قائمة النسخ | ADMIN | S-37 |
+| `GET /api/backups` | قائمة النسخ وحالتها | ADMIN | S-37 |
+| `GET /api/backups/status` | الحالة وحدها، للتحذير في كل صفحة | ADMIN | S-37 |
 | `POST /api/backups` | نسخة الآن | ADMIN | S-37 |
 | `GET /api/backups/{id}/file` | تنزيل | ADMIN | S-37 |
 
@@ -429,3 +488,26 @@
 - `user` فارغ (`null`) عندما لا يوجد مستخدم داخل. `oldValues` و`newValues` كما في [audit.md](audit.md)، ودون أي كلمة سر أو hash حتى لو وُجد في السطر.
 - مستخدم CUSTOM لا تصله أسطر قسم لا يملك مشاهدته: الزبائن، والسلع والتصنيفات، والفواتير، والدفعات. باقي الأسطر، ومنها المستخدمون والدخول، تظهر لكل من يملك السجل.
 - `GET /api/audit-logs/users` يعيد `[{ "id", "fullName" }]` لكل المستخدمين، ومنهم الموقوف. قائمة `GET /api/users` تبقى لـ ADMIN.
+
+`GET /api/settings` يعيد بيانات المحل ومدة التأخير وإعدادات النسخ:
+
+```json
+{ "shopName": "الجزيرة موبيل", "shopPhone": null, "shopAddress": null, "lateDays": 30, "backupTime": "23:00", "backupKeep": 30, "updatedAt": "2026-12-25T09:30:00.123456Z" }
+```
+
+- `PUT` يستقبل الشكل نفسه ويستبدل كل الحقول، ويعيد 200 والإعدادات كما حُفظت. الصفحة فيها نموذجان، وكل واحد يرسل حقول الآخر كما حُفظت آخر مرة.
+- `shopName` إلزامي حتى 100 حرف. `shopAddress` اختياري حتى 200 حرف. `shopPhone` اختياري، من 9 أو 10 أرقام تبدأ بصفر، فيُقبل الهاتف الأرضي. `lateDays` عدد صحيح أكبر من صفر، ويُقبل نصًا، والكسر يُرفض ولا يُقرّب، و`backupKeep` مثله. `backupTime` بشكل `HH:mm`. القواعد في `settings/SettingsRules`، وتكررها الواجهة في `settings-rules.ts`.
+- `updatedAt` هو وقت الإعدادات التي رآها المستخدم، ويُرسل كما وصل. إذا حفظ مستخدم آخر بعدها يعود 409 `SETTINGS_CHANGED` ولا يُحفظ شيء، حتى لا تعود قيمه القديمة دون علم أحد. دون `updatedAt` يعود 400.
+- حفظ لا يغيّر شيئًا يعيد 200 دائمًا، ولا يُسجل ولا يغيّر `updatedAt`. لذلك تكرار الطلب بعد انقطاع آمن.
+
+`GET /api/backups` يعيد النسخ، الأحدث أولًا. `GET /api/backups/status` يعيد `status` وحده:
+
+```json
+{ "status": { "lastSuccessAt": "2026-12-25T20:00:00Z", "problem": "LAST_FAILED", "reason": "القرص ممتلئ" },
+  "backups": [{ "id": 12, "createdAt": "2026-12-26T20:00:00Z", "kind": "AUTO", "status": "FAILED", "sizeBytes": null, "error": "القرص ممتلئ" }] }
+```
+
+- `kind`: ‏`AUTO` أو `MANUAL`. `status`: ‏`RUNNING` أو `DONE` أو `FAILED` أو `DAMAGED`، والأخيرة نسخة نجحت ثم نقص ملفها أو اختفى. النسخ الفاشلة تظهر 30 يومًا.
+- `problem`: ‏`null` أو `LAST_FAILED` أو `TOO_OLD`. المعنى في [backup.md](backup.md).
+- `POST /api/backups` ينتظر حتى تكتمل النسخة، ويعيد 201 وشكل `GET` نفسه. أثناء نسخة أخرى 409 `BACKUP_RUNNING`. إذا فشلت 500 `BACKUP_FAILED` والسبب في `detail`. لا يحتاج `requestKey`، لأن نسخة زائدة لا تضر.
+- `GET /api/backups/{id}/file` يفحص الملف كاملًا ثم يرسله، مع `Cache-Control: no-store`. رقم غير موجود 404 `BACKUP_NOT_FOUND`، وملف ناقص أو مفقود 409 `BACKUP_DAMAGED`. الواجهة ترسل `HEAD` أولًا لتعرض الخطأ في الصفحة.
