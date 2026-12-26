@@ -20,6 +20,7 @@
 | المدينون (الصفحة الرئيسية) | [صورة](../../design/screens/desktop/Main.png) | [صورة](../../design/screens/tablet/Main.png) | [صورة](../../design/screens/mobile/Main.png) | S-31 |
 | الزبائن | [صورة](../../design/screens/desktop/Customers.png) | [صورة](../../design/screens/tablet/Customers.png) | [صورة](../../design/screens/mobile/Customers.png) | S-13، S-14 |
 | حساب الزبون | [صورة](../../design/screens/desktop/Customer.png) | [صورة](../../design/screens/tablet/Customer.png) | [صورة](../../design/screens/mobile/Customer.png) | S-30، S-25، S-29 |
+| الفواتير | [صورة](../../design/screens/desktop/Invoices.png) | [صورة](../../design/screens/tablet/Invoices.png) | [صورة](../../design/screens/mobile/Invoices.png) | S-45 |
 | فاتورة جديدة | [صورة](../../design/screens/desktop/NewInvoice.png) | [صورة](../../design/screens/tablet/NewInvoice.png) | [صورة](../../design/screens/mobile/NewInvoice.png) | S-19 إلى S-22 |
 | فاتورة مدفوعة جزئيًا | [صورة](../../design/screens/desktop/Invoice1042.png) | [صورة](../../design/screens/tablet/Invoice1042.png) | [صورة](../../design/screens/mobile/Invoice1042.png) | S-23 |
 | فاتورة فيها خصم | [صورة](../../design/screens/desktop/Invoice1036.png) | [صورة](../../design/screens/tablet/Invoice1036.png) | [صورة](../../design/screens/mobile/Invoice1036.png) | S-23 |
@@ -33,6 +34,8 @@
 | الإعدادات والنسخ | [صورة](../../design/screens/desktop/Settings.png) | [صورة](../../design/screens/tablet/Settings.png) | [صورة](../../design/screens/mobile/Settings.png) | S-33، S-37 |
 
 القائمة مفتوحة على الموبايل: [صورة](../../design/screens/mobile/menu-open.png)
+
+صورة الفواتير أحدث من غيرها: فيها "الفواتير" في القائمة، ومسافات القائمة أضيق. الصور الأخرى أُخذت قبل هذا التعديل، والقائمة الصحيحة في `design/prototype/` وصورة الفواتير.
 
 ## حالات مهمة
 
