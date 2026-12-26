@@ -162,6 +162,7 @@ function Buttons() {
         <Badge tone="warn">خصم</Badge>
         <Badge tone="warn">مدفوعة جزئيًا</Badge>
         <Badge tone="ok">مسددة</Badge>
+        <Badge tone="danger">ملغاة</Badge>
       </Row>
     </Card>
   )
