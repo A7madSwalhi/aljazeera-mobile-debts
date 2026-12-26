@@ -328,7 +328,12 @@ function InvoiceNumber({ id, invoiceNo, type, link }: InvoiceNumberProps) {
   const text: ReactNode = (
     <>
       <span className="font-semibold tabular-nums">{invoiceNo}</span>
-      {isOldDebt && <span className="text-sm text-muted">دين قديم</span>}
+      {isOldDebt && (
+        <>
+          {' '}
+          <span className="text-sm text-muted">دين قديم</span>
+        </>
+      )}
     </>
   )
   const layout = 'inline-flex flex-wrap items-center gap-x-2'
