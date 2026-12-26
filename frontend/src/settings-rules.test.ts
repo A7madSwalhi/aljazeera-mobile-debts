@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest'
-import { checkLateDays, checkShopAddress, checkShopName, checkShopPhone } from './settings-rules.ts'
+import {
+  checkBackupKeep,
+  checkBackupTime,
+  checkLateDays,
+  checkShopAddress,
+  checkShopName,
+  checkShopPhone,
+} from './settings-rules.ts'
 
 it('requires a name that fits its column', () => {
   expect(checkShopName('  ')).toBe('اكتب اسم المحل')
@@ -23,9 +30,20 @@ it('leaves the address optional', () => {
 })
 
 it.each(['1', ' 45 ', '٤٥', '2147483647'])('accepts %j days', (days) =>
-  expect(checkLateDays(days)).toBeUndefined(),
+  expect([checkLateDays(days), checkBackupKeep(days)]).toEqual([undefined, undefined]),
 )
 
 it.each(['', '0', '-1', '1.5', '2147483648', 'شهر'])('refuses %j days', (days) =>
-  expect(checkLateDays(days)).toBe('أدخل عدد أيام صحيحًا أكبر من صفر'),
+  expect([checkLateDays(days), checkBackupKeep(days)]).toEqual([
+    'أدخل عدد أيام صحيحًا أكبر من صفر',
+    'أدخل عدد نسخ صحيحًا أكبر من صفر',
+  ]),
+)
+
+it.each(['00:00', '09:05', '23:59'])('accepts the time %j', (time) =>
+  expect(checkBackupTime(time)).toBeUndefined(),
+)
+
+it.each(['', '24:00', '9:05', '23:60', '23:00:30'])('refuses the time %j', (time) =>
+  expect(checkBackupTime(time)).toBe('اختر وقت النسخة اليومية'),
 )

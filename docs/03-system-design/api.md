@@ -373,7 +373,8 @@
 | `GET /api/audit-logs/users` | أسماء المستخدمين لفلتر السجل | AUDIT_LOGS مشاهدة | S-32 |
 | `GET /api/settings` | الإعدادات | ADMIN | S-33 |
 | `PUT /api/settings` | تعديل | ADMIN | S-33 |
-| `GET /api/backups` | قائمة النسخ | ADMIN | S-37 |
+| `GET /api/backups` | قائمة النسخ وحالتها | ADMIN | S-37 |
+| `GET /api/backups/status` | الحالة وحدها، للتحذير في كل صفحة | ADMIN | S-37 |
 | `POST /api/backups` | نسخة الآن | ADMIN | S-37 |
 | `GET /api/backups/{id}/file` | تنزيل | ADMIN | S-37 |
 
@@ -393,13 +394,25 @@
 - مستخدم CUSTOM لا تصله أسطر قسم لا يملك مشاهدته: الزبائن، والسلع والتصنيفات، والفواتير، والدفعات. باقي الأسطر، ومنها المستخدمون والدخول، تظهر لكل من يملك السجل.
 - `GET /api/audit-logs/users` يعيد `[{ "id", "fullName" }]` لكل المستخدمين، ومنهم الموقوف. قائمة `GET /api/users` تبقى لـ ADMIN.
 
-`GET /api/settings` يعيد بيانات المحل ومدة التأخير. حقول النسخ الاحتياطي تضيفها S-37:
+`GET /api/settings` يعيد بيانات المحل ومدة التأخير وإعدادات النسخ:
 
 ```json
-{ "shopName": "الجزيرة موبيل", "shopPhone": null, "shopAddress": null, "lateDays": 30, "updatedAt": "2026-12-25T09:30:00.123456Z" }
+{ "shopName": "الجزيرة موبيل", "shopPhone": null, "shopAddress": null, "lateDays": 30, "backupTime": "23:00", "backupKeep": 30, "updatedAt": "2026-12-25T09:30:00.123456Z" }
 ```
 
-- `PUT` يستقبل الشكل نفسه ويستبدل الحقول الأربعة، ويعيد 200 والإعدادات كما حُفظت. وقت النسخ وعددها لا يتغيران منه.
-- `shopName` إلزامي حتى 100 حرف. `shopAddress` اختياري حتى 200 حرف. `shopPhone` اختياري، من 9 أو 10 أرقام تبدأ بصفر، فيُقبل الهاتف الأرضي. `lateDays` عدد صحيح أكبر من صفر، ويُقبل نصًا، والكسر يُرفض ولا يُقرّب. القواعد في `settings/SettingsRules`، وتكررها الواجهة في `settings-rules.ts`.
+- `PUT` يستقبل الشكل نفسه ويستبدل كل الحقول، ويعيد 200 والإعدادات كما حُفظت. الصفحة فيها نموذجان، وكل واحد يرسل حقول الآخر كما حُفظت آخر مرة.
+- `shopName` إلزامي حتى 100 حرف. `shopAddress` اختياري حتى 200 حرف. `shopPhone` اختياري، من 9 أو 10 أرقام تبدأ بصفر، فيُقبل الهاتف الأرضي. `lateDays` عدد صحيح أكبر من صفر، ويُقبل نصًا، والكسر يُرفض ولا يُقرّب، و`backupKeep` مثله. `backupTime` بشكل `HH:mm`. القواعد في `settings/SettingsRules`، وتكررها الواجهة في `settings-rules.ts`.
 - `updatedAt` هو وقت الإعدادات التي رآها المستخدم، ويُرسل كما وصل. إذا حفظ مستخدم آخر بعدها يعود 409 `SETTINGS_CHANGED` ولا يُحفظ شيء، حتى لا تعود قيمه القديمة دون علم أحد. دون `updatedAt` يعود 400.
 - حفظ لا يغيّر شيئًا يعيد 200 دائمًا، ولا يُسجل ولا يغيّر `updatedAt`. لذلك تكرار الطلب بعد انقطاع آمن.
+
+`GET /api/backups` يعيد النسخ، الأحدث أولًا. `GET /api/backups/status` يعيد `status` وحده:
+
+```json
+{ "status": { "lastSuccessAt": "2026-12-25T20:00:00Z", "problem": "LAST_FAILED", "reason": "القرص ممتلئ" },
+  "backups": [{ "id": 12, "createdAt": "2026-12-26T20:00:00Z", "kind": "AUTO", "status": "FAILED", "sizeBytes": null, "error": "القرص ممتلئ" }] }
+```
+
+- `kind`: ‏`AUTO` أو `MANUAL`. `status`: ‏`RUNNING` أو `DONE` أو `FAILED` أو `DAMAGED`، والأخيرة نسخة نجحت ثم نقص ملفها أو اختفى. النسخ الفاشلة تظهر 30 يومًا.
+- `problem`: ‏`null` أو `LAST_FAILED` أو `TOO_OLD`. المعنى في [backup.md](backup.md).
+- `POST /api/backups` ينتظر حتى تكتمل النسخة، ويعيد 201 وشكل `GET` نفسه. أثناء نسخة أخرى 409 `BACKUP_RUNNING`. إذا فشلت 500 `BACKUP_FAILED` والسبب في `detail`. لا يحتاج `requestKey`، لأن نسخة زائدة لا تضر.
+- `GET /api/backups/{id}/file` يفحص الملف كاملًا ثم يرسله، مع `Cache-Control: no-store`. رقم غير موجود 404 `BACKUP_NOT_FOUND`، وملف ناقص أو مفقود 409 `BACKUP_DAMAGED`. الواجهة ترسل `HEAD` أولًا لتعرض الخطأ في الصفحة.

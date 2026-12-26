@@ -81,14 +81,16 @@ class SettingsIT {
   }
 
   @Test
-  void thePageGetsTheShopAndTheLateDaysWithoutTheBackupSettings() throws Exception {
+  void thePageGetsAllTheSettings() throws Exception {
     mvc.perform(get("/api/settings").with(authentication(token())))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$").value(aMapWithSize(5)))
+        .andExpect(jsonPath("$").value(aMapWithSize(7)))
         .andExpect(jsonPath("$.shopName").value("الجزيرة موبيل"))
         .andExpect(jsonPath("$.shopPhone").isEmpty())
         .andExpect(jsonPath("$.shopAddress").isEmpty())
         .andExpect(jsonPath("$.lateDays").value(30))
+        .andExpect(jsonPath("$.backupTime").value("23:00"))
+        .andExpect(jsonPath("$.backupKeep").value(30))
         .andExpect(jsonPath("$.updatedAt").value(seen()));
   }
 
@@ -194,14 +196,37 @@ class SettingsIT {
     nothingChanged();
   }
 
-  /** The backup settings belong to S-37: sending them changes nothing. */
+  // ---- the daily backup
+
   @Test
-  void theBackupSettingsAreIgnored() throws Exception {
-    Map<String, Object> body = body("الجزيرة موبيل", null, null, 45);
-    body.put("backupTime", "01:00");
-    body.put("backupKeep", 1);
-    save(body);
-    assertThat(row()).endsWith("|23:00:00|30");
+  void theBackupSettingsAreSavedAndLoggedAlone() throws Exception {
+    Map<String, Object> body = body("الجزيرة موبيل", null, null, 30);
+    body.put("backupTime", "21:30");
+    body.put("backupKeep", "٤٥");
+    save(body)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.backupTime").value("21:30"))
+        .andExpect(jsonPath("$.backupKeep").value(45));
+
+    assertThat(row()).endsWith("|30|21:30:00|45");
+    assertThat(logs())
+        .containsExactly(
+            "UPDATE 1 {\"backupKeep\": 30, \"backupTime\": \"23:00\"}"
+                + " {\"backupKeep\": 45, \"backupTime\": \"21:30\"}");
+  }
+
+  /** A page of an older version sends neither. Nothing is guessed for it. */
+  @Test
+  void withoutTheBackupSettingsNothingIsSaved() throws Exception {
+    Map<String, Object> body = body("اسم آخر", null, null, 45);
+    body.remove("backupTime");
+    body.remove("backupKeep");
+    save(body)
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.errors").value(aMapWithSize(2)))
+        .andExpect(jsonPath("$.errors.backupTime").value("اختر وقت النسخة اليومية"))
+        .andExpect(jsonPath("$.errors.backupKeep").value("أدخل عدد نسخ صحيحًا أكبر من صفر"));
+    nothingChanged();
   }
 
   // ---- two admins
@@ -274,6 +299,8 @@ class SettingsIT {
     body.put("shopPhone", phone);
     body.put("shopAddress", address);
     body.put("lateDays", lateDays);
+    body.put("backupTime", settings.current().getBackupTime().toString());
+    body.put("backupKeep", settings.current().getBackupKeep());
     body.put("updatedAt", seen());
     return body;
   }
