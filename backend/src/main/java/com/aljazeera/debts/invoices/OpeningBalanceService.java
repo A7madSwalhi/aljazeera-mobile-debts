@@ -11,6 +11,8 @@ import com.aljazeera.debts.common.TypedAmount;
 import com.aljazeera.debts.common.TypedText;
 import com.aljazeera.debts.customers.Customer;
 import com.aljazeera.debts.customers.CustomerRepository;
+import com.aljazeera.debts.payments.Payment;
+import com.aljazeera.debts.payments.PaymentRepository;
 import com.aljazeera.debts.users.User;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
@@ -39,6 +41,7 @@ public class OpeningBalanceService {
 
   private final InvoiceRepository invoices;
   private final CustomerRepository customers;
+  private final PaymentRepository payments;
   private final AuditService auditService;
   private final EntityManager entityManager;
   private final Clock clock;
@@ -46,11 +49,13 @@ public class OpeningBalanceService {
   OpeningBalanceService(
       InvoiceRepository invoices,
       CustomerRepository customers,
+      PaymentRepository payments,
       AuditService auditService,
       EntityManager entityManager,
       Clock clock) {
     this.invoices = invoices;
     this.customers = customers;
+    this.payments = payments;
     this.auditService = auditService;
     this.entityManager = entityManager;
     this.clock = clock;
@@ -98,13 +103,19 @@ public class OpeningBalanceService {
   }
 
   /**
-   * What an earlier request with this key saved. Refused if its debt was another one. A second
-   * request with the key waits here until the first one ends. The caller compares the customer.
+   * What an earlier request with this key saved. Refused if it was another debt or a payment. A
+   * second request with the key waits here until the first one ends. The caller compares the
+   * customer.
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public Optional<Invoice> findEarlier(Long actorId, OpeningBalanceRequest request) {
     invoices.lockRequestKey(request.requestKey().toString());
     Optional<Invoice> earlier = invoices.findByRequestKey(request.requestKey());
+    if (earlier.isEmpty()) {
+      payments
+          .findByRequestKey(request.requestKey())
+          .ifPresent(OpeningBalanceService::refuseKeyOfPayment);
+    }
     earlier
         .filter(invoice -> !isSavedAs(invoice, actorId, request))
         .ifPresent(invoice -> {
@@ -137,6 +148,15 @@ public class OpeningBalanceService {
         AuditValues.none(),
         describe(debt));
     return debt;
+  }
+
+  /** Or that payment would look like the first payment of this debt. */
+  private static void refuseKeyOfPayment(Payment payment) {
+    throw new ApiException(
+        HttpStatus.CONFLICT,
+        "REQUEST_KEY_USED",
+        "حُفظت بهذا الطلب دفعة سابقًا بالإيصال R-%d، ولم يُحفظ الدين القديم."
+            .formatted(payment.getReceiptNo()));
   }
 
   /** The answer to a key that saved something else before: this request was never saved. */
