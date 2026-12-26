@@ -53,7 +53,7 @@ export async function watch(page: Page, usual: Screen = USUAL) {
   const waiting = watchRequests(page)
   // Not a <script>, which the security policy of the app refuses
   await page.addInitScript(axeCore.source)
-  await page.addInitScript(measureArabicContrast)
+  await page.addInitScript(readArabic)
   const devtools = await page.context().newCDPSession(page)
   await resize(page, devtools, usual)
 
@@ -121,11 +121,11 @@ const findProblems = async (page: Page) => [
 ]
 
 /**
- * axe leaves out the contrast of text that it takes for an icon font. It knows one by the first
- * letter, which looks different inside the word, and so do the letters of every Arabic word. This
- * chooses the text without that guess, and the measuring itself stays that of axe.
+ * axe leaves out text that it takes for an icon font. It knows one by the first letter, which looks
+ * different inside the word, and so do the letters of every Arabic word. This takes the guess away
+ * from the two rules that use it, and what they measure stays that of axe.
  */
-function measureArabicContrast() {
+function readArabic() {
   const { axe } = window as unknown as { axe: typeof axeCore }
   const isUsable = (node: Element) => {
     const label = node.closest('label')
@@ -140,6 +140,8 @@ function measureArabicContrast() {
       [...node.childNodes].some(({ nodeType, nodeValue }) => nodeType === 3 && nodeValue?.trim()))
   axe.configure({
     rules: [{ id: 'color-contrast', matches: (node) => isUsable(node) && hasText(node) }],
+    // No text differs from its first letter by more than all its pixels
+    checks: [{ id: 'label-content-name-mismatch', options: { pixelThreshold: 1.1 } }],
   })
 }
 
