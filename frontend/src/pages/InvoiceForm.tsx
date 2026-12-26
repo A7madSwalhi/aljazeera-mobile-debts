@@ -626,7 +626,11 @@ export function InvoiceForm({
             />
           </div>
           <div className="border-t border-line pt-4">
-            <Debt amount={debt ?? '...'} className="text-[36px]" />
+            {/* The card is narrow beside the lines, and a total has up to nine digits */}
+            <Debt
+              amount={debt ?? '...'}
+              className={(debt?.length ?? 0) > 10 ? 'text-2xl' : 'text-[36px]'}
+            />
           </div>
           {notice && <Alert tone="danger">{notice}</Alert>}
           <Button ref={reviewButton} onClick={review}>

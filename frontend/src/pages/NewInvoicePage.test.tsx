@@ -163,6 +163,20 @@ it('adds the products with their prices, and one more piece for a second scan', 
   expect(screen.getAllByText('212.100')).toHaveLength(2)
 })
 
+it('shows a total of nine digits smaller, so that it stays inside its card', async () => {
+  await open()
+  await fill()
+  const debt = () => screen.getByText('يُسجل دينًا').nextElementSibling
+  expect(debt()).toHaveClass('text-[36px]')
+  const price = () => field(PRICE).closest('.w-28, .w-36')
+  expect(price()).toHaveClass('w-28')
+  await retype(PRICE, '999999000.125')
+  expect(debt()).toHaveTextContent('999999013.225')
+  expect(debt()).toHaveClass('text-2xl')
+  // And the whole price shows in its field
+  expect(price()).toHaveClass('w-36')
+})
+
 it('reviews the invoice, saves it once and shows its number', async () => {
   await open()
   await fill()
@@ -802,7 +816,8 @@ it('starts with the customer of the account, and leads back to it', async () => 
 
   // The menu opens an empty form
   await userEvent.click(screen.getByRole('link', { name: 'القائمة' }))
-  expect(customerField()).toHaveValue('')
+  // The router opens it a moment after the click
+  await waitFor(() => expect(customerField()).toHaveValue(''))
   expect(screen.queryByRole('link', { name: /^العودة/ })).not.toBeInTheDocument()
 })
 
