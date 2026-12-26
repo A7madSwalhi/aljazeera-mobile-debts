@@ -5,14 +5,14 @@ import java.math.BigDecimal;
 /**
  * Computed whenever an invoice is shown and never stored, so it always agrees with the payments.
  */
-enum InvoiceStatus {
+public enum InvoiceStatus {
   UNPAID,
   PARTIALLY_PAID,
   PAID,
   VOIDED;
 
   /** Of an invoice that is not voided. */
-  static InvoiceStatus of(BigDecimal total, BigDecimal remaining) {
+  public static InvoiceStatus of(BigDecimal total, BigDecimal remaining) {
     if (remaining.signum() == 0) {
       return PAID;
     }

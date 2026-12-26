@@ -186,7 +186,7 @@ class CustomerService {
     return customers.findByIdForUpdate(id).orElseThrow(CustomerService::notFound);
   }
 
-  private static ApiException notFound() {
+  static ApiException notFound() {
     return new ApiException(HttpStatus.NOT_FOUND, "CUSTOMER_NOT_FOUND", "الزبون غير موجود");
   }
 
