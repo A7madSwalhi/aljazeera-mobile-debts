@@ -182,6 +182,25 @@ class InvoiceVoidIT {
     voidAs(owner, invoice, "سعر خاطئ").andExpect(status().isOk());
   }
 
+  /** With a payment that the app itself saved. */
+  @Test
+  void aFirstPaymentHoldsItsInvoiceToo() throws Exception {
+    String sale = sale(customer, key(), null, line(card, 4, "5"));
+    perform(
+            owner,
+            post("/api/invoices"),
+            sale.replace(
+                "\"items\"",
+                "\"firstPayment\": {\"amount\": \"6\", \"method\": \"CLIQ\"}, \"items\""))
+        .andExpect(status().isCreated());
+    long invoice = jdbc.queryForObject("SELECT id FROM invoices", Long.class);
+    voidAs(owner, invoice, "خطأ")
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.data.payments[0].first").value(true))
+        .andExpect(jsonPath("$.data.payments[0].amount").value("6.000"));
+    assertThat(isVoided(invoice)).isFalse();
+  }
+
   @Test
   void theRefusalAndTheAnswerShowNothingThatTheUserMayNotSee() throws Exception {
     CurrentUser clerk = custom("INVOICES:view", "INVOICES:edit");
@@ -416,6 +435,19 @@ class InvoiceVoidIT {
             "customerId",
                 "لا يتغير الزبون في التصحيح. ألغِ الفاتورة وسجّل فاتورة جديدة للزبون الصحيح"));
     refused(correct(owner, wrong, key(), "خطأ", null), Map.of("items", "أضف سلعة واحدة على الأقل"));
+    refused(
+        send(
+            owner,
+            wrong,
+            "correct",
+            "{\"reason\": \"خطأ\", \"replacement\": %s}"
+                .formatted(
+                    sale(customer, key(), null, line(card, 2, "5"))
+                        .replace(
+                            "\"items\"",
+                            "\"firstPayment\": {\"amount\": \"1\", \"method\": \"CASH\"},"
+                                + " \"items\""))),
+        Map.of("firstPayment.amount", "لا تُسجل دفعة مع التصحيح. سجّلها بعده"));
     // BR-13, even for a product that was on the wrong invoice
     jdbc.update("UPDATE products SET is_active = false WHERE id = ?", phone);
     refused(

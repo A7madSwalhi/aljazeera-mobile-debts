@@ -60,6 +60,6 @@ class InvoiceVoidController {
       @AuthenticationPrincipal CurrentUser actor) {
     Saved saved = voids.correct(actor, id, request.reason(), request.replacement());
     return ResponseEntity.status(saved.isNew() ? HttpStatus.CREATED : HttpStatus.OK)
-        .body(InvoiceSummary.of(saved.invoice()));
+        .body(InvoiceSummary.of(saved.invoice(), saved.firstPayment()));
   }
 }

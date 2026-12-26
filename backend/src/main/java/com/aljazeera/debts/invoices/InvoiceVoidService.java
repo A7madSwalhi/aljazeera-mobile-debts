@@ -110,6 +110,7 @@ class InvoiceVoidService {
     new FieldErrors()
         .add("reason", VoidReason.check(reason))
         .add("customerId", checkSameCustomer(replacement, customerId))
+        .add("firstPayment.amount", checkNoPayment(replacement))
         .throwIfAny();
     Saved saved =
         sales.replace(
@@ -128,6 +129,15 @@ class InvoiceVoidService {
     return replacement.customerId() == null || replacement.customerId().equals(customerId)
         ? Optional.empty()
         : Optional.of("لا يتغير الزبون في التصحيح. ألغِ الفاتورة وسجّل فاتورة جديدة للزبون الصحيح");
+  }
+
+  /**
+   * The payments of the wrong invoice were voided first, and are recorded again after it (BR-07).
+   */
+  private static Optional<String> checkNoPayment(InvoiceRequest replacement) {
+    return replacement.firstPayment() == null
+        ? Optional.empty()
+        : Optional.of("لا تُسجل دفعة مع التصحيح. سجّلها بعده");
   }
 
   private Invoice voidWrong(CurrentUser actor, Long id, String reason, Instant now) {

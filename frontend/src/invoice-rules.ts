@@ -32,11 +32,17 @@ export function checkDueDate(dueDate: string, invoiceDate: string) {
 
 type Line = { quantity: string; unitPrice: string }
 
+/** Null if the text is not an amount of more than zero. */
+function amountThousandths(typed: string): bigint | null {
+  if (checkUnitPrice(typed)) return null
+  const [whole, decimals = ''] = toAmountText(typed).split('.')
+  return BigInt(whole + decimals.padEnd(3, '0'))
+}
+
 function lineThousandths({ quantity, unitPrice }: Line): bigint | null {
   const pieces = parseQuantity(quantity)
-  if (pieces === null || checkUnitPrice(unitPrice)) return null
-  const [whole, decimals = ''] = toAmountText(unitPrice).split('.')
-  return pieces * BigInt(whole + decimals.padEnd(3, '0'))
+  const price = amountThousandths(unitPrice)
+  return pieces === null || price === null ? null : pieces * price
 }
 
 function totalThousandths(lines: Line[]): bigint | null {
@@ -65,4 +71,26 @@ export function checkTotal(lines: Line[]) {
   const total = totalThousandths(lines)
   if (total !== null && total > MAX_TOTAL)
     return 'مجموع الفاتورة أكبر من 999999999.999 د.أ. راجع الكميات والأسعار'
+}
+
+const isBlank = (typed: string) => toAmountText(typed) === ''
+
+/** Optional, more than zero and less than the total (BR-08). */
+export function checkFirstPayment(typed: string, lines: Line[]) {
+  if (isBlank(typed)) return
+  const paid = amountThousandths(typed)
+  if (paid === null) return 'أدخل دفعة أولى صحيحة، أو اترك الحقل فارغًا'
+  const total = totalThousandths(lines)
+  // Without a total the problem is in the lines
+  if (total && paid >= total) return 'الدفعة الأولى يجب أن تكون أقل من مجموع الفاتورة'
+}
+
+/** 60 as "60.000", or null when nothing was paid or the text is wrong. */
+export const firstPaymentAmount = (typed: string) => toAmount(amountThousandths(typed))
+
+/** The total without the first payment, or null while one of them is wrong. */
+export function debtAmount(typed: string, lines: Line[]) {
+  const total = totalThousandths(lines)
+  if (total === null || checkFirstPayment(typed, lines)) return null
+  return toAmount(total - (amountThousandths(typed) ?? 0n))
 }
