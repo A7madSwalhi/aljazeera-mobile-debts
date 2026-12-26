@@ -10,15 +10,19 @@ import com.aljazeera.debts.common.FieldErrors;
 import com.aljazeera.debts.common.TypedText;
 import com.aljazeera.debts.settings.SettingsController.SettingsView;
 import java.time.Clock;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Reading and changing the shop details and the late days (FR-21). */
+/** Reading and changing the shop details, the late days and the daily backup (FR-21). */
 @Service
 class SettingsService {
+
+  private static final DateTimeFormatter HOURS_AND_MINUTES = DateTimeFormatter.ofPattern("HH:mm");
 
   private final SettingsRepository settings;
   private final AuditService auditService;
@@ -49,8 +53,12 @@ class SettingsService {
         .add("shopPhone", SettingsRules.checkShopPhone(shopPhone))
         .add("shopAddress", SettingsRules.checkShopAddress(shopAddress))
         .add("lateDays", SettingsRules.checkLateDays(request.lateDays()))
+        .add("backupTime", SettingsRules.checkBackupTime(request.backupTime()))
+        .add("backupKeep", SettingsRules.checkBackupKeep(request.backupKeep()))
         .throwIfAny();
-    int lateDays = SettingsRules.parseLateDays(request.lateDays()).orElseThrow();
+    int lateDays = SettingsRules.parseCount(request.lateDays()).orElseThrow();
+    LocalTime backupTime = SettingsRules.parseBackupTime(request.backupTime()).orElseThrow();
+    int backupKeep = SettingsRules.parseCount(request.backupKeep()).orElseThrow();
     shopPhone = shopPhone.isEmpty() ? null : shopPhone;
     shopAddress = shopAddress.isEmpty() ? null : shopAddress;
 
@@ -59,7 +67,9 @@ class SettingsService {
     if (current.getShopName().equals(shopName)
         && Objects.equals(current.getShopPhone(), shopPhone)
         && Objects.equals(current.getShopAddress(), shopAddress)
-        && current.getLateDays() == lateDays) {
+        && current.getLateDays() == lateDays
+        && current.getBackupTime().equals(backupTime)
+        && current.getBackupKeep() == backupKeep) {
       return view(current);
     }
     if (!current.getUpdatedAt().equals(request.updatedAt())) {
@@ -70,8 +80,14 @@ class SettingsService {
     }
     AuditValues before = describe(current);
     // As exact as the column, because the page sends it back
-    current.editShop(
-        shopName, shopPhone, shopAddress, lateDays, clock.instant().truncatedTo(ChronoUnit.MICROS));
+    current.edit(
+        shopName,
+        shopPhone,
+        shopAddress,
+        lateDays,
+        backupTime,
+        backupKeep,
+        clock.instant().truncatedTo(ChronoUnit.MICROS));
     auditService.record(
         AuditActor.user(actorId),
         AuditAction.UPDATE,
@@ -88,6 +104,8 @@ class SettingsService {
         settings.getShopPhone(),
         settings.getShopAddress(),
         settings.getLateDays(),
+        HOURS_AND_MINUTES.format(settings.getBackupTime()),
+        settings.getBackupKeep(),
         settings.getUpdatedAt());
   }
 
@@ -95,6 +113,8 @@ class SettingsService {
     return AuditValues.of("shopName", settings.getShopName())
         .with("shopPhone", settings.getShopPhone())
         .with("shopAddress", settings.getShopAddress())
-        .with("lateDays", settings.getLateDays());
+        .with("lateDays", settings.getLateDays())
+        .with("backupTime", settings.getBackupTime())
+        .with("backupKeep", settings.getBackupKeep());
   }
 }

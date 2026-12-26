@@ -11,7 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** The shop settings (FR-21). The backup settings are not part of them here. */
+/** The settings of the shop and of the daily backup (FR-21). */
 @RestController
 @RequestMapping("/api/settings")
 class SettingsController {
@@ -39,8 +39,16 @@ class SettingsController {
   /**
    * @param shopPhone null when the shop wrote none
    * @param shopAddress null when the shop wrote none
+   * @param backupTime such as 23:00, in the time of the shop
+   * @param backupKeep how many days keep their automatic copies
    * @param updatedAt to send back with the change
    */
   record SettingsView(
-      String shopName, String shopPhone, String shopAddress, int lateDays, Instant updatedAt) {}
+      String shopName,
+      String shopPhone,
+      String shopAddress,
+      int lateDays,
+      String backupTime,
+      int backupKeep,
+      Instant updatedAt) {}
 }
