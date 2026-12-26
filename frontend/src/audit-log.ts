@@ -155,8 +155,9 @@ const emptyNames: Record<string, string | undefined> = {
   image: 'دون صورة',
   // Only a CUSTOM user has a list
   permissions: 'حسب الدور',
-  // A voided invoice does not count any more
+  // A voided invoice or payment does not count any more
   remaining: 'لا شيء',
+  amount: 'لا شيء',
 }
 
 /** Beside it already, unless the name has changed since. */
@@ -220,6 +221,8 @@ const statuses: Record<string, [ofInvoice: string, ofDebt: string]> = {
   PARTIALLY_PAID: ['مدفوعة جزئيًا', 'مدفوع جزئيًا'],
   PAID: ['مسددة', 'مسدد'],
   VOIDED: ['ملغاة', 'ملغى'],
+  // A payment that counts
+  ACTIVE: ['فعالة', 'فعال'],
 }
 
 /** BR-20: the original price beside the price of the sale, when they differ. */
