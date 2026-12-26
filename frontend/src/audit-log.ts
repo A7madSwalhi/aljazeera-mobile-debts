@@ -333,6 +333,8 @@ const fields: Record<string, Field> = {
   // A backup
   fileName: text('اسم الملف'),
   kind: { label: 'نوع النسخة', words: oneOf(backupKinds) },
+  backupCreatedAt: text('تاريخ النسخة'),
+  previousFileName: text('ملف البيانات السابقة'),
 }
 
 /** Not one of the names every object has, such as constructor. */

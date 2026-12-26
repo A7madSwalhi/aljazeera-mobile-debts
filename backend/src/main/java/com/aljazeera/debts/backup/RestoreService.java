@@ -28,14 +28,14 @@ import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
 import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.MigrationVersion;
-import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Replaces all the data with a backup (S-38). Everything is prepared beside the live data, which
  * changes in one step at the end. docs/03-system-design/backup.md says what a failure leaves.
+ *
+ * <p>Only in the command, and not a bean of the web application.
  */
-@Service
 class RestoreService {
 
   private static final String DIFFERENT = "محتوى قاعدة البيانات التي في الملف لا يطابق وصفه";

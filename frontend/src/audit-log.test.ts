@@ -336,6 +336,24 @@ it.each<[string, Partly, string, string[]]>([
     'نسخة احتياطية',
     ['اسم الملف: debts-20261226-2300-0a1b2c3d.zip', 'نوع النسخة: تلقائية'],
   ],
+  [
+    'a restore',
+    {
+      action: 'RESTORE',
+      entityType: 'BACKUP',
+      newValues: {
+        fileName: 'debts-20261226-2300-0a1b2c3d.zip',
+        backupCreatedAt: '2026-12-26T20:00:01.783614405Z',
+        previousFileName: 'debts-20261227-1000-0a1b2c3d.zip',
+      },
+    },
+    'نسخة احتياطية',
+    [
+      'اسم الملف: debts-20261226-2300-0a1b2c3d.zip',
+      'تاريخ النسخة: 26/12/2026، 23:00',
+      'ملف البيانات السابقة: debts-20261227-1000-0a1b2c3d.zip',
+    ],
+  ],
 ])('describes %s', (_, partly, on, changes) => {
   expect(subject(partly)).toBe(on)
   expect(lines(partly)).toEqual(changes)

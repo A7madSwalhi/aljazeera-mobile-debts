@@ -9,14 +9,14 @@ import java.sql.Statement;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import org.springframework.stereotype.Component;
 
 /**
  * The databases of a restore. The new data is prepared in a database beside the live one, and takes
  * its place by two renames in one transaction. Whatever dies and whenever, PostgreSQL shows either
  * the old database or the new one under the name that the application uses.
+ *
+ * <p>Only in the command, and not a bean of the web application.
  */
-@Component
 class RestoreDatabases {
 
   /** Lets a request know, in {@link RestoreInterceptor}. */
