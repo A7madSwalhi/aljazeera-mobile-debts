@@ -35,6 +35,15 @@ const noDebtors = {
   size: 20,
   total: 0,
 }
+const emptyReport = {
+  filters: ['كل الفترات'],
+  customer: null,
+  totals: { totalAmount: '0.000', paid: '0.000', remaining: '0.000' },
+  items: [],
+  page: 0,
+  size: 20,
+  total: 0,
+}
 /** The first page has a heading of its own, and not its name in the menu. */
 const DEBTORS = 'إجمالي الديون على الزبائن'
 
@@ -45,6 +54,8 @@ async function answer(path: string): Promise<Response> {
     return Response.json({ items: [], page: 0, size: 20, total: 0 })
   if (server.user && !server.user.mustChangePassword && path.startsWith('/api/debtors?'))
     return Response.json(noDebtors)
+  if (server.user && !server.user.mustChangePassword && path.startsWith('/api/reports/'))
+    return Response.json(emptyReport)
   if (server.user && !server.user.mustChangePassword && path.startsWith('/api/audit-logs?'))
     return Response.json({ items: [], page: 0, size: 20, total: 0 })
   if (server.user?.mustChangePassword && !openWithTemporary.includes(path))
