@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.aMapWithSize;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -478,17 +479,16 @@ class InvoiceIT {
         Map.of("items[0].productId", "هذه السلعة موقوفة. أزلها من الفاتورة"));
   }
 
-  /** TC-30, BR-20: the discount of the invoice page is computed from these two columns. */
+  /** TC-30, BR-20: sold with a confirmed discount, then read as the invoice page does. */
   @Test
   void theDiscountStaysAfterThePriceOfTheProductChanges() throws Exception {
     createConfirmed(key(), null, seen(card, 2, "3", "5")).andExpect(status().isCreated());
     for (String later : List.of("2", "3", "9")) {
       reprice(card, later);
-      assertThat(
-              jdbc.queryForObject(
-                  "SELECT (list_price - unit_price) * quantity || '' FROM invoice_items",
-                  String.class))
-          .isEqualTo("4.000");
+      perform(get("/api/invoices/{id}", only("id")))
+          .andExpect(jsonPath("$.discountTotal").value("4.000"))
+          .andExpect(jsonPath("$.items[0].listPrice").value("5.000"))
+          .andExpect(jsonPath("$.items[0].discount").value("2.000"));
     }
   }
 
