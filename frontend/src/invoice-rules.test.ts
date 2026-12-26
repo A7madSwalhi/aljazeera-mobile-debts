@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import {
   checkDueDate,
   checkFirstPayment,
+  checkInvoiceDate,
   checkQuantity,
   checkTotal,
   checkUnitPrice,
@@ -133,4 +134,14 @@ it('leaves the mistake to the lines while there is no total', () => {
   expect(checkFirstPayment('60', [])).toBeUndefined()
   expect(checkFirstPayment('60', [line('', '5')])).toBeUndefined()
   expect(debtAmount('60', [line('', '5')])).toBeNull()
+})
+
+it.each([
+  ['2026-12-26', undefined],
+  ['1900-01-01', undefined],
+  ['', 'اختر تاريخ الفاتورة'],
+  ['2026-12-27', 'تاريخ الفاتورة لا يمكن أن يكون في المستقبل'],
+  ['0026-12-25', 'اكتب سنة التاريخ بأربعة أرقام، مثل 2026'],
+])('checks the invoice date "%s"', (date, message) => {
+  expect(checkInvoiceDate(date, '2026-12-26')).toBe(message)
 })

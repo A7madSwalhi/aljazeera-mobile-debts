@@ -19,7 +19,6 @@ import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -114,7 +113,7 @@ class InvoiceVoidService {
         .throwIfAny();
     Saved saved =
         sales.replace(
-            actor.id(),
+            actor,
             replacement,
             new Correction(id, reason, now -> voidWrong(actor, id, reason, now)));
     if (saved.isNew()) {
@@ -147,14 +146,6 @@ class InvoiceVoidService {
           HttpStatus.UNPROCESSABLE_CONTENT,
           "OPENING_BALANCE_NOT_CORRECTABLE",
           "الدين القديم لا يُصحح. ألغِه ثم أضفه من جديد.");
-    }
-    // The replacement keeps the day of the sale, and a past day is for an ADMIN only (BR-17)
-    if (wrong.getInvoiceDate().isBefore(LocalDate.ofInstant(now, clock.getZone()))
-        && !actor.can(Permission.ADMIN)) {
-      throw new ApiException(
-          HttpStatus.FORBIDDEN,
-          "ACCESS_DENIED",
-          "تصحيح فاتورة بتاريخ سابق لمن لديه صلاحية كاملة فقط.");
     }
     markVoided(actor, wrong, now, reason);
     return wrong;

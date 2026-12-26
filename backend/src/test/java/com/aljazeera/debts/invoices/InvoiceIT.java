@@ -287,7 +287,7 @@ class InvoiceIT {
     refused(
         create(key(), "2026-12-25", item(card, 1, "5")),
         Map.of(
-            "customerId", "هذا الزبون موقوف. فعّله أو اختر زبونًا آخر",
+            "customerId", "هذا الزبون موقوف. اختر تاريخًا قبل اليوم، أو فعّله أولًا",
             "dueDate", "تاريخ الاستحقاق لا يكون قبل تاريخ الفاتورة"));
     refused(
         createFor(-1, key(), null, item(card, 1, "5")),
