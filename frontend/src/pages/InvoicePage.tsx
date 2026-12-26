@@ -1,8 +1,11 @@
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { Link, useParams } from 'react-router'
 import { api, ApiError } from '../api/client.ts'
+import { Alert } from '../components/Alert.tsx'
 import { Badge } from '../components/Badge.tsx'
 import { buttonClass } from '../components/button-class.ts'
+import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
 import { LedgerTable, type LedgerColumn } from '../components/LedgerTable.tsx'
 import { Money } from '../components/Money.tsx'
@@ -11,6 +14,7 @@ import { Page } from '../layout/Page.tsx'
 import { usePermission } from '../permissions.ts'
 import { formatDate, formatMoment, todayInShop } from '../shop-date.ts'
 import { NotFoundPage } from './NotFoundPage.tsx'
+import { VoidInvoice } from './VoidInvoice.tsx'
 
 type Item = {
   id: number
@@ -77,6 +81,22 @@ function InvoiceView({ id }: { id: string }) {
   const { invoice, failure, reload } = useInvoice(id)
   const canSeeCustomers = usePermission('CUSTOMERS:view')
   const canPay = usePermission('PAYMENTS:create')
+  const canEdit = usePermission('INVOICES:edit')
+  const isAdmin = usePermission('ADMIN')
+  const noticeBox = useRef<HTMLDivElement>(null)
+  const [isVoiding, setVoiding] = useState(false)
+  const [notice, setNotice] = useState<Notice | null>(null)
+
+  /** With the invoice as it is now, because the buttons may be gone. */
+  function show(message: Notice) {
+    // Closed first: the dialog gives the focus back, then the message takes it
+    flushSync(() => {
+      setVoiding(false)
+      setNotice(message)
+    })
+    noticeBox.current?.focus()
+    reload()
+  }
 
   if (!invoice) {
     return (
@@ -97,6 +117,7 @@ function InvoiceView({ id }: { id: string }) {
 
   const { status, voided, payments, items } = invoice
   const isOpen = status === 'UNPAID' || status === 'PARTIALLY_PAID'
+  const canVoid = !voided && (isOldDebt(invoice) ? isAdmin : canEdit)
   return (
     <Page
       title={nameOf(invoice, invoice.invoiceNo)}
@@ -118,19 +139,62 @@ function InvoiceView({ id }: { id: string }) {
         </>
       }
       action={
-        isOpen &&
-        canPay && (
+        ((isOpen && canPay) || canVoid) && (
           <div className="flex flex-wrap gap-3">
-            <Link
-              to={`/payments/new?customer=${invoice.customerId}`}
-              className={buttonClass('primary', 'hover:text-paper')}
-            >
-              تسجيل دفعة
-            </Link>
+            {isOpen && canPay && (
+              <Link
+                to={`/payments/new?customer=${invoice.customerId}`}
+                className={buttonClass('primary', 'hover:text-paper')}
+              >
+                تسجيل دفعة
+              </Link>
+            )}
+            {canVoid && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  // The status tells even a user who may not see the payments
+                  if (status !== 'UNPAID') return show({ tone: 'warn', text: HAS_PAYMENTS })
+                  setNotice(null)
+                  setVoiding(true)
+                }}
+              >
+                {isOldDebt(invoice) ? 'إلغاء الدين' : 'إلغاء الفاتورة'}
+              </Button>
+            )}
           </div>
         )
       }
     >
+      {notice && (
+        <div ref={noticeBox} tabIndex={-1} className="outline-none">
+          <Alert tone={notice.tone}>{notice.text}</Alert>
+        </div>
+      )}
+      {isVoiding && (
+        <VoidInvoice
+          invoice={invoice}
+          name={`${isOldDebt(invoice) ? 'الدين القديم' : 'الفاتورة'} ${invoice.invoiceNo}`}
+          onVoided={(balance) =>
+            show({
+              tone: 'ok',
+              text: (
+                <>
+                  تم الإلغاء.
+                  {balance !== null && (
+                    <>
+                      {' '}
+                      رصيد <bdi>{invoice.customerName}</bdi> الآن <Money amount={balance} />.
+                    </>
+                  )}
+                </>
+              ),
+            })
+          }
+          onOutdated={(error) => show({ tone: 'warn', text: error.message })}
+          onClose={() => setVoiding(false)}
+        />
+      )}
       {voided && <VoidedCard voided={voided} name={(number) => nameOf(invoice, number)} />}
       <Summary invoice={invoice} />
       {invoice.type === 'SALE' && (
@@ -164,6 +228,11 @@ function InvoiceView({ id }: { id: string }) {
     </Page>
   )
 }
+
+type Notice = { tone: 'ok' | 'warn'; text: ReactNode }
+
+/** BR-06, in the words of the server. */
+const HAS_PAYMENTS = 'لا يمكن إلغاء الفاتورة لأن عليها دفعات. ألغِ دفعاتها أولًا من حساب الزبون.'
 
 function useInvoice(id: string) {
   const [invoice, setInvoice] = useState<Invoice | null>(null)

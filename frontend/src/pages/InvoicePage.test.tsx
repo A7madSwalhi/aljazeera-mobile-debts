@@ -101,13 +101,22 @@ const fetchMock = vi.fn<typeof fetch>()
 let user: CurrentUser
 /** By the number in the address. */
 let answers: Record<string, () => Response>
+/** The answer to a void, and the reasons that were sent. */
+let voidAnswer: () => Response | Promise<Response>
+let reasons: unknown[]
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-12-26T08:00:00Z'), toFake: ['Date'] })
   user = admin
+  reasons = []
   vi.stubGlobal('fetch', fetchMock)
-  fetchMock.mockImplementation(async (input) => {
+  fetchMock.mockImplementation(async (input, init) => {
     const path = String(input)
+    if (path === '/api/auth/csrf') return Response.json({ headerName: 'X-CSRF-TOKEN', token: 't' })
+    if (path === '/api/invoices/36/void') {
+      reasons.push(JSON.parse(String(init?.body)))
+      return voidAnswer()
+    }
     const id = /^\/api\/invoices\/(\d+)$/.exec(path)?.[1]
     return id ? answers[id]() : Response.json(user)
   })
@@ -299,4 +308,137 @@ it('is closed without the permission, and does not hide the new invoice', async 
   user = admin
   await openPath('/invoices/new')
   await heading('فاتورة جديدة')
+})
+
+// ---- voiding
+
+const voidButton = () => screen.queryByRole('button', { name: 'إلغاء الفاتورة' })
+const reasonField = () => screen.getByLabelText('سبب الإلغاء')
+const confirmVoid = () =>
+  userEvent.click(screen.getByRole('button', { name: 'نعم، تأكيد الإلغاء' }))
+const refusal =
+  (status: number, code: string, detail: string, errors = {}) =>
+  () =>
+    Response.json({ status, code, detail, errors }, { status })
+const blocked = 'لا يمكن إلغاء الفاتورة لأن عليها دفعات. ألغِ دفعاتها أولًا من حساب الزبون.'
+
+async function askToVoid() {
+  await heading('فاتورة 1036')
+  await userEvent.click(voidButton()!)
+}
+
+it('voids after a reason, and shows the invoice as it is now', async () => {
+  await open(unpaid)
+  await askToVoid()
+  expect(screen.getByRole('dialog', { name: 'إلغاء الفاتورة 1036؟' })).toHaveTextContent(
+    'ينقص دين محمد العلي بقيمة 70.000 د.أ',
+  )
+  await confirmVoid()
+  expect(reasonField()).toHaveAccessibleDescription('اكتب السبب')
+  expect(reasonField()).toHaveFocus()
+  expect(reasons).toEqual([])
+
+  voidAnswer = () => {
+    answers[36] = () => Response.json(voided)
+    return Response.json({ customerBalance: '12.500' })
+  }
+  await userEvent.type(reasonField(), '  سعر  خاطئ ')
+  await confirmVoid()
+  expect(await screen.findByText('ملغاة')).toBeInTheDocument()
+  expect(reasons).toEqual([{ reason: 'سعر خاطئ' }])
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  const message = screen.getByRole('status')
+  expect(message).toHaveTextContent('تم الإلغاء. رصيد محمد العلي الآن 12.500 د.أ.')
+  expect(message.parentElement).toHaveFocus()
+  expect(voidButton()).not.toBeInTheDocument()
+})
+
+it('hides the balance from whoever may not see it', async () => {
+  await open(unpaid, custom('INVOICES:view', 'INVOICES:edit'))
+  await askToVoid()
+  voidAnswer = () => Response.json({ customerBalance: null })
+  await userEvent.type(reasonField(), 'خطأ')
+  await confirmVoid()
+  expect((await screen.findByRole('status')).textContent).toBe('تم الإلغاء.')
+})
+
+it.each([
+  ['some', partial],
+  ['all', paid],
+])('with %s of it paid says what stops the void, and asks nothing', async (_, invoice) => {
+  await open(invoice)
+  await askToVoid()
+  expect(screen.getByRole('alert')).toHaveTextContent(blocked)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  // The payments themselves are on the page
+  expect(cells('الدفعات')).toHaveLength(3)
+  expect(reasons).toEqual([])
+})
+
+it('shows a payment that was saved after the page opened', async () => {
+  await open(unpaid)
+  await askToVoid()
+  voidAnswer = refusal(422, 'INVOICE_HAS_PAYMENTS', blocked)
+  answers[36] = () => Response.json(partial)
+  await userEvent.type(reasonField(), 'خطأ')
+  await confirmVoid()
+  expect(await screen.findByText('مدفوعة جزئيًا')).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent(blocked)
+  expect(cells('الدفعات')).toHaveLength(3)
+})
+
+it('shows who voided it first', async () => {
+  await open(unpaid)
+  await askToVoid()
+  voidAnswer = refusal(409, 'INVOICE_ALREADY_VOIDED', 'هذه الفاتورة ملغاة سابقًا.')
+  answers[36] = () => Response.json(voided)
+  await userEvent.type(reasonField(), 'خطأ')
+  await confirmVoid()
+  expect(await screen.findByText('من ألغى')).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('هذه الفاتورة ملغاة سابقًا.')
+})
+
+it('keeps the reason after a failure, and sends a double click once', async () => {
+  await open(unpaid)
+  await askToVoid()
+  await userEvent.type(reasonField(), 'خطأ')
+  voidAnswer = () => new Response('', { status: 500 })
+  await confirmVoid()
+  expect(await screen.findByRole('alert')).toHaveTextContent('حدث خطأ في النظام')
+  expect(reasonField()).toHaveValue('خطأ')
+
+  let finish: (answer: Response) => void = () => {}
+  const late = new Promise<Response>((resolve) => (finish = resolve))
+  voidAnswer = () => late
+  await userEvent.dblClick(screen.getByRole('button', { name: 'نعم، تأكيد الإلغاء' }))
+  // Too late to say that nothing changes
+  await userEvent.click(screen.getByRole('button', { name: 'رجوع' }))
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+  expect(reasons).toHaveLength(2)
+  finish(Response.json({ customerBalance: '0.000' }))
+  expect(await screen.findByRole('status')).toBeInTheDocument()
+})
+
+it('changes nothing when the dialog is closed', async () => {
+  await open(unpaid)
+  await askToVoid()
+  await userEvent.click(screen.getByRole('button', { name: 'رجوع' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(reasons).toEqual([])
+})
+
+const oldDebt: Invoice = { ...unpaid, type: 'OPENING_BALANCE', items: [], discountTotal: null }
+
+it.each([
+  ['an ADMIN', admin, unpaid, true],
+  ['a VIEWER', { ...admin, role: 'VIEWER' } as CurrentUser, unpaid, false],
+  ['invoices to add', custom('INVOICES:view', 'INVOICES:create'), unpaid, false],
+  ['invoices to edit', custom('INVOICES:view', 'INVOICES:edit'), unpaid, true],
+  ['a voided invoice', admin, voided, false],
+  ['an old debt and an ADMIN', admin, oldDebt, true],
+  ['an old debt and invoices to edit', custom('INVOICES:view', 'INVOICES:edit'), oldDebt, false],
+])('with %s the void button follows the permission', async (_, as, invoice, shown) => {
+  await open(invoice, as)
+  await screen.findByRole('heading', { level: 1, name: /1036/ })
+  expect(screen.queryByRole('button', { name: /^إلغاء/ }) !== null).toBe(shown)
 })
