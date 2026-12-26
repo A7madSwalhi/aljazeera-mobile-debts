@@ -91,7 +91,7 @@ docker compose exec -T db pg_restore -U debts -d debts --exit-on-error < backups
 bash scripts/deploy-local.sh <tag القديم>
 ```
 
-بعدها طابق مجموع الديون مع آخر تقرير قبل المشكلة.
+بعدها طابق مجموع الديون مع آخر تقرير قبل المشكلة. هذا لملفات `before-…dump` من السكربت. أما ملفات `debts-….zip` من صفحة الإعدادات فلها أمر أسهل في [دليل الصيانة](../08-maintenance/README.md).
 
 ## التثبيت دون إنترنت
 
