@@ -1,5 +1,4 @@
-import type { AxeResults } from 'axe-core'
-import axe from 'axe-core'
+import axeCore from 'axe-core'
 import { expect, type CDPSession, type Locator, type Page } from '@playwright/test'
 
 /** What the final review of the screens (S-40) looked for, on every screen and at every size. */
@@ -27,7 +26,10 @@ const USUAL = { width: 1280, height: 820 }
 /** From here a table may be wider than its card, and is then scrolled alone. */
 const TABLE_WIDTH = 700
 
-/** A problem that is still there after this time is not a page in the middle of a change. */
+/**
+ * A problem that is still there after this time is not a page in the middle of a change. It is for
+ * all the sizes of a state together, so that a broken page does not hold up the others.
+ */
 const PATIENCE = 2_000
 
 type Look = {
@@ -50,7 +52,8 @@ export async function watch(page: Page, usual: Screen = USUAL) {
   page.on('pageerror', (error) => errors.push(String(error)))
   const waiting = watchRequests(page)
   // Not a <script>, which the security policy of the app refuses
-  await page.addInitScript(axe.source)
+  await page.addInitScript(axeCore.source)
+  await page.addInitScript(measureArabicContrast)
   const devtools = await page.context().newCDPSession(page)
   await resize(page, devtools, usual)
 
@@ -59,9 +62,16 @@ export async function watch(page: Page, usual: Screen = USUAL) {
     await expect(page.getByText('جارٍ التحميل'), state).toHaveCount(0)
     await expect.poll(waiting, { message: `${state}: requests without an answer` }).toEqual([])
     const problems: string[] = []
+    let patience = PATIENCE
     for (const size of sizes.filter(only)) {
       await resize(page, devtools, size)
-      for (const problem of await findProblems(page)) problems.push(`${size.name}: ${problem}`)
+      let found = await findProblems(page)
+      while (found.length > 0 && patience > 0) {
+        const start = Date.now()
+        found = await findProblems(page)
+        patience -= Date.now() - start
+      }
+      problems.push(...found.map((text) => `${size.name}: ${text}`))
     }
     await resize(page, devtools, usual)
     for (const error of errors.splice(0))
@@ -77,8 +87,8 @@ function watchRequests(page: Page) {
   page.on('request', (request) => {
     if (request.url().includes('/api/')) waiting.set(request, request.url())
   })
-  for (const event of ['requestfinished', 'requestfailed'] as const)
-    page.on(event as 'requestfinished', (request) => waiting.delete(request))
+  page.on('requestfinished', (request) => waiting.delete(request))
+  page.on('requestfailed', (request) => waiting.delete(request))
   return () => [...waiting.values()]
 }
 
@@ -105,17 +115,37 @@ async function resize(
   })
 }
 
-async function findProblems(page: Page) {
-  const end = Date.now() + PATIENCE
-  for (;;) {
-    const problems = [...(await page.evaluate(lookAtLayout, TABLE_WIDTH)), ...(await runAxe(page))]
-    if (problems.length === 0 || Date.now() > end) return problems
+const findProblems = async (page: Page) => [
+  ...(await page.evaluate(lookAtLayout, TABLE_WIDTH)),
+  ...(await runAxe(page)),
+]
+
+/**
+ * axe leaves out the contrast of text that it takes for an icon font. It knows one by the first
+ * letter, which looks different inside the word, and so do the letters of every Arabic word. This
+ * chooses the text without that guess, and the measuring itself stays that of axe.
+ */
+function measureArabicContrast() {
+  const { axe } = window as unknown as { axe: typeof axeCore }
+  const isUsable = (node: Element) => {
+    const label = node.closest('label')
+    return (
+      !node.closest('[inert], :disabled, [aria-disabled=true]') &&
+      !label?.control?.matches(':disabled')
+    )
   }
+  const hasText = (node: Element) =>
+    node.matches('select, textarea, input:not([type=checkbox], [type=radio], [type=file])') ||
+    (!node.matches('option') &&
+      [...node.childNodes].some(({ nodeType, nodeValue }) => nodeType === 3 && nodeValue?.trim()))
+  axe.configure({
+    rules: [{ id: 'color-contrast', matches: (node) => isUsable(node) && hasText(node) }],
+  })
 }
 
 async function runAxe(page: Page) {
   const violations = await page.evaluate(async () => {
-    const { axe } = window as unknown as { axe: { run(options: object): Promise<AxeResults> } }
+    const { axe } = window as unknown as { axe: typeof axeCore }
     return (await axe.run({ resultTypes: ['violations'] })).violations
   })
   return violations
@@ -160,10 +190,21 @@ function lookAtLayout(tableWidth: number): string[] {
   const wider = root.scrollWidth - root.clientWidth
   if (wider > 0) problems.push(`the page scrolls sideways by ${wider} pixels`)
 
+  /** How far each of them is from its place. The others are around these, or moved by them. */
+  const outside = new Map<Element, number>()
+  const cut = new Map<Element, number>()
+  function report(problem: string, found: Map<Element, number>) {
+    const inner = [...found.keys()]
+      .filter((element) => ![...found.keys()].some((el) => el !== element && element.contains(el)))
+      .sort((one, other) => found.get(other)! - found.get(one)!)
+    for (const element of inner.slice(0, 3)) problems.push(`${problem}: ${describe(element)}`)
+    if (inner.length > 3) problems.push(`${problem}: ${inner.length - 3} more`)
+  }
+
   for (const element of elements) {
     const box = element.getBoundingClientRect()
-    if (!scrollerOf(element) && (box.left < -0.5 || box.right > root.clientWidth + 0.5))
-      problems.push(`outside the screen: ${describe(element)}`)
+    const away = Math.max(-box.left, box.right - root.clientWidth)
+    if (!scrollerOf(element) && away > 0.5) outside.set(element, away)
 
     if (element instanceof HTMLInputElement) {
       // A long name may be scrolled inside its field. An amount has to be read whole
@@ -174,13 +215,13 @@ function lookAtLayout(tableWidth: number): string[] {
     }
     const style = getComputedStyle(element)
     if (style.display === 'inline' || scrollers.includes(element)) continue
-    const isCutBelow = /hidden|clip/.test(style.overflowY)
-    if (
-      element.scrollWidth > element.clientWidth + 1 ||
-      (isCutBelow && element.scrollHeight > element.clientHeight + 2)
-    )
-      problems.push(`cut, or wider than its place: ${describe(element)}`)
+    const across = element.scrollWidth - element.clientWidth
+    const down = element.scrollHeight - element.clientHeight
+    if (across > 1 || (down > 2 && /hidden|clip/.test(style.overflowY)))
+      cut.set(element, Math.max(across, down))
   }
+  report('outside the screen', outside)
+  report('cut, or wider than its place', cut)
 
   // The lines of text, each as high as its letters and not as its line
   const lines: { element: Element; text: string; box: Box }[] = []
