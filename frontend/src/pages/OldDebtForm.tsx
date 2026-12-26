@@ -21,8 +21,7 @@ type OldDebtFormProps = {
 }
 
 /**
- * An old debt from the notebook for a saved customer, by an ADMIN only. It knows nothing of the
- * page around it, because its place is the account of the customer (S-30).
+ * An old debt from the notebook for a saved customer, by an ADMIN only.
  */
 export function OldDebtForm({ customer, onSaved, onClose }: OldDebtFormProps) {
   const form = useRef<HTMLFormElement>(null)

@@ -122,8 +122,7 @@
 | --- | --- | --- | --- |
 | `GET /api/customers?q=&active=&page=&size=` | القائمة مع المتبقي وعدد الفواتير | CUSTOMERS مشاهدة | S-13 |
 | `POST /api/customers` | إضافة، مع رصيد افتتاحي اختياري لـ ADMIN | CUSTOMERS إضافة | S-13، S-25 |
-| `GET /api/customers/{id}` | الحساب: الرصيد والفواتير والدفعات | CUSTOMERS مشاهدة | S-30 |
-| `GET /api/customers/{id}/statement` | كشف الحساب | CUSTOMERS مشاهدة | S-30 |
+| `GET /api/customers/{id}?invoicesPage=&paymentsPage=&statementPage=&size=` | الحساب: الرصيد والفواتير والدفعات وكشف الحساب | CUSTOMERS مشاهدة | S-30 |
 | `PUT /api/customers/{id}` | تعديل | CUSTOMERS تعديل | S-13 |
 | `POST /api/customers/{id}/status` | إيقاف أو تفعيل | CUSTOMERS تعديل | S-14 |
 | `POST /api/customers/{id}/opening-balances` | دين قديم | ADMIN | S-25 |
@@ -143,6 +142,26 @@
 - هاتف زبون آخر يعيد التحذير `DUPLICATE_PHONE`، في الإضافة وفي كل تعديل.
 - `POST /api/customers/{id}/status` يستقبل `{ "active": false }` ويعيد 204. طلب الحالة الموجودة أصلًا لا يغيّر شيئًا ولا يُسجل. إيقاف زبون عليه أي مبلغ (BR-09) يعيد 422 `CUSTOMER_HAS_BALANCE`، والمبلغ مكتوب في `detail`.
 - تعديل زبون غير موجود أو تغيير حالته يعيد 404 `CUSTOMER_NOT_FOUND`.
+
+حساب الزبون وكشفه (FR-09). `GET /api/customers/{id}`:
+
+```json
+{ "id": 5, "fullName": "محمد العلي", "phone": "0790000101", "address": null, "active": true,
+  "remaining": "200.000", "invoiced": "260.000", "paid": "60.000",
+  "invoices": { "items": [{ "id": 12, "invoiceNo": 1042, "type": "SALE", "status": "PARTIALLY_PAID", "invoiceDate": "2026-12-01", "totalAmount": "260.000", "remaining": "200.000", "notes": null, "items": ["شاحن سريع"], "discounted": false, "voidReason": null, "replaces": null, "replacement": null }], "page": 0, "size": 20, "total": 1 },
+  "payments": { "items": [{ "id": 8, "receiptNo": 2061, "paidAt": "2026-12-01", "method": "CASH", "amount": "60.000", "first": true, "allocations": [{ "invoiceId": 12, "invoiceNo": 1042, "type": "SALE", "amount": "60.000" }], "voidReason": null, "replaces": null, "replacement": null }], "page": 0, "size": 20, "total": 1 },
+  "statement": { "items": [
+    { "type": "SALE", "id": 12, "number": 1042, "date": "2026-12-01", "amount": "260.000", "balanceAfter": "260.000", "voidReason": null, "replaces": null, "replacement": null },
+    { "type": "FIRST_PAYMENT", "id": 8, "number": 2061, "date": "2026-12-01", "amount": "60.000", "balanceAfter": "200.000", "voidReason": null, "replaces": null, "replacement": null }], "page": 0, "size": 20, "total": 2 } }
+```
+
+- كل الرد من لحظة واحدة، ولذلك الكشف مع الحساب في طلب واحد وليس في طلب منفصل. آخر `balanceAfter` في الصفحة الأخيرة يساوي `remaining` دائمًا.
+- `statement` من الأقدم: بتاريخ الحركة، ثم بوقت الإدخال، ثم الفاتورة قبل الدفعة، ثم بالرقم الداخلي. الفاتورة ودفعتها الأولى لهما وقت واحد. `type` هو `SALE` أو `OPENING_BALANCE` أو `PAYMENT` أو `FIRST_PAYMENT`، و`balanceAfter` محسوب من كل الحركات قبلها، وليس من الصفحة وحدها.
+- `statementPage` اختياري، ودونه تعود الصفحة الأخيرة لأن فيها رصيد اليوم. `invoices` و`payments` من الأحدث، ولكل قائمة صفحتها. `size` واحد للثلاث، 20 دون تحديد و100 على الأكثر.
+- الملغاة في القوائم الثلاث ومعها `voidReason`. لا تدخل في أي مجموع، و`balanceAfter` عندها هو الرصيد الذي قبلها. `replaces` و`replacement` طرفا التصحيح، بالشكل `{ "id", "number" }`.
+- `invoiced` مجموع الفواتير والديون القديمة. `items` وصف السلع وقت البيع، و`discounted` إذا كان في الفاتورة خصم (BR-20)، و`notes` للدين القديم فقط.
+- القسم المغلق يعود `null`: دون مشاهدة الفواتير `invoices` و`invoiced` و`paid`، ودون مشاهدة الدفعات `payments`، ودون واحدة منهما `statement`. `remaining` يظهر دائمًا كما في قائمة الزبائن.
+- الزبون الموقوف كغيره. زبون غير موجود يعيد 404 `CUSTOMER_NOT_FOUND`.
 
 الدين القديم من الدفتر (FR-12)، لدور ADMIN فقط. `POST /api/customers/{id}/opening-balances`:
 
@@ -464,8 +483,8 @@
 ```
 
 - `totals` للتقرير كله وليس للصفحة، ومن استعلام الأسطر نفسه. `filters` الفلاتر المستخدمة كنص، والفترة أولها (وفي أعمار الديون "حتى اليوم"). الحساب والنص في `reports/ReportSearch` وحده، ومنه تأخذ الشاشة والـ PDF.
-- الفواتير: `totals` فيها `{ invoiceCount, totalAmount, discount, paid, remaining }`، والسطر `{ id, invoiceNo, type, invoiceDate, customerName, discount, totalAmount, paid, remaining }`.
-- التحصيل: `totals` فيها `{ amount, cash, cliq, other }`، والسطر `{ id, receiptNo, paidAt, customerName, invoices, method, amount }`. ‏`invoices` كل ما وُزعت عليه الدفعة من الأقدم، بالشكل `{ id, invoiceNo, type }`.
+- الفواتير: `totals` فيها `{ invoiceCount, totalAmount, discount, paid, remaining }`، والسطر `{ id, invoiceNo, type, invoiceDate, customerId, customerName, discount, totalAmount, paid, remaining }`.
+- التحصيل: `totals` فيها `{ amount, cash, cliq, other }`، والسطر `{ id, receiptNo, paidAt, customerId, customerName, invoices, method, amount }`. ‏`invoices` كل ما وُزعت عليه الدفعة من الأقدم، بالشكل `{ id, invoiceNo, type }`.
 - أعمار الديون: `totals` فيها `{ upTo30, from31To60, over60, remaining }`، والسطر `{ id, fullName, upTo30, from31To60, over60, remaining, late }`، لكل زبون عليه دين، فعالًا أو موقوفًا. العمر أيام من تاريخ الفاتورة أو الدين القديم حتى اليوم في عمّان، على المتبقي منها فقط: حتى 30، ومن 31 إلى 60، وأكثر من 60. ‏`remaining` من استعلام الصفحة الرئيسية نفسه، والأعمار الثلاثة مجموعها يساويه.
 - تفاصيل زبون: `totals` كتقرير الفواتير، والسطر `{ invoice, items, payments }`. ‏`invoice` هو سطر تقرير الفواتير نفسه، و`items` بالشكل `{ id, description, quantity, unitPrice, lineTotal }`، وفارغة `[]` للدين القديم. `payments` بالشكل `{ id, receiptNo, method, paidAt, amount }` من الأقدم، و`amount` حصة هذه الفاتورة من الدفعة، فالدفعة على أكثر من فاتورة تظهر تحت كل واحدة بحصتها. ‏`payments` فارغة (`null`) لمن لا يملك مشاهدة الدفعات. `customerId` إلزامي (422)، ويقبل الزبون الموقوف.
 - الدين القديم سطر في تقرير الفواتير مع `type: "OPENING_BALANCE"`. يدخل في المبالغ ولا يدخل في `invoiceCount` (BR-25)، فمجموع المتبقي في تقارير الزبائن والفواتير وأعمار الديون دون فلاتر يساوي `totals.debt` في `GET /api/debtors`.
