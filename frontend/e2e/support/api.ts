@@ -45,7 +45,7 @@ export class Api {
     return this.request.fetch(path, { method, data, headers: { [csrf.headerName]: csrf.token } })
   }
 
-  private async change<T = void>(path: string, data: unknown, method?: string): Promise<T> {
+  async change<T = void>(path: string, data: unknown, method?: string): Promise<T> {
     const answer = await this.send(path, data, method)
     const text = await answer.text()
     expect(answer.ok(), `${path}: ${text}`).toBe(true)
