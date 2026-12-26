@@ -103,8 +103,7 @@ test('TC-08 a payment that is saved twice, or again after a lost answer, is one 
     await admin.send('/api/payments', request),
   ]
   expect([first.status(), again.status()]).toEqual([201, 200])
-  // The moment is the same, but the first answer has it with more decimals than what is saved (#119)
-  expect(await again.json()).toEqual({ ...(await first.json()), createdAt: expect.any(String) })
+  expect(await again.json()).toEqual(await first.json())
 
   await page.goto(`/customers/${customer.id}`)
   await expect(rows(page, 'كل الدفعات')).toHaveCount(3)

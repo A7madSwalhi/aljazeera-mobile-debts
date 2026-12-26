@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.aljazeera.debts.TestcontainersConfiguration;
 import com.aljazeera.debts.auth.CurrentUser;
+import com.aljazeera.debts.common.ClockConfiguration;
 import com.aljazeera.debts.common.MovableClock;
 import com.aljazeera.debts.customers.CustomerRepository;
 import com.aljazeera.debts.users.Role;
@@ -82,7 +83,7 @@ class PaymentIT {
   private long newer;
 
   static Clock clock() {
-    return CLOCK;
+    return ClockConfiguration.exactAsTheDatabase(CLOCK);
   }
 
   @BeforeEach
@@ -505,6 +506,7 @@ class PaymentIT {
   /** TC-08 */
   @Test
   void theSameRequestAgainReturnsTheSameReceipt() throws Exception {
+    CLOCK.now = NOW.plusNanos(617_447_895);
     String key = key();
     String first = body(pay(cashier, key, "150", "CASH", NO_DATE), 201);
     assertThat(body(pay(cashier, key, "١٥٠٫٠", "CASH", NO_DATE), 200)).isEqualTo(first);

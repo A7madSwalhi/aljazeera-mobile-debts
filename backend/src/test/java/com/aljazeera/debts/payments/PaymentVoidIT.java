@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.aljazeera.debts.TestcontainersConfiguration;
 import com.aljazeera.debts.auth.CurrentUser;
+import com.aljazeera.debts.common.ClockConfiguration;
 import com.aljazeera.debts.common.MovableClock;
 import com.aljazeera.debts.customers.CustomerRepository;
 import com.aljazeera.debts.users.Role;
@@ -81,7 +82,7 @@ class PaymentVoidIT {
   private long third;
 
   static Clock clock() {
-    return CLOCK;
+    return ClockConfiguration.exactAsTheDatabase(CLOCK);
   }
 
   @BeforeEach
@@ -496,8 +497,18 @@ class PaymentVoidIT {
 
   // ---- the same key again
 
+  /** Its answer has the moment of the entry and that of the void. */
+  @Test
+  void aVoidedPaymentReadsLaterAsInTheAnswer() throws Exception {
+    CLOCK.now = NOW.plusNanos(617_447_895);
+    long wrong = pay("50");
+    String answer = text(voidAs(admin, wrong, "خطأ").andExpect(status().isOk()));
+    assertThat(text(receipt(wrong))).isEqualTo(answer);
+  }
+
   @Test
   void theSameCorrectionAgainReturnsTheFirstReplacement() throws Exception {
+    CLOCK.now = NOW.plusNanos(617_447_895);
     long wrong = pay("50");
     String request = correction("5", "خطأ");
     String accepted = accepting(request, send(editor, wrong, "correct/preview", request));
