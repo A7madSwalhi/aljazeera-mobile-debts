@@ -468,6 +468,47 @@ class OpeningBalanceIT {
   }
 
   @Test
+  void theKeyOfAPaymentIsRefused() throws Exception {
+    pay(customer, insertSale(customer, "2026-12-01", "150"), "15");
+    Map<String, Object> payment =
+        jdbc.queryForMap("SELECT request_key::text AS key, receipt_no FROM payments");
+    String debt = debt((String) payment.get("key"), "40", "2025-03-10", null);
+    for (ResultActions answer : List.of(add(customer, debt), create("سارة", "0780000102", debt))) {
+      answer
+          .andExpect(status().isConflict())
+          .andExpect(jsonPath("$.code").value("REQUEST_KEY_USED"))
+          .andExpect(
+              jsonPath("$.detail")
+                  .value(
+                      "حُفظت بهذا الطلب دفعة سابقًا بالإيصال R-%d، ولم يُحفظ الدين القديم."
+                          .formatted(payment.get("receipt_no"))));
+    }
+    assertThat(count("invoices")).isEqualTo(1);
+    assertThat(count("customers")).isEqualTo(1);
+  }
+
+  /** S-24 on a debt saved by this story: voided, or kept as it was. */
+  @Test
+  void anOldDebtIsVoidedAndNeverCorrected() throws Exception {
+    add(customer, debt(key(), "40", "2025-03-10", null)).andExpect(status().isCreated());
+    long debt = debtColumn("id", Long.class);
+    String correction =
+        """
+        {"reason": "المبلغ خطأ", "replacement": {"requestKey": "%s", "customerId": %d, "items": [
+          {"productId": 1, "quantity": 1, "unitPrice": "30"}]}}
+        """
+            .formatted(key(), customer);
+    perform(post("/api/invoices/{id}/correct", debt).content(correction), admin)
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("OPENING_BALANCE_NOT_CORRECTABLE"));
+    inList(customer, true, 0, "40.000");
+
+    perform(post("/api/invoices/{id}/void", debt).content("{\"reason\": \"المبلغ خطأ\"}"), admin)
+        .andExpect(status().isOk());
+    inList(customer, true, 0, "0.000");
+  }
+
+  @Test
   void aSaleWithTheKeyOfAnOldDebtIsRefused() throws Exception {
     String key = key();
     add(customer, debt(key, "40", TODAY, null)).andExpect(status().isCreated());
