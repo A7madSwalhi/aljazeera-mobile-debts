@@ -52,7 +52,7 @@ export function SaveDraftDialog({
     } catch (error) {
       if (!(error instanceof ApiError)) throw error
       setFailure(error)
-    } finally {
+      // Not after a success: a second click may arrive before the question closes
       saving.current = false
       setBusy(false)
     }
