@@ -239,6 +239,20 @@ class PaymentReviewIT {
     assertThat(count("payments")).isZero();
   }
 
+  /** The money goes where the review said, and only the balance is another one. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aNewSaleMeanwhileAsksForAnotherReview(boolean seesInvoices) throws Exception {
+    CurrentUser user = seesInvoices ? admin : cashier;
+    String request = request("50");
+    ResultActions preview = send(PREVIEW, request, user);
+    insertInvoice(customer, "2026-12-26", "20");
+    outdated(send(SAVE, accepting(request, preview), user))
+        .andExpect(jsonPath("$.data.preview.balanceBefore").value("170.000"))
+        .andExpect(jsonPath("$.data.preview.balanceAfter").value("120.000"));
+    assertThat(count("payments")).isZero();
+  }
+
   /** The balance is the same as in the review, but the money would go to another invoice. */
   @Test
   void anotherSplitOfTheSameBalanceAsksToo() throws Exception {
