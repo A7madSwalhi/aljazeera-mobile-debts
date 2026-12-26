@@ -7,7 +7,10 @@ import { Phone } from '../components/Phone.tsx'
 /** Fits a phone without a scroll bar inside the list. */
 const RESULTS = '6'
 
-/** All that the user of an invoice may see of a customer, even without the customers page. */
+/**
+ * All that the user of an invoice or a payment may see of a customer, even without the customers
+ * page.
+ */
 export type CustomerChoice = {
   id: number
   fullName: string
@@ -24,13 +27,16 @@ type CustomerPickerProps = Omit<FieldFrameProps, 'label'> & {
   value: CustomerChoice | null
   /** Null when the user starts to look for another one. */
   onChange: (customer: CustomerChoice | null) => void
+  /** Only those who owe, active or stopped, instead of all the active ones. */
+  owing?: boolean
 }
 
 /** Finds a customer by a part of the name or the phone, and shows the chosen one. */
 export function CustomerPicker({
   label = 'الزبون',
   withStopped = false,
-  emptyMessage = 'لا يوجد زبون مطابق.',
+  owing = false,
+  emptyMessage = owing ? 'لا يوجد زبون مطابق عليه دين.' : 'لا يوجد زبون مطابق.',
   ...rest
 }: CustomerPickerProps) {
   return (
@@ -38,7 +44,7 @@ export function CustomerPicker({
       {...rest}
       label={label}
       placeholder="اكتب اسم الزبون أو رقم الهاتف"
-      load={withStopped ? searchAll : searchActive}
+      load={owing ? searchOwing : withStopped ? searchAll : searchActive}
       itemKey={(customer) => customer.id}
       itemText={({ fullName, phone, active }) =>
         `${fullName}، ${phone}${active === false ? '، موقوف' : ''}`
@@ -62,5 +68,6 @@ const searchIn = (path: `/api/${string}`) => (q: string, signal: AbortSignal) =>
   api.get<Found<CustomerChoice>>(`${path}?${new URLSearchParams({ q, size: RESULTS })}`, signal)
 
 const searchActive = searchIn('/api/invoices/customers')
+const searchOwing = searchIn('/api/payments/customers')
 /** The list of the customers page, which is closed to whoever may only add invoices. */
 const searchAll = searchIn('/api/customers')

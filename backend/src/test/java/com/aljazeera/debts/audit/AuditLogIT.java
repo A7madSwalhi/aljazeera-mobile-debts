@@ -437,6 +437,8 @@ class AuditLogIT {
   /** Every operation with a password, as it really runs, and then all that the log answers. */
   @Test
   void noPasswordEverAppears() throws Exception {
+    // The users that other tests left behind count towards the limit of active users
+    jdbc.update("UPDATE users SET is_active = false");
     String first = "First-pass-2026";
     String second = "Second-pass-2026";
     String own = "Own-pass-2026";

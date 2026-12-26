@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '../api/client.ts'
+import type { PaymentMethod } from '../payment-methods.ts'
 
 type Reference = { id: number; invoiceNo: number }
 
@@ -21,7 +22,7 @@ export type Receipt = {
   id: number
   receiptNo: number
   paidAt: string
-  method: 'CASH' | 'CLIQ' | 'OTHER'
+  method: PaymentMethod
   amount: string
   remainingAfter: string
   first: boolean

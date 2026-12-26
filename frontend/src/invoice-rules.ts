@@ -1,5 +1,6 @@
 import { toAmountText, toLatinDigits } from './components/digits.ts'
 import { checkPrice } from './product-rules.ts'
+import { toAmount, toThousandths } from './thousandths.ts'
 
 /**
  * The same rules and messages as InvoiceRules.java, so a mistake shows before sending. The server
@@ -48,8 +49,7 @@ type Line = { quantity: string; unitPrice: string }
 /** Null if the text is not an amount of more than zero. */
 function amountThousandths(typed: string): bigint | null {
   if (checkUnitPrice(typed)) return null
-  const [whole, decimals = ''] = toAmountText(typed).split('.')
-  return BigInt(whole + decimals.padEnd(3, '0'))
+  return toThousandths(toAmountText(typed))
 }
 
 function lineThousandths({ quantity, unitPrice }: Line): bigint | null {
@@ -66,14 +66,6 @@ function totalThousandths(lines: Line[]): bigint | null {
     total += amount
   }
   return total
-}
-
-function toAmount(thousandths: bigint): string
-function toAmount(thousandths: bigint | null): string | null
-function toAmount(thousandths: bigint | null) {
-  if (thousandths === null) return null
-  const digits = String(thousandths).padStart(4, '0')
-  return `${digits.slice(0, -3)}.${digits.slice(-3)}`
 }
 
 /**
