@@ -85,6 +85,23 @@ class CustomerService {
             PageView.request(page, size)));
   }
 
+  /** Those who owe, active or stopped, for a payment. */
+  @Transactional(readOnly = true)
+  PageView<CustomerChoice> searchOwing(String q, int page, int size) {
+    return PageView.of(
+        customers.searchOwing(
+            TypedText.toSearchText(q),
+            TypedText.toNumberText(q),
+            null,
+            PageView.request(page, size)));
+  }
+
+  @Transactional(readOnly = true)
+  PayingCustomer findPaying(Long id) {
+    Customer customer = customers.findById(id).orElseThrow(CustomerService::notFound);
+    return new PayingCustomer(id, customer.getFullName(), balances.customerBalance(id));
+  }
+
   /** Both the customer and the old debt are saved, or neither is. */
   @Transactional
   Saved create(Long actorId, CustomerRequest request) {
@@ -157,10 +174,11 @@ class CustomerService {
   }
 
   private Customer lock(Long id) {
-    return customers
-        .findByIdForUpdate(id)
-        .orElseThrow(
-            () -> new ApiException(HttpStatus.NOT_FOUND, "CUSTOMER_NOT_FOUND", "الزبون غير موجود"));
+    return customers.findByIdForUpdate(id).orElseThrow(CustomerService::notFound);
+  }
+
+  private static ApiException notFound() {
+    return new ApiException(HttpStatus.NOT_FOUND, "CUSTOMER_NOT_FOUND", "الزبون غير موجود");
   }
 
   /** BR-09. Read after the lock, so an invoice that was being saved is already counted. */

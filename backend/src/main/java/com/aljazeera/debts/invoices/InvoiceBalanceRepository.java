@@ -1,6 +1,7 @@
 package com.aljazeera.debts.invoices;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
@@ -9,6 +10,10 @@ import org.springframework.data.repository.Repository;
 public interface InvoiceBalanceRepository extends Repository<InvoiceBalance, Long> {
 
   Optional<InvoiceBalance> findByInvoiceId(Long invoiceId);
+
+  /** What the customer may still pay, in no order. Without the voided and the paid invoices. */
+  @Query("select b from InvoiceBalance b where b.customerId = :customerId and b.remaining > 0")
+  List<InvoiceBalance> findOpenByCustomerId(Long customerId);
 
   /** What the customer owes now. Zero if there are no invoices. */
   @Query(
