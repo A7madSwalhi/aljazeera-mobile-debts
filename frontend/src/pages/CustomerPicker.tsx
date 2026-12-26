@@ -47,7 +47,7 @@ export function CustomerPicker({
       load={owing ? searchOwing : withStopped ? searchAll : searchActive}
       itemKey={(customer) => customer.id}
       itemText={({ fullName, phone, active }) =>
-        `${fullName}، ${phone}${active === false ? '، موقوف' : ''}`
+        [fullName, phone, active === false && 'موقوف'].filter(Boolean).join('، ')
       }
       renderItem={({ fullName, phone, active }) => (
         <>

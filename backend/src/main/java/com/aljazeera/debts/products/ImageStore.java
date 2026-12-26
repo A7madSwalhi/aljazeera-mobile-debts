@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -45,7 +46,7 @@ public class ImageStore {
 
   /** Returns the new name, which has nothing from the user in it. A rollback deletes the files. */
   String save(ProductImage image) {
-    String name = UUID.randomUUID() + EXTENSION;
+    String name = newName();
     // Before writing, so that a full disk leaves nothing behind
     TransactionSynchronizationManager.registerSynchronization(
         new TransactionSynchronization() {
@@ -86,6 +87,42 @@ public class ImageStore {
   /** For a backup. A missing file is a {@link java.nio.file.NoSuchFileException}. */
   public InputStream open(String file) throws IOException {
     return Files.newInputStream(directory.resolve(file));
+  }
+
+  /** Never used before, so the content of a name never changes. */
+  public static String newName() {
+    return UUID.randomUUID() + EXTENSION;
+  }
+
+  /** For a restore, before the database names it. */
+  public void add(String file, byte[] content) {
+    write(directory.resolve(file), content);
+  }
+
+  public boolean exists(String file) {
+    return Files.isRegularFile(directory.resolve(file));
+  }
+
+  /** After {@link #add}: the names are on the disk too, and survive a power cut. */
+  public void force() throws IOException {
+    try (FileChannel channel = FileChannel.open(directory, StandardOpenOption.READ)) {
+      channel.force(true);
+    }
+  }
+
+  /** Of all the files. */
+  public long size() throws IOException {
+    long size = 0;
+    try (DirectoryStream<Path> files = Files.newDirectoryStream(directory)) {
+      for (Path file : files) {
+        size += Files.size(file);
+      }
+    }
+    return size;
+  }
+
+  public long freeSpace() throws IOException {
+    return Files.getFileStore(directory).getUsableSpace();
   }
 
   /**

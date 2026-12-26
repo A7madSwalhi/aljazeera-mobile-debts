@@ -95,6 +95,23 @@ class BackupService {
    * @param actorId null for the automatic one
    */
   Optional<Backup> create(BackupKind kind, Long actorId) throws SQLException {
+    return create(kind, actorId, true);
+  }
+
+  /** Deletes no old one: the next to go could be the one that is about to be restored. */
+  Optional<Backup> createBeforeRestore() throws SQLException {
+    return create(BackupKind.MANUAL, null, false);
+  }
+
+  /** Those whose file is there. */
+  List<Backup> complete() {
+    return backups.findAllByStatusOrderByCreatedAtDescIdDesc(BackupStatus.DONE).stream()
+        .filter(files::isComplete)
+        .toList();
+  }
+
+  private Optional<Backup> create(BackupKind kind, Long actorId, boolean deleteOld)
+      throws SQLException {
     // The photos first: one that is replaced after the snapshot must still be there to copy
     try (ImageStore.Hold _ = images.holdFiles();
         DatabaseSnapshot snapshot = DatabaseSnapshot.open(dataSource).orElse(null)) {
@@ -110,7 +127,9 @@ class BackupService {
         return Optional.of(fail(backup, reason(e)));
       }
       LOG.info("The backup {} is complete", backup.getFileName());
-      deleteUnneeded();
+      if (deleteOld) {
+        deleteUnneeded();
+      }
       return Optional.of(backup);
     }
   }

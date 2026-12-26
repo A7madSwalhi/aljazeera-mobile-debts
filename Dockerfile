@@ -26,7 +26,8 @@ ENV TZ=Asia/Amman JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70"
 WORKDIR /app
 COPY --from=backend /app.jar app.jar
 # docker compose exec app reset-admin <username>
-COPY --chmod=755 backend/docker/reset-admin /usr/local/bin/
+# docker compose exec app restore <file>
+COPY --chmod=755 backend/docker/reset-admin backend/docker/restore /usr/local/bin/
 USER app
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]
