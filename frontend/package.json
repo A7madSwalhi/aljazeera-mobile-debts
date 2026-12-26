@@ -13,7 +13,8 @@
     "format": "prettier --write .",
     "typecheck": "tsc -b",
     "test": "vitest",
-    "test:ci": "vitest run --reporter=default --reporter=junit --outputFile.junit=reports/junit.xml"
+    "test:ci": "vitest run --reporter=default --reporter=junit --outputFile.junit=reports/junit.xml",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@fontsource/aref-ruqaa": "6.0.0",
@@ -23,6 +24,7 @@
     "react-router": "8.5.5"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "8.0.0",
