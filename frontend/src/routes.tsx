@@ -19,6 +19,7 @@ import { NewInvoicePage } from './pages/NewInvoicePage.tsx'
 import { NewPaymentPage } from './pages/NewPaymentPage.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
 import { ProductsPage } from './pages/ProductsPage.tsx'
+import { ReportsPage } from './pages/ReportsPage.tsx'
 import { SettingsPage } from './pages/SettingsPage.tsx'
 import { SetupPage } from './pages/SetupPage.tsx'
 import { UsersPage } from './pages/UsersPage.tsx'
@@ -42,6 +43,7 @@ const pages: Record<string, ComponentType<{ title: string }>> = {
   '/invoices/new': NewInvoicePage,
   '/categories': CategoriesPage,
   '/products': ProductsPage,
+  '/reports': ReportsPage,
   '/audit-log': AuditLogPage,
   '/users': UsersPage,
   '/settings': SettingsPage,
