@@ -5,6 +5,8 @@ import com.aljazeera.debts.audit.AuditActor;
 import com.aljazeera.debts.audit.AuditEntityType;
 import com.aljazeera.debts.audit.AuditService;
 import com.aljazeera.debts.audit.AuditValues;
+import com.aljazeera.debts.auth.CurrentUser;
+import com.aljazeera.debts.auth.Permission;
 import com.aljazeera.debts.common.ApiException;
 import com.aljazeera.debts.common.ConfirmationRequiredException;
 import com.aljazeera.debts.common.FieldErrors;
@@ -115,7 +117,8 @@ class InvoiceService {
   }
 
   @Transactional
-  Saved create(Long actorId, InvoiceRequest request) {
+  Saved create(CurrentUser actor, InvoiceRequest request) {
+    Long actorId = actor.id();
     Typed typed = checkTyped(request);
     List<Line> lines = typed.lines();
     Optional<Customer> customer = customers.findByIdForUpdate(request.customerId());
@@ -127,16 +130,20 @@ class InvoiceService {
     // One moment for both, or they could fall on two days around midnight
     Instant now = clock.instant();
     LocalDate today = LocalDate.ofInstant(now, clock.getZone());
+    LocalDate date = dateOf(request, actor, today);
+    boolean isPast = date.isBefore(today);
     Map<Long, Product> sold = lockProducts(lines);
-    checkCurrent(request, customer, sold, today);
-    warnOfPrices(request, lines, sold);
+    checkCurrent(request, actor, customer, sold, date, today);
+    if (!isPast) {
+      warnOfPrices(request, lines, sold);
+    }
     Invoice invoice =
         invoices.save(
             new Invoice(
                 request.requestKey(),
                 customer.orElseThrow(),
                 InvoiceType.SALE,
-                today,
+                date,
                 request.dueDate(),
                 typed.total(),
                 null,
@@ -144,7 +151,9 @@ class InvoiceService {
                 now,
                 null));
     List<InvoiceItem> saved =
-        lines.stream().map(line -> saveItem(invoice, line, sold.get(line.productId()))).toList();
+        lines.stream()
+            .map(line -> saveItem(invoice, line, sold.get(line.productId()), isPast))
+            .toList();
     auditService.record(
         AuditActor.user(actorId),
         AuditAction.CREATE,
@@ -170,6 +179,7 @@ class InvoiceService {
     Optional<Payment> firstPayment = payments.findByRequestKey(earlier.getRequestKey());
     if (earlier.getCreatedBy().getId().equals(actorId)
         && earlier.getCustomer().getId().equals(request.customerId())
+        && isDateOf(earlier, request)
         && Objects.equals(earlier.getDueDate(), request.dueDate())
         && areSavedAs(typed.lines(), items.findByInvoiceIdOrderById(earlier.getId()))
         && isSavedAs(typed.firstPayment(), firstPayment)) {
@@ -180,6 +190,15 @@ class InvoiceService {
         "REQUEST_KEY_USED",
         "حُفظت هذه الفاتورة سابقًا برقم %d وبمحتوى مختلف، ولم يُحفظ التعديل."
             .formatted(earlier.getInvoiceNo()));
+  }
+
+  /** Without a date it was the day of the save, which may not be today any more. */
+  private boolean isDateOf(Invoice earlier, InvoiceRequest request) {
+    LocalDate asked =
+        request.invoiceDate() == null
+            ? LocalDate.ofInstant(earlier.getCreatedAt(), clock.getZone())
+            : request.invoiceDate();
+    return earlier.getInvoiceDate().equals(asked);
   }
 
   private static boolean areSavedAs(List<Line> lines, List<InvoiceItem> saved) {
@@ -244,16 +263,28 @@ class InvoiceService {
     return typed;
   }
 
+  /** BR-17. Only after the locks: the day may end while the request waits for them. */
+  private static LocalDate dateOf(InvoiceRequest request, CurrentUser actor, LocalDate today) {
+    LocalDate date = request.invoiceDate() == null ? today : request.invoiceDate();
+    if (date.isBefore(today)) {
+      actor.require(Permission.ADMIN);
+    }
+    return date;
+  }
+
   /** What may have changed since the form was opened. Only after the locks. */
   private static void checkCurrent(
       InvoiceRequest request,
+      CurrentUser actor,
       Optional<Customer> customer,
       Map<Long, Product> sold,
-      LocalDate invoiceDate) {
+      LocalDate date,
+      LocalDate today) {
     FieldErrors errors =
         new FieldErrors()
-            .add("customerId", checkCustomer(customer))
-            .add("dueDate", InvoiceRules.checkDueDate(request.dueDate(), invoiceDate));
+            .add("customerId", checkCustomer(customer, actor, date.isBefore(today)))
+            .add("invoiceDate", InvoiceRules.checkInvoiceDate(date, today))
+            .add("dueDate", InvoiceRules.checkDueDate(request.dueDate(), date));
     for (int i = 0; i < request.items().size(); i++) {
       Product product = sold.get(request.items().get(i).productId());
       errors.add(field(i, "productId"), checkProduct(Optional.ofNullable(product)));
@@ -265,7 +296,7 @@ class InvoiceService {
   private record CurrentPrice(Long productId, BigDecimal listPrice) {}
 
   /**
-   * BR-18, for an invoice of today. The products are locked, so what was confirmed is what is
+   * BR-18, only for an invoice of today. The products are locked, so what was confirmed is what is
    * saved. A line at the current price needs no question, whatever the page showed.
    */
   private static void warnOfPrices(
@@ -289,13 +320,19 @@ class InvoiceService {
         .toList();
   }
 
-  private static Optional<String> checkCustomer(Optional<Customer> customer) {
+  /** BR-09: a stopped customer gets a debt only if it is from before today. */
+  private static Optional<String> checkCustomer(
+      Optional<Customer> customer, CurrentUser actor, boolean isPast) {
     if (customer.isEmpty()) {
       return Optional.of("الزبون غير موجود. اختر زبونًا آخر");
     }
-    return customer.get().isActive()
-        ? Optional.empty()
-        : Optional.of("هذا الزبون موقوف. فعّله أو اختر زبونًا آخر");
+    if (customer.get().isActive() || isPast) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        actor.can(Permission.ADMIN)
+            ? "هذا الزبون موقوف. اختر تاريخًا قبل اليوم، أو فعّله أولًا"
+            : "هذا الزبون موقوف. فعّله أو اختر زبونًا آخر");
   }
 
   /** BR-13 */
@@ -324,8 +361,11 @@ class InvoiceService {
         .collect(Collectors.toMap(Product::getId, Function.identity()));
   }
 
-  /** The name and the price are copied, so a later change of the product changes nothing here. */
-  private InvoiceItem saveItem(Invoice invoice, Line line, Product product) {
+  /**
+   * The name and the price are copied, so a later change of the product changes nothing here. What
+   * it cost on a past day is not known, so there is no discount from it either (BR-20).
+   */
+  private InvoiceItem saveItem(Invoice invoice, Line line, Product product, boolean isPast) {
     return items.save(
         new InvoiceItem(
             invoice,
@@ -334,7 +374,7 @@ class InvoiceService {
             null,
             line.quantity(),
             line.unitPrice(),
-            product.getDefaultPrice()));
+            isPast ? null : product.getDefaultPrice()));
   }
 
   /** An ordinary payment of the same day, and all of it goes to this invoice. */

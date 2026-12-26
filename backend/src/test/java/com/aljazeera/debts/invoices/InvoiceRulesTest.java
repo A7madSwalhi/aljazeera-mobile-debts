@@ -66,4 +66,16 @@ class InvoiceRulesTest {
     assertThat(InvoiceRules.checkDueDate(TODAY, TODAY)).isEmpty();
     assertThat(InvoiceRules.checkDueDate(TODAY.minusDays(1), TODAY)).isPresent();
   }
+
+  /** BR-15 */
+  @Test
+  void theInvoiceIsOfTodayOrOfAPastDay() {
+    assertThat(InvoiceRules.checkInvoiceDate(TODAY, TODAY)).isEmpty();
+    assertThat(InvoiceRules.checkInvoiceDate(TODAY.minusYears(5), TODAY)).isEmpty();
+    assertThat(InvoiceRules.checkInvoiceDate(LocalDate.of(1900, 1, 1), TODAY)).isEmpty();
+    assertThat(InvoiceRules.checkInvoiceDate(TODAY.plusDays(1), TODAY))
+        .contains("تاريخ الفاتورة لا يمكن أن يكون في المستقبل");
+    assertThat(InvoiceRules.checkInvoiceDate(LocalDate.of(26, 12, 25), TODAY))
+        .contains("اكتب سنة التاريخ بأربعة أرقام، مثل 2026");
+  }
 }

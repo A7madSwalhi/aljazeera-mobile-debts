@@ -14,6 +14,7 @@ import java.util.UUID;
  * An invoice as typed by the user. It has no total: the server computes it.
  *
  * @param requestKey made by the form when it opens, and the same in every retry
+ * @param invoiceDate null for the day of the save. A day before it is for an ADMIN only (BR-17)
  * @param dueDate optional
  * @param firstPayment null when the customer paid nothing
  * @param confirmed the warnings that the user has seen and accepted. Null means none
@@ -21,6 +22,7 @@ import java.util.UUID;
 record InvoiceRequest(
     UUID requestKey,
     Long customerId,
+    LocalDate invoiceDate,
     LocalDate dueDate,
     List<Item> items,
     FirstPayment firstPayment,
