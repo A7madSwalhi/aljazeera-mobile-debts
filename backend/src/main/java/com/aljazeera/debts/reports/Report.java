@@ -28,8 +28,13 @@ record Report<T, L>(
     return new Report<>(filters, customer, totals, lines, page, size, total);
   }
 
-  /** Of the invoices and the old debts in the period, with what is paid and remains until now. */
-  record CustomerTotals(BigDecimal totalAmount, BigDecimal paid, BigDecimal remaining) {}
+  /**
+   * Of the invoices and the old debts in the period, with what is paid and remains until now.
+   *
+   * @param invoiceCount without the old debts (BR-25), which are in the amounts
+   */
+  record CustomerTotals(
+      long invoiceCount, BigDecimal totalAmount, BigDecimal paid, BigDecimal remaining) {}
 
   /**
    * @param invoiceCount without the old debts (BR-25), which are in the amounts
@@ -40,6 +45,7 @@ record Report<T, L>(
   record CustomerLine(
       Long id,
       String fullName,
+      String phone,
       long invoiceCount,
       BigDecimal totalAmount,
       BigDecimal paid,
@@ -94,6 +100,7 @@ record Report<T, L>(
   record AgeingLine(
       Long id,
       String fullName,
+      String phone,
       BigDecimal upTo30,
       BigDecimal from31To60,
       BigDecimal over60,

@@ -19,17 +19,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/**
- * The reports (UC-10). A section that is closed to a CUSTOM user stays closed here, as in the audit
- * log: each report also needs the permission to view what it lists.
- */
+/** The reports (UC-10). {@link AllowedReports} checks what else each one needs. */
 @RestController
 @RequestMapping("/api/reports")
 class ReportController {
 
-  private final ReportSearch reports;
+  private final AllowedReports reports;
 
-  ReportController(ReportSearch reports) {
+  ReportController(AllowedReports reports) {
     this.reports = reports;
   }
 
@@ -40,9 +37,7 @@ class ReportController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size,
       @AuthenticationPrincipal CurrentUser reader) {
-    reader.require(Permission.CUSTOMERS_VIEW);
-    return reports.customers(
-        request, PageView.request(page, size), reader.can(Permission.PAYMENTS_VIEW));
+    return reports.customers(reader, request, PageView.request(page, size));
   }
 
   @GetMapping("/invoices")
@@ -52,9 +47,7 @@ class ReportController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size,
       @AuthenticationPrincipal CurrentUser reader) {
-    reader.require(Permission.INVOICES_VIEW);
-    requireCustomers(request, reader);
-    return reports.invoices(request, PageView.request(page, size));
+    return reports.invoices(reader, request, PageView.request(page, size));
   }
 
   @GetMapping("/collection")
@@ -64,9 +57,7 @@ class ReportController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size,
       @AuthenticationPrincipal CurrentUser reader) {
-    reader.require(Permission.PAYMENTS_VIEW);
-    requireCustomers(request, reader);
-    return reports.collection(request, PageView.request(page, size));
+    return reports.collection(reader, request, PageView.request(page, size));
   }
 
   @GetMapping("/ageing")
@@ -76,8 +67,7 @@ class ReportController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size,
       @AuthenticationPrincipal CurrentUser reader) {
-    reader.require(Permission.CUSTOMERS_VIEW);
-    return reports.ageing(request, PageView.request(page, size));
+    return reports.ageing(reader, request, PageView.request(page, size));
   }
 
   @GetMapping("/customer-details")
@@ -87,16 +77,6 @@ class ReportController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size,
       @AuthenticationPrincipal CurrentUser reader) {
-    reader.require(Permission.CUSTOMERS_VIEW);
-    reader.require(Permission.INVOICES_VIEW);
-    return reports.customerDetails(
-        request, PageView.request(page, size), reader.can(Permission.PAYMENTS_VIEW));
-  }
-
-  /** The filter answers with the phone of the customer, whatever the report finds. */
-  private static void requireCustomers(ReportRequest request, CurrentUser reader) {
-    if (request.customerId() != null) {
-      reader.require(Permission.CUSTOMERS_VIEW);
-    }
+    return reports.customerDetails(reader, request, PageView.request(page, size));
   }
 }
