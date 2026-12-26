@@ -53,9 +53,8 @@ class InvoiceDetailsService {
         id,
         invoice.getInvoiceNo(),
         invoice.getType(),
-        balance
-            .map(b -> InvoiceStatus.of(b.getTotalAmount(), b.getRemaining()))
-            .orElse(InvoiceStatus.VOIDED),
+        InvoiceStatus.of(
+            invoice.getTotalAmount(), balance.map(InvoiceBalance::getRemaining).orElse(null)),
         invoice.getCustomer().getId(),
         invoice.getCustomer().getFullName(),
         invoice.getInvoiceDate(),

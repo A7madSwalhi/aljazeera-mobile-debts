@@ -262,14 +262,14 @@ class CustomerAccountService {
 
   private static InvoiceLine invoice(ResultSet row, int number) throws SQLException {
     BigDecimal total = row.getBigDecimal("total_amount");
-    // The view leaves out a voided invoice
+    // Null for a voided invoice, which the view leaves out
     BigDecimal remaining = row.getBigDecimal("remaining");
     InvoiceType type = InvoiceType.valueOf(row.getString("type"));
     return new InvoiceLine(
         row.getLong("id"),
         row.getLong("invoice_no"),
         type,
-        remaining == null ? InvoiceStatus.VOIDED : InvoiceStatus.of(total, remaining),
+        InvoiceStatus.of(total, remaining),
         row.getObject("invoice_date", LocalDate.class),
         total,
         remaining,

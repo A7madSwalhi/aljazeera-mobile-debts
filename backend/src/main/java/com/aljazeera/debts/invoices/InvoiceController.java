@@ -3,7 +3,11 @@ package com.aljazeera.debts.invoices;
 import com.aljazeera.debts.auth.Access;
 import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.auth.Permission;
+import com.aljazeera.debts.common.PageView;
+import com.aljazeera.debts.common.Period;
 import com.aljazeera.debts.invoices.InvoiceService.Saved;
+import java.time.LocalDate;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -12,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** The sales on credit (FR-04). An invoice is voided, never edited or deleted (BR-05). */
@@ -21,10 +26,30 @@ class InvoiceController {
 
   private final InvoiceService invoices;
   private final InvoiceDetailsService details;
+  private final InvoiceSearch search;
 
-  InvoiceController(InvoiceService invoices, InvoiceDetailsService details) {
+  InvoiceController(InvoiceService invoices, InvoiceDetailsService details, InvoiceSearch search) {
     this.invoices = invoices;
     this.details = details;
+    this.search = search;
+  }
+
+  /** With the name of the customer, as the page of an invoice, and never the phone. */
+  @GetMapping
+  @Access(Permission.INVOICES_VIEW)
+  PageView<InvoiceLine> search(
+      @RequestParam(defaultValue = "") String q,
+      @RequestParam(defaultValue = "ALL") Period period,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+      @RequestParam(required = false) InvoiceStatus status,
+      @RequestParam(defaultValue = "0") int page,
+      @RequestParam(defaultValue = "20") int size,
+      @AuthenticationPrincipal CurrentUser reader) {
+    return search.search(
+        new InvoiceSearch.Filter(
+            q, period, from, to, status, reader.can(Permission.CUSTOMERS_VIEW)),
+        PageView.request(page, size));
   }
 
   /** Without what the user may not see: the payments, and the categories of the products. */

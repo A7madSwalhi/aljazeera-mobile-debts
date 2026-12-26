@@ -114,7 +114,17 @@ function InvoiceView({ id }: { id: string }) {
   return (
     <Page
       title={invoiceName(invoice, invoice.invoiceNo)}
-      back={<BackToAccount id={invoice.customerId} name={invoice.customerName} />}
+      back={
+        <div className="flex flex-col gap-4">
+          <BackToAccount id={invoice.customerId} name={invoice.customerName} />
+          <Link
+            to="/invoices"
+            className="-my-2 inline-flex min-h-11 items-center self-start font-medium"
+          >
+            كل الفواتير
+          </Link>
+        </div>
+      }
       badge={<StatusBadge invoice={invoice} />}
       subtitle={
         <>
