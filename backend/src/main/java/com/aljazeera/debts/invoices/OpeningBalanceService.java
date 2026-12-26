@@ -11,7 +11,6 @@ import com.aljazeera.debts.common.TypedAmount;
 import com.aljazeera.debts.common.TypedText;
 import com.aljazeera.debts.customers.Customer;
 import com.aljazeera.debts.customers.CustomerRepository;
-import com.aljazeera.debts.invoices.InvoiceService.Saved;
 import com.aljazeera.debts.users.User;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
@@ -32,6 +31,11 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class OpeningBalanceService {
+
+  /**
+   * @param isNew false when an earlier request with the same key saved it
+   */
+  record Saved(Invoice debt, boolean isNew) {}
 
   private final InvoiceRepository invoices;
   private final CustomerRepository customers;
