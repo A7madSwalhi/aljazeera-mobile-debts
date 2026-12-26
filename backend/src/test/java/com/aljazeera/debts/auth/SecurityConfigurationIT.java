@@ -5,8 +5,10 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -109,6 +111,46 @@ class SecurityConfigurationIT {
         .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
         .andExpect(jsonPath("$.detail").value("سجّل الدخول للمتابعة."));
+  }
+
+  /** Pages, files, answers and refusals alike. */
+  @ParameterizedTest
+  @ValueSource(strings = {"/", "/customers", "/assets/app.js", "/api/setup", "/api/customers"})
+  void everyAnswerCarriesTheSecurityHeaders(String path) throws Exception {
+    mvc.perform(get(path))
+        .andExpect(
+            header()
+                .string(
+                    "Content-Security-Policy",
+                    "default-src 'self'; img-src 'self' blob:; font-src 'self' data:; object-src 'none';"
+                        + " base-uri 'none'; form-action 'self'; frame-ancestors 'none'"))
+        .andExpect(header().string("Referrer-Policy", "same-origin"))
+        .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+        .andExpect(header().string("X-Frame-Options", "DENY"));
+  }
+
+  @Test
+  void aBodyThatIsTooLongIsRefusedBeforeItFillsTheMemory() throws Exception {
+    mvc.perform(login("a".repeat(900_000))).andExpect(status().isUnprocessableContent());
+    mvc.perform(login("a".repeat(1_100_000)))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+  }
+
+  /** A form that cannot be decoded shows it: whoever reads it answers with an error. */
+  @Test
+  void aFormIsNotReadBeforeTheSecurityChecks() throws Exception {
+    mvc.perform(
+            put("/api/setup").contentType(MediaType.APPLICATION_FORM_URLENCODED).content("a=%zz"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("CSRF_INVALID"));
+  }
+
+  private static RequestBuilder login(String username) {
+    return post("/api/auth/login")
+        .with(csrf())
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("{\"username\":\"" + username + "\"}");
   }
 
   @Test
