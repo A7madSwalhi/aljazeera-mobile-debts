@@ -183,7 +183,12 @@ function Summary({ totals }: { totals?: Totals }) {
     >
       <div className="min-w-0">
         <h1 className="text-[34px] leading-normal">إجمالي الديون على الزبائن</h1>
-        <p className="min-h-[1.2em] text-[min(56px,12.5vw)] leading-tight font-bold">
+        <p
+          // From a million on, 56 pixels do not fit on a phone
+          className={`min-h-[1.2em] leading-tight font-bold ${
+            (totals?.debt.length ?? 0) > 10 ? 'text-[min(56px,10vw)]' : 'text-[min(56px,14.4vw)]'
+          }`}
+        >
           {totals && <Money amount={totals.debt} />}
         </p>
       </div>
