@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { formatDate, todayInShop } from './shop-date.ts'
+import { formatDate, formatMoment, todayInShop } from './shop-date.ts'
 
 afterEach(() => vi.useRealTimers())
 
@@ -14,4 +14,9 @@ it.each([
 
 it('shows the day first', () => {
   expect(formatDate('2026-12-05')).toBe('05/12/2026')
+})
+
+it('shows a moment on the day and at the time of Amman', () => {
+  expect(formatMoment('2026-12-25T11:10:00Z')).toBe('25/12/2026، 14:10')
+  expect(formatMoment('2026-12-25T21:05:30.123456Z')).toBe('26/12/2026، 00:05')
 })
