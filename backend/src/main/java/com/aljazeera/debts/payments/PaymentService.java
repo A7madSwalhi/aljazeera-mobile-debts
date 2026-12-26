@@ -3,8 +3,10 @@ package com.aljazeera.debts.payments;
 import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.auth.Permission;
 import com.aljazeera.debts.common.ApiException;
+import com.aljazeera.debts.common.ConfirmationRequiredException;
 import com.aljazeera.debts.common.FieldErrors;
 import com.aljazeera.debts.common.TypedAmount;
+import com.aljazeera.debts.common.Warning;
 import com.aljazeera.debts.customers.Customer;
 import com.aljazeera.debts.customers.CustomerRepository;
 import com.aljazeera.debts.invoices.Invoice;
@@ -17,6 +19,7 @@ import com.aljazeera.debts.users.User;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -43,6 +46,20 @@ class PaymentService {
    * @param isNew false when an earlier request with the same key saved it
    */
   record Saved(PaymentReceipt receipt, boolean isNew) {}
+
+  /**
+   * What a request comes to at one moment.
+   *
+   * @param payable what the amount may go to
+   * @param parts what it goes to
+   */
+  private record Plan(
+      Customer customer,
+      BigDecimal amount,
+      Instant now,
+      LocalDate paidAt,
+      List<Open> payable,
+      List<Part> parts) {}
 
   private final PaymentRepository payments;
   private final PaymentAllocationRepository allocations;
@@ -74,52 +91,51 @@ class PaymentService {
 
   @Transactional
   Saved create(CurrentUser actor, PaymentRequest request) {
-    // The refusals below tell about the invoices, so they are only for whoever may see them
-    if (request.invoiceIds() != null) {
-      actor.require(Permission.INVOICES_VIEW);
-    }
-    BigDecimal amount = checkTyped(request);
+    BigDecimal amount = checkTyped(actor, request);
     Optional<Customer> customer = customers.findByIdForUpdate(request.customerId());
+    // A second request with this key waits here until the first one ends, and then finds it
+    invoices.lockRequestKey(request.requestKey().toString());
     Optional<Payment> earlier = findEarlier(request.requestKey());
     // Before the checks below: this payment itself has changed what remains
     if (earlier.isPresent()) {
       return new Saved(sameOrRefuse(earlier.get(), actor, request, amount), false);
     }
-    // One moment for both, or they could fall on two days around midnight
-    Instant now = clock.instant();
-    LocalDate today = LocalDate.ofInstant(now, clock.getZone());
-    LocalDate paidAt = request.paidAt() == null ? today : request.paidAt();
-    // BR-17
-    if (paidAt.isBefore(today)) {
-      actor.require(Permission.ADMIN);
-    }
-    new FieldErrors()
-        .add(
-            "customerId",
-            customer.isEmpty()
-                ? Optional.of("الزبون غير موجود. اختر زبونًا آخر")
-                : Optional.empty())
-        .add("paidAt", PaymentRules.checkDate(paidAt, today))
-        .throwIfAny();
-    List<Open> payable = findPayable(request);
-    List<Part> parts = distribute(amount, paidAt, payable, request.invoiceIds() != null);
+    Plan plan = plan(actor, request, amount, customer);
+    askAgainIfNeeded(request, describe(plan, actor));
     Payment payment =
         recorder.record(
             new Payment(
                 request.requestKey(),
-                customer.orElseThrow(),
+                plan.customer(),
                 amount,
                 request.method(),
-                paidAt,
+                plan.paidAt(),
                 null,
                 entityManager.getReference(User.class, actor.id()),
-                now,
+                plan.now(),
                 null),
-            parts.stream().map(this::toShare).toList(),
+            plan.parts().stream().map(this::toShare).toList(),
             request.invoiceIds() == null
                 ? List.of()
-                : payable.stream().map(this::toInvoice).toList());
+                : plan.payable().stream().map(this::toInvoice).toList());
     return new Saved(describe(payment, actor), true);
+  }
+
+  /**
+   * What {@link #create} would do now, for the review. Without locks, so it may be outdated by the
+   * time of the save, which compares it again.
+   */
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  PaymentPreview preview(CurrentUser actor, PaymentRequest request) {
+    BigDecimal amount = checkTyped(actor, request);
+    // Its answer was lost. A review of it would count the payment twice
+    findEarlier(request.requestKey())
+        .map(earlier -> sameOrRefuse(earlier, actor, request, amount))
+        .ifPresent(receipt -> {
+          throw usedKey(
+              "حُفظت هذه الدفعة سابقًا بالإيصال R-%d، ولن تتكرر.".formatted(receipt.receiptNo()));
+        });
+    return describe(plan(actor, request, amount, customers.findById(request.customerId())), actor);
   }
 
   /** All from one moment, or a payment saved meanwhile would change only the balance. */
@@ -135,12 +151,10 @@ class PaymentService {
   // ---- the same request again
 
   /**
-   * A second request with this key waits here until the first one ends, and then finds it. An
-   * invoice and its first payment have one key, so the key of an invoice, with a payment or
+   * An invoice and its first payment have one key, so the key of an invoice, with a payment or
    * without, is never the key of a payment from here.
    */
   private Optional<Payment> findEarlier(UUID requestKey) {
-    invoices.lockRequestKey(requestKey.toString());
     invoices
         .findByRequestKey(requestKey)
         .ifPresent(invoice -> {
@@ -184,7 +198,11 @@ class PaymentService {
   // ---- checks
 
   /** What needs no database. */
-  private static BigDecimal checkTyped(PaymentRequest request) {
+  private static BigDecimal checkTyped(CurrentUser actor, PaymentRequest request) {
+    // The refusals of a choice tell about the invoices, so they are only for whoever may see them
+    if (request.invoiceIds() != null) {
+      actor.require(Permission.INVOICES_VIEW);
+    }
     new FieldErrors()
         .add(
             "customerId",
@@ -197,9 +215,54 @@ class PaymentService {
     return TypedAmount.parsePositive(request.amount()).orElseThrow();
   }
 
+  /** The one calculation of the preview and the save, with every check that needs the database. */
+  private Plan plan(
+      CurrentUser actor, PaymentRequest request, BigDecimal amount, Optional<Customer> customer) {
+    // One moment for both, or they could fall on two days around midnight
+    Instant now = clock.instant();
+    LocalDate today = LocalDate.ofInstant(now, clock.getZone());
+    LocalDate paidAt = request.paidAt() == null ? today : request.paidAt();
+    // BR-17
+    if (paidAt.isBefore(today)) {
+      actor.require(Permission.ADMIN);
+    }
+    new FieldErrors()
+        .add(
+            "customerId",
+            customer.isEmpty()
+                ? Optional.of("الزبون غير موجود. اختر زبونًا آخر")
+                : Optional.empty())
+        .add("paidAt", PaymentRules.checkDate(paidAt, today))
+        .throwIfAny();
+    List<Open> payable = findPayable(request);
+    List<Part> parts = distribute(amount, paidAt, payable, request.invoiceIds() != null);
+    return new Plan(customer.orElseThrow(), amount, now, paidAt, payable, parts);
+  }
+
   /**
-   * What the amount may go to: the chosen invoices, or all that the customer owes. Only after the
-   * lock of the customer. The view leaves out the voided invoices.
+   * After the lock of the customer, so that what is saved is what the user accepted. The numbers
+   * come first: the new ones show the similar payment too, and one more click confirms both.
+   */
+  private static void askAgainIfNeeded(PaymentRequest request, PaymentPreview current) {
+    if (!request.isReviewOf(current)) {
+      throw new ApiException(
+          HttpStatus.CONFLICT,
+          "REVIEW_OUTDATED",
+          "لم تُحفظ الدفعة، لأن الأرقام تغيّرت بعد المراجعة. راجع الأرقام الجديدة ثم احفظ.",
+          Map.of(),
+          Map.of("preview", current));
+    }
+    if (current.similarPayment() != null && !request.confirms(current.similarPayment())) {
+      throw new ConfirmationRequiredException(
+          Warning.SIMILAR_PAYMENT,
+          "لم تُحفظ الدفعة، لأن دفعة بالمبلغ نفسه سُجلت لهذا الزبون قبل قليل. راجعها ثم أكّد.",
+          Map.of("preview", current));
+    }
+  }
+
+  /**
+   * What the amount may go to: the chosen invoices, or all that the customer owes. For a save, only
+   * after the lock of the customer. The view leaves out the voided invoices.
    */
   private List<Open> findPayable(PaymentRequest request) {
     List<Open> open =
@@ -259,6 +322,36 @@ class PaymentService {
 
   private Invoice toInvoice(Open open) {
     return invoices.findById(open.id()).orElseThrow();
+  }
+
+  private PaymentPreview describe(Plan plan, CurrentUser user) {
+    Long customerId = plan.customer().getId();
+    BigDecimal balance = balances.customerBalance(customerId);
+    return new PaymentPreview(
+        plan.customer().getFullName(),
+        plan.amount(),
+        plan.paidAt(),
+        balance,
+        balance.subtract(plan.amount()),
+        user.can(Permission.INVOICES_VIEW)
+            ? plan.parts().stream().map(PaymentService::describe).toList()
+            : null,
+        payments
+            .findSimilar(customerId, plan.amount(), plan.now().minus(PaymentRules.SIMILAR_WITHIN))
+            .map(similar -> describe(similar, plan.now()))
+            .orElse(null));
+  }
+
+  private static PaymentPreview.Similar describe(Payment similar, Instant now) {
+    long minutes = Duration.between(similar.getCreatedAt(), now).toMinutes();
+    // The clock of the computer may have been set back
+    return new PaymentPreview.Similar(similar.getReceiptNo(), Math.max(0, minutes));
+  }
+
+  private static PaymentReceipt.Allocation describe(Part part) {
+    Open invoice = part.invoice();
+    return new PaymentReceipt.Allocation(
+        invoice.id(), invoice.invoiceNo(), invoice.type(), part.amount());
   }
 
   private PaymentReceipt describe(Payment payment, CurrentUser user) {

@@ -10,6 +10,7 @@ import { Money } from '../components/Money.tsx'
 import { PaymentMethods } from '../components/PaymentMethods.tsx'
 import type { PaymentMethod } from '../payment-methods.ts'
 import {
+  acceptanceOf,
   balanceAfter,
   checkPaymentAmount,
   checkPaymentDate,
@@ -17,11 +18,13 @@ import {
   exceedsRemaining,
   totalRemaining,
   type OpenInvoice,
+  type PaymentPreview,
 } from '../payment-rules.ts'
 import { usePermission } from '../permissions.ts'
 import { newRequestKey } from '../request-key.ts'
 import { formatDate, todayInShop } from '../shop-date.ts'
 import { PaymentInvoices } from './PaymentInvoices.tsx'
+import { PaymentReview } from './PaymentReview.tsx'
 
 const NONE_CHOSEN = 'اختر فاتورة واحدة على الأقل'
 
@@ -46,6 +49,18 @@ export type SavedPayment = {
 /** Named as in the request. */
 type Errors = { amount?: string; paidAt?: string; invoiceIds?: string }
 
+/** Kept from the review to the save, so that what is saved is what was reviewed. */
+type PaymentRequest = {
+  requestKey: string
+  customerId: number
+  amount: string
+  method: PaymentMethod
+  paidAt: string | null
+  invoiceIds: number[] | null
+}
+
+type Review = { request: PaymentRequest; preview: PaymentPreview; notice?: string }
+
 type PaymentFormProps = {
   customer: PayingCustomer
   /** The invoice that the page was opened from. It is the only one chosen, if it is still open. */
@@ -58,8 +73,9 @@ type PaymentFormProps = {
 }
 
 /**
- * What the customer pays now. The amount is always sent as it is in the field, so a balance that
- * changed meanwhile never changes what is paid: the server takes that amount or refuses it.
+ * What the customer pays now, and the review of it. The amount is always sent as it is in the
+ * field, so a balance that changed meanwhile never changes what is paid: the server takes that
+ * amount or refuses it. It saves only the numbers of the review, or answers with the new ones.
  */
 export function PaymentForm({
   customer,
@@ -70,7 +86,7 @@ export function PaymentForm({
 }: PaymentFormProps) {
   const isAdmin = usePermission('ADMIN')
   const form = useRef<HTMLFormElement>(null)
-  const saving = useRef(false)
+  const sending = useRef(false)
   // One for the life of the form, also after an edit: an answer that was lost may have been a save
   const [requestKey] = useState(newRequestKey)
   const [amount, setAmount] = useState('')
@@ -87,6 +103,8 @@ export function PaymentForm({
       : customer.invoices.map(({ id }) => id).filter((id) => String(id) === invoiceId),
   )
   const [errors, setErrors] = useState<Errors>({})
+  /** Null while the form is shown. */
+  const [review, setReview] = useState<Review | null>(null)
   const [failure, setFailure] = useState<ApiError | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -115,7 +133,10 @@ export function PaymentForm({
   }
 
   function showErrors(found: Errors) {
-    flushSync(() => setErrors(found))
+    flushSync(() => {
+      setReview(null)
+      setErrors(found)
+    })
     form.current?.querySelector<HTMLElement>('[aria-invalid]')?.focus()
   }
 
@@ -128,7 +149,7 @@ export function PaymentForm({
   async function submit(event: FormEvent) {
     event.preventDefault()
     // A ref, because a second click arrives before the state changes
-    if (saving.current) return
+    if (sending.current) return
     setFailure(null)
     const isTooMuch = exceedsRemaining(amount, payable)
     // Another sale may have raised it since the page opened. The message follows the new one
@@ -141,29 +162,80 @@ export function PaymentForm({
     showErrors(found)
     if (isTooMuch || Object.values(found).some(Boolean)) return
 
-    saving.current = true
+    sending.current = true
     setBusy(true)
     try {
-      onSaved(
-        await api.post<SavedPayment>('/api/payments', {
-          requestKey,
-          customerId: customer.id,
-          amount: toAmountText(amount),
-          method,
-          paidAt: date,
-          invoiceIds: chosen && chosen.map(({ id }) => id),
-        }),
-      )
+      const request = {
+        requestKey,
+        customerId: customer.id,
+        amount: toAmountText(amount),
+        method,
+        paidAt: date,
+        invoiceIds: chosen && chosen.map(({ id }) => id),
+      }
+      showReview({
+        request,
+        preview: await api.post<PaymentPreview>('/api/payments/preview', request),
+      })
     } catch (error) {
-      if (!(error instanceof ApiError)) throw error
-      const { amount: amountError, paidAt, invoiceIds } = error.errors
-      if (error.code === 'AMOUNT_EXCEEDS_BALANCE' || invoiceIds) onOutdated()
-      if (amountError || paidAt || invoiceIds) showErrors(error.errors)
-      else setFailure(error)
+      showRefusal(error)
     } finally {
-      saving.current = false
+      sending.current = false
       setBusy(false)
     }
+  }
+
+  function showReview(shown: Review) {
+    setReview(shown)
+    // Beside the title of the page
+    if (shown.preview.balanceBefore !== remaining) onOutdated()
+  }
+
+  async function save({ request, preview }: Review) {
+    setFailure(null)
+    try {
+      onSaved(
+        await api.post<SavedPayment>('/api/payments', { ...request, ...acceptanceOf(preview) }),
+      )
+    } catch (error) {
+      // Nothing is saved, and the user decides again on what is true now
+      if (error instanceof ApiError && error.data.preview)
+        showReview({
+          request,
+          preview: error.data.preview as PaymentPreview,
+          notice: error.message,
+        })
+      else showRefusal(error)
+    }
+  }
+
+  function showRefusal(error: unknown) {
+    if (!(error instanceof ApiError)) throw error
+    const { amount: amountError, paidAt, invoiceIds } = error.errors
+    if (error.code === 'AMOUNT_EXCEEDS_BALANCE' || invoiceIds) onOutdated()
+    if (amountError || paidAt || invoiceIds) showErrors(error.errors)
+    else setFailure(error)
+  }
+
+  function backToForm() {
+    setReview(null)
+    setFailure(null)
+  }
+
+  if (review) {
+    return (
+      <PaymentReview
+        // Another preview is another question, so the focus starts at its top again
+        key={JSON.stringify(review.preview)}
+        preview={review.preview}
+        method={review.request.method}
+        notice={review.notice}
+        onConfirm={() => save(review)}
+        onBack={backToForm}
+      >
+        {failure && <SendFailure error={failure} isSave onRestart={onRestart} />}
+      </PaymentReview>
+    )
   }
 
   const after = (
@@ -238,18 +310,25 @@ export function PaymentForm({
         ) : (
           <div className="border border-line">{after}</div>
         )}
-        {failure && <SaveFailure error={failure} onRestart={onRestart} />}
+        {failure && <SendFailure error={failure} onRestart={onRestart} />}
         <Button type="submit" busy={busy} className="min-h-13! text-lg!">
-          حفظ الدفعة
+          مراجعة الدفعة
         </Button>
       </form>
     </Card>
   )
 }
 
-function SaveFailure({ error, onRestart }: { error: ApiError; onRestart: () => void }) {
+type SendFailureProps = {
+  error: ApiError
+  /** Not of the review, which saves nothing. */
+  isSave?: boolean
+  onRestart: () => void
+}
+
+function SendFailure({ error, isSave = false, onRestart }: SendFailureProps) {
   // Without an answer, or with a broken one, nobody knows whether the payment was saved
-  const isUnknown = error.status === 0 || error.status >= 500
+  const isUnknown = isSave && (error.status === 0 || error.status >= 500)
   return (
     <Alert tone="danger">
       <p>{error.errors.customerId ?? error.message}</p>

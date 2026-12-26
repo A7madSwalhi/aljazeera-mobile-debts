@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
-import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -64,6 +63,7 @@ class PaymentIT {
   private static final MovableClock CLOCK = new MovableClock(NOW);
   private static final String TODAY = "2026-12-26";
   private static final String NO_DATE = null;
+  private static final String PREVIEW = "/api/payments/preview";
 
   @TestBean private Clock clock;
 
@@ -667,7 +667,7 @@ class PaymentIT {
     assertThat(count("payments")).isEqualTo(1);
   }
 
-  /** The whole debt was filled in, and a sale is saved before the payment gets the lock. */
+  /** The whole debt was reviewed, and a sale is saved before the payment gets the lock. */
   @Test
   void aSaleMeanwhileDoesNotChangeWhatIsPaid() throws Exception {
     List<ResultActions> answers =
@@ -677,8 +677,10 @@ class PaymentIT {
               insertInvoice(customer, "SALE", TODAY, "20");
             },
             List.of(() -> pay("150")));
-    answers
-        .getFirst()
+    PaymentReviewIT.outdated(answers.getFirst())
+        .andExpect(jsonPath("$.data.preview.balanceBefore").value("170.000"));
+    nothingIsSaved();
+    pay("150")
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.amount").value("150.000"))
         .andExpect(jsonPath("$.customerBalance").value("20.000"));
@@ -765,9 +767,14 @@ class PaymentIT {
               List.of(
                   () -> send(body(key(), "" + buyer, "20", "CASH", NO_DATE), admin),
                   () -> correct(invoice, key(), "" + buyer)));
-      answers.getFirst().andExpect(status().isCreated());
       boolean corrected = code(answers.get(1)) == 201;
       assertThat(code(answers.get(1))).isIn(201, 422);
+      if (corrected) {
+        // Another invoice than the one in the review
+        PaymentReviewIT.outdated(answers.getFirst());
+        answers = List.of(send(body(key(), "" + buyer, "20", "CASH", NO_DATE), admin));
+      }
+      answers.getFirst().andExpect(status().isCreated());
       assertThat(
               jdbc.queryForObject(
                   "SELECT count(*) FROM payment_allocations WHERE invoice_id = ?",
@@ -798,12 +805,14 @@ class PaymentIT {
               voidInvoice(older);
             },
             List.of(() -> pay("150"), () -> pay("50")));
-    // Nobody knows which of the two gets the lock first
     answers
         .getFirst()
         .andExpect(status().isUnprocessableContent())
-        .andExpect(jsonPath("$.errors.amount").value(matchesPattern(".* (110|60)\\.000 د\\.أ")));
-    answers.get(1).andExpect(status().isCreated());
+        .andExpect(jsonPath("$.errors.amount").value(containsString(" 110.000 د.أ")));
+    // Its review had a share of the voided invoice
+    PaymentReviewIT.outdated(answers.get(1));
+    nothingIsSaved();
+    pay("50").andExpect(status().isCreated());
     assertThat(remaining(newer)).isEqualTo("60.000");
     noVoidedInvoiceIsPaid();
   }
@@ -819,13 +828,13 @@ class PaymentIT {
     for (int day = 20; day > 0; day--) {
       long invoice = insertInvoice(customer, "SALE", "2026-10-%02d".formatted(day), "7.001");
       String key = key();
-      work.add(() -> code(pay("9.5")));
-      work.add(() -> code(pay(cashier, key, "3.333", "CLIQ", NO_DATE)));
-      work.add(() -> code(pay(cashier, key, "3.333", "CLIQ", NO_DATE)));
+      work.add(() -> codeInTheEnd(() -> pay("9.5")));
+      work.add(() -> codeInTheEnd(() -> pay(cashier, key, "3.333", "CLIQ", NO_DATE)));
+      work.add(() -> codeInTheEnd(() -> pay(cashier, key, "3.333", "CLIQ", NO_DATE)));
       work.add(() -> code(sell(key(), "{\"amount\": \"1\", \"method\": \"CASH\"}")));
       // 204 here, to tell it from the 200 of a repeated payment
       Callable<Integer> voiding = () -> code(voidThroughTheApi(invoice)) == 200 ? 204 : 422;
-      Callable<Integer> choosing = () -> code(payFor("2", invoice));
+      Callable<Integer> choosing = () -> codeInTheEnd(() -> payFor("2", invoice));
       // Each of the two is first for half of the invoices
       work.addAll(day % 2 == 0 ? List.of(choosing, voiding) : List.of(voiding, choosing));
     }
@@ -891,9 +900,23 @@ class PaymentIT {
     return send(body(key, "" + customer, amount, method, day), user);
   }
 
+  /** Reviews it first, as the page does, and accepts whatever the review says. */
   private ResultActions send(String body, CurrentUser user) throws Exception {
-    return perform(
-        post("/api/payments").contentType(MediaType.APPLICATION_JSON).content(body), user);
+    return sendTo(
+        "/api/payments", PaymentReviewIT.accepting(body, sendTo(PREVIEW, body, user)), user);
+  }
+
+  private ResultActions sendTo(String path, String body, CurrentUser user) throws Exception {
+    return perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body), user);
+  }
+
+  /** Another payment between the review and the save asks for a new review, which is given here. */
+  private static int codeInTheEnd(Callable<ResultActions> request) throws Exception {
+    int code = 409;
+    for (int i = 0; i < 200 && code == 409; i++) {
+      code = code(request.call());
+    }
+    return code;
   }
 
   /** One piece for the same customer, at its own price so that nothing has to be confirmed. */
