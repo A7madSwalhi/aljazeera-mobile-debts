@@ -153,10 +153,17 @@ class InvoiceDetailsIT {
 
     read(wrong)
         .andExpect(jsonPath("$.voided.replacement.id").value(right))
-        .andExpect(jsonPath("$.voided.replacement.invoiceNo").value(number));
+        .andExpect(jsonPath("$.voided.replacement.invoiceNo").value(number))
+        .andExpect(jsonPath("$.replaces").isEmpty());
     read(right)
         .andExpect(jsonPath("$.status").value("UNPAID"))
-        .andExpect(jsonPath("$.voided").isEmpty());
+        .andExpect(jsonPath("$.voided").isEmpty())
+        .andExpect(jsonPath("$.replaces.id").value(wrong))
+        .andExpect(
+            jsonPath("$.replaces.invoiceNo")
+                .value(
+                    jdbc.queryForObject(
+                        "SELECT invoice_no FROM invoices WHERE id = ?", Long.class, wrong)));
   }
 
   // ---- the items
@@ -178,6 +185,7 @@ class InvoiceDetailsIT {
         .andExpect(
             jsonPath("$.items[*].description")
                 .value(contains("شاحن سريع", "سعر أعلى", "السعر نفسه", "دون سعر أصلي")))
+        .andExpect(jsonPath("$.items[0].productId").value(charger))
         .andExpect(jsonPath("$.items[0].quantity").value(2))
         .andExpect(jsonPath("$.items[0].unitPrice").value("23.000"))
         .andExpect(jsonPath("$.items[0].listPrice").value("25.000"))
