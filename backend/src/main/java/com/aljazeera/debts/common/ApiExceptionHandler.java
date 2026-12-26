@@ -23,11 +23,11 @@ class ApiExceptionHandler {
     if (!exception.getErrors().isEmpty()) {
       problem.setProperty("errors", exception.getErrors());
     }
+    if (!exception.getData().isEmpty()) {
+      problem.setProperty("data", exception.getData());
+    }
     if (exception instanceof ConfirmationRequiredException confirmation) {
       problem.setProperty("warning", confirmation.getWarning());
-      if (!confirmation.getData().isEmpty()) {
-        problem.setProperty("data", confirmation.getData());
-      }
     }
     return ResponseEntity.status(exception.getStatus())
         .contentType(MediaType.APPLICATION_PROBLEM_JSON)

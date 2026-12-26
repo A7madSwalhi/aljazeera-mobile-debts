@@ -35,6 +35,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -68,6 +69,22 @@ class InvoiceService {
       return payment.getAmount().compareTo(amount) == 0 && payment.getMethod() == method;
     }
   }
+
+  /**
+   * What makes an invoice the replacement of a wrong one (BR-10).
+   *
+   * @param voidWrong voids the wrong invoice at that moment, or refuses. Not called when the
+   *     request was saved before
+   */
+  record Correction(Long wrongId, String reason, Function<Instant, Invoice> voidWrong) {
+
+    boolean isSavedAs(Invoice wrong) {
+      return wrong.getId().equals(wrongId) && reason.equals(wrong.getVoidReason());
+    }
+  }
+
+  /** The copy of a product in the invoice (BR-02). */
+  private record SoldAs(String description, BigDecimal listPrice) {}
 
   /** A line whose text was checked. */
   private record Line(Long productId, int quantity, BigDecimal unitPrice) {
@@ -116,42 +133,68 @@ class InvoiceService {
 
   @Transactional
   Saved create(Long actorId, InvoiceRequest request) {
+    return save(actorId, request, Optional.empty());
+  }
+
+  /** The same sale once more, right this time, in the transaction that voids the wrong one. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  Saved replace(Long actorId, InvoiceRequest request, Correction correction) {
+    return save(actorId, request, Optional.of(correction));
+  }
+
+  private Saved save(Long actorId, InvoiceRequest request, Optional<Correction> correction) {
     Typed typed = checkTyped(request);
     List<Line> lines = typed.lines();
     Optional<Customer> customer = customers.findByIdForUpdate(request.customerId());
     Optional<Invoice> earlier = findEarlier(request.requestKey());
     // Before the checks below: what was allowed then may be stopped or past by now
     if (earlier.isPresent()) {
-      return sameOrRefuse(earlier.get(), actorId, request, typed);
+      return sameOrRefuse(earlier.get(), actorId, request, typed, correction);
     }
     // One moment for both, or they could fall on two days around midnight
     Instant now = clock.instant();
     LocalDate today = LocalDate.ofInstant(now, clock.getZone());
+    Optional<Invoice> wrong = correction.map(change -> change.voidWrong().apply(now));
+    // A correction does not move the sale to another day
+    LocalDate date = wrong.map(Invoice::getInvoiceDate).orElse(today);
+    boolean isPast = date.isBefore(today);
     Map<Long, Product> sold = lockProducts(lines);
-    checkCurrent(request, customer, sold, today);
-    warnOfPrices(request, lines, sold);
+    checkCurrent(request, customer, sold, date, isPast);
+    if (!isPast) {
+      warnOfPrices(request, lines, sold);
+    }
     Invoice invoice =
         invoices.save(
             new Invoice(
                 request.requestKey(),
                 customer.orElseThrow(),
                 InvoiceType.SALE,
-                today,
+                date,
                 request.dueDate(),
                 typed.total(),
                 null,
                 entityManager.getReference(User.class, actorId),
                 now,
-                null));
+                wrong.orElse(null)));
+    Map<Long, SoldAs> recorded = isPast ? recordedIn(wrong) : Map.of();
     List<InvoiceItem> saved =
-        lines.stream().map(line -> saveItem(invoice, line, sold.get(line.productId()))).toList();
+        lines.stream()
+            .map(line -> {
+              Product product = sold.get(line.productId());
+              return saveItem(
+                  invoice,
+                  line,
+                  product,
+                  recorded.getOrDefault(product.getId(), copyOf(product, isPast)));
+            })
+            .toList();
     auditService.record(
         AuditActor.user(actorId),
         AuditAction.CREATE,
         AuditEntityType.INVOICE,
         invoice.getId(),
         AuditValues.none(),
-        describe(invoice, saved));
+        describeNew(invoice, saved));
     Optional<Payment> firstPayment = typed.firstPayment().map(paid -> savePayment(invoice, paid));
     return new Saved(invoice, firstPayment, true);
   }
@@ -178,14 +221,22 @@ class InvoiceService {
   }
 
   /** The key alone is not enough: other content was never saved, and must not look saved. */
-  private Saved sameOrRefuse(Invoice earlier, Long actorId, InvoiceRequest request, Typed typed) {
+  private Saved sameOrRefuse(
+      Invoice earlier,
+      Long actorId,
+      InvoiceRequest request,
+      Typed typed,
+      Optional<Correction> correction) {
     // By the key and not by the invoice, which may have other payments by now
     Optional<Payment> firstPayment = payments.findByRequestKey(earlier.getRequestKey());
+    Optional<Invoice> wrong = Optional.ofNullable(earlier.getReplaces());
     if (earlier.getCreatedBy().getId().equals(actorId)
         && earlier.getCustomer().getId().equals(request.customerId())
         && Objects.equals(earlier.getDueDate(), request.dueDate())
         && areSavedAs(typed.lines(), items.findByInvoiceIdOrderById(earlier.getId()))
-        && isSavedAs(typed.firstPayment(), firstPayment)) {
+        && isSavedAs(typed.firstPayment(), firstPayment)
+        && correction.isPresent() == wrong.isPresent()
+        && correction.stream().allMatch(change -> change.isSavedAs(wrong.orElseThrow()))) {
       return new Saved(earlier, firstPayment, false);
     }
     throw new ApiException(
@@ -262,10 +313,11 @@ class InvoiceService {
       InvoiceRequest request,
       Optional<Customer> customer,
       Map<Long, Product> sold,
-      LocalDate invoiceDate) {
+      LocalDate invoiceDate,
+      boolean isPast) {
     FieldErrors errors =
         new FieldErrors()
-            .add("customerId", checkCustomer(customer))
+            .add("customerId", checkCustomer(customer, isPast))
             .add("dueDate", InvoiceRules.checkDueDate(request.dueDate(), invoiceDate));
     for (int i = 0; i < request.items().size(); i++) {
       Product product = sold.get(request.items().get(i).productId());
@@ -302,11 +354,12 @@ class InvoiceService {
         .toList();
   }
 
-  private static Optional<String> checkCustomer(Optional<Customer> customer) {
+  /** The owner, beside BR-09: a stopped customer gets a debt only if it is from before today. */
+  private static Optional<String> checkCustomer(Optional<Customer> customer, boolean isPast) {
     if (customer.isEmpty()) {
       return Optional.of("الزبون غير موجود. اختر زبونًا آخر");
     }
-    return customer.get().isActive()
+    return customer.get().isActive() || isPast
         ? Optional.empty()
         : Optional.of("هذا الزبون موقوف. فعّله أو اختر زبونًا آخر");
   }
@@ -338,16 +391,16 @@ class InvoiceService {
   }
 
   /** The name and the price are copied, so a later change of the product changes nothing here. */
-  private InvoiceItem saveItem(Invoice invoice, Line line, Product product) {
+  private InvoiceItem saveItem(Invoice invoice, Line line, Product product, SoldAs copy) {
     return items.save(
         new InvoiceItem(
             invoice,
             product,
-            product.getName(),
+            copy.description(),
             null,
             line.quantity(),
             line.unitPrice(),
-            product.getDefaultPrice()));
+            copy.listPrice()));
   }
 
   /** An ordinary payment of the same day, and all of it goes to this invoice. */
@@ -366,9 +419,33 @@ class InvoiceService {
         List.of(new Share(invoice, paid.amount())));
   }
 
-  private static AuditValues describe(Invoice invoice, List<InvoiceItem> items) {
-    return AuditValues.of("invoiceNo", invoice.getInvoiceNo())
-        .with("type", invoice.getType())
+  /** What the product cost on a past day is not known from its price now. */
+  private static SoldAs copyOf(Product product, boolean isPast) {
+    return new SoldAs(product.getName(), isPast ? null : product.getDefaultPrice());
+  }
+
+  /** But the wrong invoice recorded it at the sale, for its own products. */
+  private Map<Long, SoldAs> recordedIn(Optional<Invoice> wrong) {
+    return wrong.stream()
+        .flatMap(invoice -> items.findByInvoiceIdOrderById(invoice.getId()).stream())
+        .collect(
+            Collectors.toMap(
+                item -> item.getProduct().getId(),
+                item -> new SoldAs(item.getDescription(), item.getListPrice()),
+                (first, second) -> first));
+  }
+
+  private static AuditValues describeNew(Invoice invoice, List<InvoiceItem> items) {
+    AuditValues values = describe(invoice, items).with("invoiceNo", invoice.getInvoiceNo());
+    Invoice wrong = invoice.getReplaces();
+    return wrong == null
+        ? values
+        : values.with("replacesId", wrong.getId()).with("replacesNo", wrong.getInvoiceNo());
+  }
+
+  /** What a correction may change, for the log. */
+  static AuditValues describe(Invoice invoice, List<InvoiceItem> items) {
+    return AuditValues.of("type", invoice.getType())
         .with("customerId", invoice.getCustomer().getId())
         .with("customerName", invoice.getCustomer().getFullName())
         .with("invoiceDate", invoice.getInvoiceDate())

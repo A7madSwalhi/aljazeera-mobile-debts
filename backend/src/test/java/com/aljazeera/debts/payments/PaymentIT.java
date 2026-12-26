@@ -510,7 +510,65 @@ class PaymentIT {
         .andExpect(jsonPath("$.customerBalance").value("20.000"));
   }
 
-  /** The invoice is voided while the payment waits, as the voiding of S-24 does under this lock. */
+  /** Whichever gets the lock first. The payment is for all of the only invoice. */
+  @Test
+  void ofAPaymentAndAVoidOfItsInvoiceOneSucceeds() throws Exception {
+    for (int i = 0; i < 10; i++) {
+      long buyer = insertCustomer("سارة حداد", true);
+      long invoice = insertInvoice(buyer, "SALE", TODAY, "30");
+      List<ResultActions> answers =
+          together(
+              () -> customers.findByIdForUpdate(buyer),
+              List.of(
+                  () -> send(body(key(), "" + buyer, "30", "CASH", NO_DATE), admin),
+                  () -> voidThroughTheApi(invoice)));
+      List<Integer> codes = answers.stream().map(PaymentIT::code).toList();
+      assertThat(codes).isIn(List.of(201, 422), List.of(422, 200));
+      if (codes.getFirst() == 201) {
+        answers.get(1).andExpect(jsonPath("$.code").value("INVOICE_HAS_PAYMENTS"));
+      } else {
+        answers.getFirst().andExpect(jsonPath("$.code").value("AMOUNT_EXCEEDS_BALANCE"));
+      }
+    }
+    noVoidedInvoiceIsPaid();
+  }
+
+  /** The replacement may be paid, the invoice that it corrects may not. */
+  @Test
+  void aPaymentAndACorrectionAtOnceLeaveNoPaymentOnTheWrongInvoice() throws Exception {
+    for (int i = 0; i < 10; i++) {
+      long buyer = insertCustomer("سارة حداد", true);
+      long invoice = insertInvoice(buyer, "SALE", TODAY, "20");
+      List<ResultActions> answers =
+          together(
+              () -> customers.findByIdForUpdate(buyer),
+              List.of(
+                  () -> send(body(key(), "" + buyer, "20", "CASH", NO_DATE), admin),
+                  () -> correct(invoice, key(), "" + buyer)));
+      answers.getFirst().andExpect(status().isCreated());
+      boolean corrected = code(answers.get(1)) == 201;
+      assertThat(code(answers.get(1))).isIn(201, 422);
+      assertThat(
+              jdbc.queryForObject(
+                  "SELECT count(*) FROM payment_allocations WHERE invoice_id = ?",
+                  Integer.class,
+                  invoice))
+          .isEqualTo(corrected ? 0 : 1);
+    }
+    noVoidedInvoiceIsPaid();
+  }
+
+  @Test
+  void theKeyOfAPaymentIsNotTheKeyOfACorrection() throws Exception {
+    String key = key();
+    pay(admin, key, "40", "CASH", NO_DATE).andExpect(status().isCreated());
+    correct(newer, key, "" + customer)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("REQUEST_KEY_USED"));
+    assertThat(remaining(newer)).isEqualTo("110.000");
+  }
+
+  /** The invoice is voided while the payment waits for the lock. */
   @Test
   void aVoidedInvoiceIsNotPaidByAPaymentThatWaited() throws Exception {
     List<ResultActions> answers =
@@ -545,7 +603,8 @@ class PaymentIT {
       work.add(() -> code(pay(cashier, key, "3.333", "CLIQ", NO_DATE)));
       work.add(() -> code(pay(cashier, key, "3.333", "CLIQ", NO_DATE)));
       work.add(() -> code(sell(key(), "{\"amount\": \"1\", \"method\": \"CASH\"}")));
-      work.add(() -> voidIfUnpaid(invoice));
+      // 204 here, to tell it from the 200 of a repeated payment
+      work.add(() -> code(voidThroughTheApi(invoice)) == 200 ? 204 : 422);
     }
     List<Integer> answers = new ArrayList<>();
     try (ExecutorService threads = Executors.newFixedThreadPool(8)) {
@@ -601,12 +660,7 @@ class PaymentIT {
 
   /** One piece for the same customer, at its own price so that nothing has to be confirmed. */
   private ResultActions sell(String key, String firstPayment) throws Exception {
-    Map<String, Object> product =
-        jdbc.queryForMap(
-            """
-            SELECT id, default_price::text AS price FROM products
-            WHERE is_active AND default_price > 20 ORDER BY id LIMIT 1
-            """);
+    Map<String, Object> product = aProduct();
     return perform(
         post("/api/invoices")
             .contentType(MediaType.APPLICATION_JSON)
@@ -730,16 +784,34 @@ class PaymentIT {
         id);
   }
 
-  /** The steps of S-24: the lock of the customer, then the payments of the invoice (BR-06). */
-  private int voidIfUnpaid(long invoice) {
-    return tx.execute(status -> {
-      customers.findByIdForUpdate(customer);
-      if (!remaining(invoice).equals("7.001")) {
-        return 422;
-      }
-      voidInvoice(invoice);
-      return 204;
-    });
+  private Map<String, Object> aProduct() {
+    return jdbc.queryForMap(
+        """
+        SELECT id, default_price::text AS price FROM products
+        WHERE is_active AND default_price > 20 ORDER BY id LIMIT 1
+        """);
+  }
+
+  private ResultActions voidThroughTheApi(long invoice) throws Exception {
+    return perform(
+        post("/api/invoices/{id}/void", invoice)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"reason\": \"خطأ في السعر\"}"),
+        admin);
+  }
+
+  private ResultActions correct(long invoice, String key, String customer) throws Exception {
+    Map<String, Object> product = aProduct();
+    return perform(
+        post("/api/invoices/{id}/correct", invoice)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                """
+                {"reason": "خطأ في السعر", "replacement": {"requestKey": "%s", "customerId": %s,
+                  "items": [{"productId": %s, "quantity": 1, "unitPrice": "%s"}]}}
+                """
+                    .formatted(key, customer, product.get("id"), product.get("price"))),
+        admin);
   }
 
   private void voidPayments() {
