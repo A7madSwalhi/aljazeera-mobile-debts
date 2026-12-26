@@ -288,7 +288,7 @@ it('shows the invoices, with the old debts apart from their number', async () =>
     'href',
     '/invoices/36',
   )
-  expect(screen.getByRole('link', { name: 'دين قديم 1012' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: '1012 دين قديم' })).toHaveAttribute(
     'href',
     '/invoices/12',
   )
