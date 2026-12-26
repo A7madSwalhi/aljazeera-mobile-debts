@@ -50,6 +50,16 @@ class InvoiceRulesTest {
     assertThat(InvoiceRules.checkTotal(new BigDecimal("1000000000"))).isPresent();
   }
 
+  /** BR-08, at both edges. */
+  @Test
+  void theFirstPaymentIsMoreThanZeroAndLessThanTheTotal() {
+    BigDecimal total = new BigDecimal("260");
+    assertThat(InvoiceRules.checkFirstPayment("0.001")).isEmpty();
+    assertThat(InvoiceRules.checkFirstPayment("0.000")).isPresent();
+    assertThat(InvoiceRules.checkFirstPayment(new BigDecimal("259.999"), total)).isEmpty();
+    assertThat(InvoiceRules.checkFirstPayment(new BigDecimal("260.000"), total)).isPresent();
+  }
+
   @Test
   void theDueDateIsOptionalAndNotBeforeTheInvoice() {
     assertThat(InvoiceRules.checkDueDate(null, TODAY)).isEmpty();

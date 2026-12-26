@@ -48,9 +48,14 @@ function SavedMessage({ invoice }: { invoice: SavedInvoice }) {
         <div className="flex flex-col items-start gap-4">
           <h2 className="text-[22px] text-ok">حُفظت الفاتورة {invoice.invoiceNo}</h2>
           <p className="text-lg wrap-anywhere">
-            أُضيف <Money amount={invoice.totalAmount} className="font-bold" /> إلى دين{' '}
+            أُضيف <Money amount={invoice.debtAmount} className="font-bold" /> إلى دين{' '}
             <bdi>{invoice.customerName}</bdi>.
           </p>
+          {invoice.receiptNo && (
+            <p className="text-lg">
+              حُفظت الدفعة الأولى بالإيصال <bdi dir="ltr">R-{invoice.receiptNo}</bdi>.
+            </p>
+          )}
           {canSeeDebtors && (
             <Link to="/" className={buttonClass('primary', 'hover:text-paper')}>
               قائمة المدينين

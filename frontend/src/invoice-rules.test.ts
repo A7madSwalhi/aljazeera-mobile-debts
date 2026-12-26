@@ -1,9 +1,12 @@
 import { expect, it } from 'vitest'
 import {
   checkDueDate,
+  checkFirstPayment,
   checkQuantity,
   checkTotal,
   checkUnitPrice,
+  debtAmount,
+  firstPaymentAmount,
   invoiceTotal,
   lineTotal,
   parseQuantity,
@@ -66,4 +69,36 @@ it('accepts a due date from the day of the invoice', () => {
   expect(checkDueDate('2026-12-25', '2026-12-26')).toBe(
     'تاريخ الاستحقاق لا يكون قبل تاريخ الفاتورة',
   )
+})
+
+const sale = [line('1', '250'), line('2', '5')]
+
+it.each([
+  ['', null, '260.000'],
+  [' ', null, '260.000'],
+  ['0.001', '0.001', '259.999'],
+  ['٦٠', '60.000', '200.000'],
+  ['259.999', '259.999', '0.001'],
+])('accepts the first payment "%s"', (typed, paid, debt) => {
+  expect(checkFirstPayment(typed, sale)).toBeUndefined()
+  expect(firstPaymentAmount(typed)).toBe(paid)
+  expect(debtAmount(typed, sale)).toBe(debt)
+})
+
+it.each(['0', '0.000', '-1', '1.0001', 'x'])('refuses the first payment "%s"', (typed) => {
+  expect(checkFirstPayment(typed, sale)).toBe('أدخل دفعة أولى صحيحة، أو اترك الحقل فارغًا')
+  expect(debtAmount(typed, sale)).toBeNull()
+})
+
+it('refuses a first payment of the total or more', () => {
+  for (const typed of ['260', '260.000', '260.001']) {
+    expect(checkFirstPayment(typed, sale)).toBe('الدفعة الأولى يجب أن تكون أقل من مجموع الفاتورة')
+    expect(debtAmount(typed, sale)).toBeNull()
+  }
+})
+
+it('leaves the mistake to the lines while there is no total', () => {
+  expect(checkFirstPayment('60', [])).toBeUndefined()
+  expect(checkFirstPayment('60', [line('', '5')])).toBeUndefined()
+  expect(debtAmount('60', [line('', '5')])).toBeNull()
 })
