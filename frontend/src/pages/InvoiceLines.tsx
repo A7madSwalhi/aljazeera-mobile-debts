@@ -31,7 +31,7 @@ export function InvoiceLines({ lines, errors, onEdit, onRemove }: InvoiceLinesPr
       rowHeader: true,
       className: 'tablet:w-[36%]',
       cell: ({ id, name }) => (
-        <div className="min-w-0 text-start wrap-anywhere">
+        <div className="min-w-0 text-start wrap-anywhere tablet:min-w-28">
           <bdi>{name}</bdi>
           {errors[id]?.productId && (
             <p data-problem tabIndex={-1} role="alert" className="text-base text-danger">
@@ -49,7 +49,7 @@ export function InvoiceLines({ lines, errors, onEdit, onRemove }: InvoiceLinesPr
           label={`كمية ${name}`}
           hideLabel
           kind="integer"
-          className={errors[id]?.quantity ? 'w-36' : 'w-20'}
+          className={errors[id]?.quantity ? 'w-28' : 'w-20'}
           value={quantity}
           error={errors[id]?.quantity}
           onChange={(value) => onEdit(id, { quantity: value })}
@@ -64,7 +64,7 @@ export function InvoiceLines({ lines, errors, onEdit, onRemove }: InvoiceLinesPr
           label={`سعر ${name}`}
           hideLabel
           kind="amount"
-          className={errors[id]?.unitPrice ? 'w-44' : 'w-28'}
+          className={errors[id]?.unitPrice ? 'w-36' : 'w-28'}
           value={unitPrice}
           error={errors[id]?.unitPrice}
           onChange={(value) => onEdit(id, { unitPrice: value })}
