@@ -67,6 +67,20 @@ public class Backup {
     this.createdAt = createdAt;
   }
 
+  void succeed(long sizeBytes) {
+    this.status = BackupStatus.DONE;
+    this.sizeBytes = sizeBytes;
+  }
+
+  /**
+   * @param error Arabic text for the ADMIN, without the text of an exception
+   */
+  void fail(String error) {
+    this.status = BackupStatus.FAILED;
+    this.sizeBytes = null;
+    this.error = error;
+  }
+
   public Long getId() {
     return id;
   }

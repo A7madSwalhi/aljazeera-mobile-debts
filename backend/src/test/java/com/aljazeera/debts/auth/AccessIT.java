@@ -100,6 +100,12 @@ class AccessIT {
       POST /api/payments/{id}/correct/preview PAYMENTS_EDIT
       GET  /api/payments/customers PAYMENTS_CREATE
       GET  /api/payments/customers/{id} PAYMENTS_CREATE
+      GET  /api/settings          ADMIN
+      PUT  /api/settings          ADMIN
+      GET  /api/backups           ADMIN
+      GET  /api/backups/status    ADMIN
+      POST /api/backups           ADMIN
+      GET  /api/backups/{id}/file ADMIN
       GET  /api/categories        PRODUCTS_VIEW
       POST /api/categories        PRODUCTS_CREATE
       PUT  /api/categories/{id}   PRODUCTS_EDIT
