@@ -33,6 +33,8 @@ async function answer(path: string): Promise<Response> {
     return Response.json({ items: [], page: 0, size: 20, total: 0, brands: [] })
   if (server.user && !server.user.mustChangePassword && path.startsWith('/api/customers?'))
     return Response.json({ items: [], page: 0, size: 20, total: 0 })
+  if (server.user && !server.user.mustChangePassword && path.startsWith('/api/audit-logs?'))
+    return Response.json({ items: [], page: 0, size: 20, total: 0 })
   if (server.user?.mustChangePassword && !openWithTemporary.includes(path))
     return Response.json(NEEDS_CHANGE, { status: 403 })
   switch (path) {
@@ -45,6 +47,7 @@ async function answer(path: string): Promise<Response> {
       return Response.json({ headerName: 'X-CSRF-TOKEN', token: 't' })
     case '/api/users':
     case '/api/categories':
+    case '/api/audit-logs/users':
       return Response.json([])
     case '/api/auth/logout':
       if (server.logout === 204) server.user = null
