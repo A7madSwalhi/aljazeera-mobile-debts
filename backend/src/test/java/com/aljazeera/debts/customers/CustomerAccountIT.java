@@ -1,6 +1,8 @@
 package com.aljazeera.debts.customers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -212,6 +214,11 @@ class CustomerAccountIT {
 
   @Test
   void bothSidesOfACorrectionNameEachOther() throws Exception {
+    // An invoice and a payment with the same id are not mixed up
+    for (String table : List.of("invoices", "payments")) {
+      jdbc.queryForObject(
+          "SELECT setval(pg_get_serial_sequence(?, 'id'), 1000000)", Long.class, table);
+    }
     long invoice = sell(null, "50", line(phone, 1, "250"));
     long first = id("SELECT max(id) FROM payments");
     CLOCK.now = NOW.plusSeconds(60);
@@ -230,6 +237,8 @@ class CustomerAccountIT {
         .andExpect(
             jsonPath(of.formatted(right, "PAYMENT") + "replaces.number")
                 .value(number("payments", first)))
+        .andExpect(
+            jsonPath(of.formatted(right, "PAYMENT") + "replacement").value(contains(nullValue())))
         .andExpect(
             jsonPath(of.formatted(wrong, "SALE") + "replacement.number")
                 .value(number("invoices", corrected)))
