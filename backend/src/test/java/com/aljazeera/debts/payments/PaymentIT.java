@@ -282,6 +282,152 @@ class PaymentIT {
     pay(admin, key, "70", "CASH", NO_DATE).andExpect(status().isCreated());
   }
 
+  // ---- chosen invoices (BR-19)
+
+  /** TC-27 */
+  @Test
+  void onlyTheChosenInvoiceIsPaid() throws Exception {
+    payFor("50", newer)
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.allocations.length()").value(1))
+        .andExpect(jsonPath("$.allocations[0].invoiceId").value(newer))
+        .andExpect(jsonPath("$.allocations[0].amount").value("50.000"))
+        .andExpect(jsonPath("$.customerBalance").value("100.000"));
+    assertThat(remaining(older)).isEqualTo("40.000");
+    assertThat(remaining(newer)).isEqualTo("60.000");
+  }
+
+  /** In whatever order they were chosen. The one between them was not. */
+  @Test
+  void theOldestOfTheChosenIsPaidFirst() throws Exception {
+    long between = insertInvoice(customer, "SALE", "2026-11-20", "30");
+    payFor("50", newer, older)
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.allocations.length()").value(2))
+        .andExpect(jsonPath("$.allocations[0].invoiceId").value(older))
+        .andExpect(jsonPath("$.allocations[0].amount").value("40.000"))
+        .andExpect(jsonPath("$.allocations[1].invoiceId").value(newer))
+        .andExpect(jsonPath("$.allocations[1].amount").value("10.000"));
+    assertThat(remaining(between)).isEqualTo("30.000");
+  }
+
+  /** TC-28: the customer owes 150.000. */
+  @Test
+  void moreThanWhatRemainsOnTheChosenIsRefused() throws Exception {
+    String message = "المبلغ أكبر من المتبقي على الفواتير المختارة، وهو 110.000 د.أ";
+    for (String amount : List.of("120", "110.001")) {
+      payFor(amount, newer)
+          .andExpect(status().isUnprocessableContent())
+          .andExpect(jsonPath("$.code").value("AMOUNT_EXCEEDS_BALANCE"))
+          .andExpect(jsonPath("$.errors", is(Map.of("amount", message))));
+    }
+    nothingIsSaved();
+    payFor("110", newer).andExpect(status().isCreated());
+    assertThat(remaining(newer)).isEqualTo("0.000");
+  }
+
+  @Test
+  void anInvoiceThatCannotBePaidIsRefusedEvenBesideAnOpenOne() throws Exception {
+    long voided = insertInvoice(customer, "SALE", "2026-11-01", "5");
+    voidInvoice(voided);
+    long paid = insertInvoice(customer, "OPENING_BALANCE", "2025-01-01", "5");
+    pay("5").andExpect(status().isCreated());
+    long stranger = insertCustomer("سارة حداد", true);
+    long ofAnother = insertInvoice(stranger, "SALE", "2026-01-01", "500");
+
+    String notOfThisCustomer = "إحدى الفواتير المختارة ليست لهذا الزبون. راجع اختيارك";
+    Map<Long, String> messages =
+        Map.of(
+            voided,
+            "الفاتورة %d ملغاة. راجع اختيارك".formatted(invoiceNo(voided)),
+            paid,
+            "الدين القديم %d مسدد. راجع اختيارك".formatted(invoiceNo(paid)),
+            ofAnother,
+            notOfThisCustomer,
+            ofAnother + 1000,
+            notOfThisCustomer);
+    for (Map.Entry<Long, String> wrong : messages.entrySet()) {
+      refused(payFor("1", newer, wrong.getKey()), Map.of("invoiceIds", wrong.getValue()));
+      refused(payFor("1", wrong.getKey()), Map.of("invoiceIds", wrong.getValue()));
+    }
+    refused(payFor("1"), Map.of("invoiceIds", "اختر فاتورة واحدة على الأقل"));
+    refused(payFor("1", newer, newer), Map.of("invoiceIds", "اختيرت الفاتورة نفسها أكثر من مرة"));
+    assertThat(count("payments")).isEqualTo(1);
+    assertThat(logs(admin)).isEqualTo(1);
+    assertThat(balance()).isEqualTo("150.000");
+  }
+
+  @Test
+  void aListWithANullIsMalformed() throws Exception {
+    send(chosen(key(), "5", "[null]"), admin)
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+  }
+
+  /** The refusals tell the number and the state of an invoice. */
+  @Test
+  void whoMayNotSeeInvoicesMayNotChooseThem() throws Exception {
+    send(chosen(key(), "5", "[%d]".formatted(newer)), cashier)
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+    nothingIsSaved();
+    CurrentUser reader = insertUser(Role.CUSTOM, "PAYMENTS:create", "INVOICES:view");
+    send(chosen(key(), "5", "[%d]".formatted(newer)), reader).andExpect(status().isCreated());
+  }
+
+  /** BR-16: the older invoice is not paid, so its day does not matter, and neither does its age. */
+  @Test
+  void onlyTheDaysOfTheChosenCount() throws Exception {
+    refused(
+        send(body(key(), "" + customer, "5", "CASH", "2026-11-30", "[%d]".formatted(newer)), admin),
+        Map.of(
+            "paidAt",
+            "تاريخ الدفعة قبل تاريخ الفاتورة %d، وهو 01/12/2026".formatted(invoiceNo(newer))));
+    send(body(key(), "" + customer, "5", "CASH", "2026-11-15", "[%d]".formatted(older)), admin)
+        .andExpect(status().isCreated());
+  }
+
+  /** The log keeps the choice too, also of an invoice that the amount did not reach. */
+  @Test
+  void theChoiceIsPartOfTheRequest() throws Exception {
+    String key = key();
+    String both = "[%d, %d]".formatted(newer, older);
+    String first = body(send(chosen(key, "30", both), admin), 201);
+    assertThat(
+            text(
+                """
+                SELECT string_agg(c->>'invoiceNo', ',' ORDER BY n)
+                FROM audit_logs, jsonb_array_elements(new_values->'chosenInvoices')
+                  WITH ORDINALITY AS x(c, n)
+                WHERE entity_type = 'PAYMENT' AND user_id = ?
+                """,
+                admin.id()))
+        .isEqualTo(invoiceNo(older) + "," + invoiceNo(newer));
+
+    // The same two in another order are the same choice
+    assertThat(body(send(chosen(key, "30", both), admin), 200)).isEqualTo(first);
+    String reversed = "[%d, %d]".formatted(older, newer);
+    assertThat(body(send(chosen(key, "30", reversed), admin), 200)).isEqualTo(first);
+    // All of these would have paid the same invoice
+    String receipt = "الإيصال R-" + only("receipt_no", "payments");
+    keyUsed(send(chosen(key, "30", "[%d]".formatted(older)), admin), receipt);
+    keyUsed(send(chosen(key, "30", "[%d]".formatted(newer)), admin), receipt);
+    keyUsed(pay(admin, key, "30", "CASH", NO_DATE), receipt);
+    assertThat(count("payments")).isEqualTo(1);
+  }
+
+  /** The chosen invoice is paid by now, and the lost answer still comes back. */
+  @Test
+  void aPaymentOfAllThatWasChosenComesBackToo() throws Exception {
+    String key = key();
+    String choice = "[%d]".formatted(newer);
+    String first = body(send(chosen(key, "110", choice), admin), 201);
+    assertThat(body(send(chosen(key, "110", choice), admin), 200)).isEqualTo(first);
+    String automatic = key();
+    pay(admin, automatic, "40", "CASH", NO_DATE).andExpect(status().isCreated());
+    keyUsed(send(chosen(automatic, "40", "[%d]".formatted(older)), admin), "بالإيصال");
+  }
+
   // ---- the day of the payment
 
   /** BR-15, BR-17 */
@@ -533,6 +679,52 @@ class PaymentIT {
     noVoidedInvoiceIsPaid();
   }
 
+  /** The rest of the debt could take the money, but it was not chosen. */
+  @Test
+  void ofAPaymentAndAVoidOfTheChosenInvoiceOneSucceeds() throws Exception {
+    for (int i = 0; i < 10; i++) {
+      long invoice = insertInvoice(customer, "SALE", TODAY, "30");
+      List<ResultActions> answers =
+          together(
+              () -> customers.findByIdForUpdate(customer),
+              List.of(() -> payFor("10", invoice), () -> voidThroughTheApi(invoice)));
+      List<Integer> codes = answers.stream().map(PaymentIT::code).toList();
+      assertThat(codes).isIn(List.of(201, 422), List.of(422, 200));
+      if (codes.getFirst() == 422) {
+        refused(
+            answers.getFirst(),
+            Map.of("invoiceIds", "الفاتورة %d ملغاة. راجع اختيارك".formatted(invoiceNo(invoice))));
+      }
+    }
+    assertThat(remaining(older)).isEqualTo("40.000");
+    assertThat(remaining(newer)).isEqualTo("110.000");
+    noVoidedInvoiceIsPaid();
+  }
+
+  /** The debt is enough for both of them, but the chosen invoice is not. */
+  @Test
+  void twoPaymentsOfAChosenInvoiceNeverExceedIt() throws Exception {
+    for (int i = 0; i < 10; i++) {
+      long invoice = insertInvoice(customer, "SALE", TODAY, "30");
+      List<ResultActions> answers =
+          together(
+              () -> customers.findByIdForUpdate(customer),
+              List.of(() -> payFor("20", invoice), () -> payFor("20", invoice)));
+      assertThat(answers.stream().map(PaymentIT::code)).containsExactlyInAnyOrder(201, 422);
+      assertThat(remaining(invoice)).isEqualTo("10.000");
+    }
+    // The whole of it was paid before the second one got the lock
+    long last = insertInvoice(customer, "SALE", TODAY, "30");
+    List<ResultActions> answers =
+        together(
+            () -> customers.findByIdForUpdate(customer),
+            List.of(() -> payFor("30", last), () -> payFor("30", last)));
+    refused(
+        answers.stream().filter(a -> code(a) == 422).findFirst().orElseThrow(),
+        Map.of("invoiceIds", "الفاتورة %d مسددة. راجع اختيارك".formatted(invoiceNo(last))));
+    assertThat(remaining(older)).isEqualTo("40.000");
+  }
+
   /** The replacement may be paid, the invoice that it corrects may not. */
   @Test
   void aPaymentAndACorrectionAtOnceLeaveNoPaymentOnTheWrongInvoice() throws Exception {
@@ -604,7 +796,10 @@ class PaymentIT {
       work.add(() -> code(pay(cashier, key, "3.333", "CLIQ", NO_DATE)));
       work.add(() -> code(sell(key(), "{\"amount\": \"1\", \"method\": \"CASH\"}")));
       // 204 here, to tell it from the 200 of a repeated payment
-      work.add(() -> code(voidThroughTheApi(invoice)) == 200 ? 204 : 422);
+      Callable<Integer> voiding = () -> code(voidThroughTheApi(invoice)) == 200 ? 204 : 422;
+      Callable<Integer> choosing = () -> code(payFor("2", invoice));
+      // Each of the two is first for half of the invoices
+      work.addAll(day % 2 == 0 ? List.of(choosing, voiding) : List.of(voiding, choosing));
     }
     List<Integer> answers = new ArrayList<>();
     try (ExecutorService threads = Executors.newFixedThreadPool(8)) {
@@ -638,10 +833,25 @@ class PaymentIT {
 
   private static String body(
       String key, String customer, String amount, String method, String day) {
+    return body(key, customer, amount, method, day, "null");
+  }
+
+  private static String body(
+      String key, String customer, String amount, String method, String day, String invoiceIds) {
     return """
-    {"requestKey": "%s", "customerId": %s, "amount": "%s", "method": "%s", "paidAt": %s}
+    {"requestKey": "%s", "customerId": %s, "amount": "%s", "method": "%s", "paidAt": %s,
+     "invoiceIds": %s}
     """
-        .formatted(key, customer, amount, method, day == null ? null : "\"" + day + "\"");
+        .formatted(
+            key, customer, amount, method, day == null ? null : "\"" + day + "\"", invoiceIds);
+  }
+
+  private String chosen(String key, String amount, String invoiceIds) {
+    return body(key, "" + customer, amount, "CASH", NO_DATE, invoiceIds);
+  }
+
+  private ResultActions payFor(String amount, Long... invoiceIds) throws Exception {
+    return send(chosen(key(), amount, List.of(invoiceIds).toString()), admin);
   }
 
   private ResultActions pay(String amount) throws Exception {
