@@ -40,8 +40,9 @@ export function LedgerTable<Row>({
     <div
       ref={scroller}
       className="relative overflow-x-auto"
-      // The keyboard can only scroll what it can focus
-      {...(scrolls && { tabIndex: 0, role: 'region', 'aria-label': caption })}
+      // The keyboard can only scroll what it can focus. Not a region: the section around it is one
+      // with the same name
+      {...(scrolls && { tabIndex: 0, role: 'group', 'aria-label': caption })}
     >
       <table role="table" aria-label={caption} className={`ledger ${className}`}>
         <thead role="rowgroup">

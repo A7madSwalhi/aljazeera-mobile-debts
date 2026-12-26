@@ -25,6 +25,8 @@ RUN apk add --no-cache tzdata postgresql18-client && adduser -D -u 10001 app && 
 ENV TZ=Asia/Amman JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70"
 WORKDIR /app
 COPY --from=backend /app.jar app.jar
+# إصلاحات Alpine الأمنية التي لم تصل بعد إلى الصورة الأساسية. بعد نسخ التطبيق، حتى لا تبقى في الـ cache مع كود جديد
+RUN apk upgrade --no-cache
 # docker compose exec app reset-admin <username>
 # docker compose exec app restore <file>
 COPY --chmod=755 backend/docker/reset-admin backend/docker/restore /usr/local/bin/

@@ -11,6 +11,18 @@ spring:
     jdbc:
       # V2__spring_session.sql creates the tables
       initialize-schema: never
+  jackson:
+    factory:
+      constraints:
+        read:
+          # Bytes of one request. The longest invoice is far below it. Without a limit a body fills
+          # the memory, also before the login
+          max-document-length: 1000000
+  mvc:
+    formcontent:
+      filter:
+        # The API takes no forms, and this filter reads a whole body before Spring Security
+        enabled: false
   servlet:
     multipart:
       # A photo is sent as the whole body, read by ProductImageController after the permission check
