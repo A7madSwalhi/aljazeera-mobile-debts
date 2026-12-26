@@ -177,7 +177,7 @@ const field = (label: string) => screen.getByLabelText(label)
 
 it('shows what remains, every invoice and payment, and the statement', async () => {
   await open({}, viewer)
-  expect(document.title).toBe('حساب محمد العلي | الجزيرة موبيل')
+  await waitFor(() => expect(document.title).toBe('حساب محمد العلي | الجزيرة موبيل'))
   expect(screen.getByText('079 000 0101')).toBeInTheDocument()
   expect(screen.getByText('المتبقي عليه').nextSibling).toHaveTextContent('150.000 د.أ')
   expect(screen.getByText('مجموع فواتيره').nextSibling).toHaveTextContent('385.000 د.أ')
@@ -444,6 +444,13 @@ it('opens the correction above the statement, and closes it with the old debt', 
   await click('تصحيح الإيصال R-2094')
   await click('إضافة دين قديم')
   expect(screen.queryByLabelText('سبب التصحيح')).not.toBeInTheDocument()
+})
+
+it('offers the correction of a past payment to an ADMIN only (BR-17)', async () => {
+  await open({}, custom(...ALL, 'PAYMENTS:edit'))
+  expect(button('تصحيح الإيصال R-2094')).toBeInTheDocument()
+  expect(button('إلغاء الإيصال R-2061')).toBeInTheDocument()
+  expect(button('تصحيح الإيصال R-2061')).not.toBeInTheDocument()
 })
 
 // ---- an old debt
