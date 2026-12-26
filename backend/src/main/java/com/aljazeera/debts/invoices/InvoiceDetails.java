@@ -14,6 +14,7 @@ import java.util.List;
  * @param items empty for an opening balance (BR-25)
  * @param payments oldest first, without the voided ones. Null if the user may not see payments
  * @param voided null for an invoice that counts
+ * @param replaces the voided invoice that this one corrects, or null
  */
 record InvoiceDetails(
     Long id,
@@ -31,15 +32,18 @@ record InvoiceDetails(
     BigDecimal discountTotal,
     List<Item> items,
     List<Receipt> payments,
-    Voided voided) {
+    Voided voided,
+    Reference replaces) {
 
   /**
+   * @param productId for the form of a correction
    * @param category of the product now. Null if the user may not see products
    * @param listPrice the original price at the time of sale. Null for an invoice of a past date
    * @param discount for one piece (BR-20). Null if it was not sold below the original price
    */
   record Item(
       Long id,
+      Long productId,
       String description,
       String category,
       int quantity,
@@ -66,7 +70,13 @@ record InvoiceDetails(
    * @param by the full name of the user
    * @param replacement null if it was voided without a correction
    */
-  record Voided(Instant at, String by, String reason, Replacement replacement) {}
+  record Voided(Instant at, String by, String reason, Reference replacement) {}
 
-  record Replacement(Long id, Long invoiceNo) {}
+  /** Another invoice, to open it. */
+  record Reference(Long id, Long invoiceNo) {
+
+    static Reference to(Invoice invoice) {
+      return new Reference(invoice.getId(), invoice.getInvoiceNo());
+    }
+  }
 }

@@ -41,9 +41,10 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Voiding an invoice (FR-11, UC-09) on a real PostgreSQL. AccessIT tries the permission. */
+/** Voiding and correcting an invoice (FR-11, FR-16, UC-09) on a real PostgreSQL. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
@@ -63,6 +64,9 @@ class InvoiceVoidIT {
 
   private CurrentUser owner;
   private long customer;
+  private long lastProduct;
+  private long phone;
+  private long card;
 
   static Clock clock() {
     return CLOCK;
@@ -85,6 +89,9 @@ class InvoiceVoidIT {
             "INSERT INTO customers (full_name, phone) VALUES ('محمد العلي', '0790000101')"
                 + " RETURNING id",
             Long.class);
+    lastProduct = jdbc.queryForObject("SELECT max(id) FROM products", Long.class);
+    phone = product("هاتف تجربة", "250");
+    card = product("بطاقة تجربة", "5");
   }
 
   @AfterEach
@@ -94,6 +101,7 @@ class InvoiceVoidIT {
     jdbc.update("DELETE FROM invoice_items");
     jdbc.update("DELETE FROM invoices");
     jdbc.update("DELETE FROM customers");
+    jdbc.update("DELETE FROM products WHERE id > ?", lastProduct);
   }
 
   // ---- voiding
@@ -102,7 +110,7 @@ class InvoiceVoidIT {
   @Test
   void aVoidedInvoiceStaysAndNoLongerCounts() throws Exception {
     long wrong = invoice("SALE", "259");
-    item(wrong);
+    item(wrong, card, "شاحن", "259", "300");
     invoice("SALE", "40.500");
     String row = content(wrong);
     List<Map<String, Object>> items = jdbc.queryForList("SELECT * FROM invoice_items");
@@ -121,29 +129,20 @@ class InvoiceVoidIT {
     assertThat(written.get("void_reason")).isEqualTo("سعر خاطئ");
     assertThat(balance()).isEqualTo("40.500");
 
-    Map<String, Object> log =
-        jdbc.queryForMap(
-            """
-            SELECT user_id, action, old_values = ?::jsonb AS old_ok, new_values = ?::jsonb AS new_ok,
-              old_values || new_values AS found
-            FROM audit_logs WHERE entity_type = 'INVOICE' AND entity_id = ?
-            """,
-            "{\"status\": \"UNPAID\", \"remaining\": \"259.000\", \"reason\": null}",
-            "{\"status\": \"VOIDED\", \"remaining\": null, \"reason\": \"سعر خاطئ\"}",
-            wrong);
-    assertThat(log.get("old_ok")).as("" + log.get("found")).isEqualTo(true);
-    assertThat(log.get("new_ok")).as("" + log.get("found")).isEqualTo(true);
-    assertThat(log.get("user_id")).isEqualTo(owner.id());
-    assertThat(log.get("action")).isEqualTo("VOID");
+    assertLog(
+        wrong,
+        "VOID",
+        "{\"status\": \"UNPAID\", \"remaining\": \"259.000\", \"reason\": null}",
+        "{\"status\": \"VOIDED\", \"remaining\": null, \"reason\": \"سعر خاطئ\"}");
   }
 
   @Test
   void theReasonIsRequired() throws Exception {
     long invoice = invoice("SALE", "90");
     for (String reason : new String[] {null, "", " \u200f\n "}) {
-      refusedReason(voidAs(owner, invoice, reason), "اكتب السبب");
+      refused(voidAs(owner, invoice, reason), Map.of("reason", "اكتب السبب"));
     }
-    refusedReason(voidAs(owner, invoice, "س".repeat(301)), "السبب 300 حرف على الأكثر");
+    refused(voidAs(owner, invoice, "س".repeat(301)), Map.of("reason", "السبب 300 حرف على الأكثر"));
     assertThat(isVoided(invoice)).isFalse();
 
     voidAs(owner, invoice, "س".repeat(300)).andExpect(status().isOk());
@@ -152,8 +151,8 @@ class InvoiceVoidIT {
   @Test
   void aBodyThatIsNotOursIsMalformed() throws Exception {
     long invoice = invoice("SALE", "90");
-    send(owner, invoice, "").andExpect(status().isBadRequest());
-    send(owner, invoice, "[]").andExpect(status().isBadRequest());
+    send(owner, invoice, "void", "").andExpect(status().isBadRequest());
+    send(owner, invoice, "void", "[]").andExpect(status().isBadRequest());
     assertThat(isVoided(invoice)).isFalse();
   }
 
@@ -202,10 +201,7 @@ class InvoiceVoidIT {
   void aVoidedInvoiceIsRefusedAndKeepsItsReason() throws Exception {
     long invoice = invoice("SALE", "90");
     voidAs(owner, invoice, "السبب الأول").andExpect(status().isOk());
-    voidAs(owner, invoice, "سبب آخر")
-        .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.code").value("INVOICE_ALREADY_VOIDED"))
-        .andExpect(jsonPath("$.detail").value("هذه الفاتورة ملغاة سابقًا."));
+    alreadyVoided(voidAs(owner, invoice, "سبب آخر"));
     assertThat(reason(invoice)).isEqualTo("السبب الأول");
     assertThat(logs(invoice)).isEqualTo(1);
   }
@@ -244,6 +240,270 @@ class InvoiceVoidIT {
     assertThat(isVoided(invoice)).isFalse();
   }
 
+  // ---- correcting
+
+  /** BR-10: the sale of today, once more with another price and quantity. */
+  @Test
+  void aCorrectionVoidsTheWrongInvoiceAndSavesTheRightOne() throws Exception {
+    long wrong = soldToday();
+    String row = content(wrong);
+    List<String> items = items(wrong);
+
+    correct(
+            owner,
+            wrong,
+            key(),
+            " سعر  خاطئ ",
+            "2027-01-25",
+            line(card, 3, "5"),
+            line(phone, 1, "240"))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.id").value(replacement(wrong)))
+        .andExpect(jsonPath("$.totalAmount").value("255.000"));
+
+    long right = replacement(wrong);
+    assertThat(content(wrong)).isEqualTo(row);
+    assertThat(items(wrong)).isEqualTo(items);
+    assertThat(reason(wrong)).isEqualTo("سعر خاطئ");
+    assertThat(
+            jdbc.queryForObject(
+                """
+                SELECT concat_ws('|', w.voided_by = ?, w.voided_at = r.created_at, r.type,
+                  r.customer_id = w.customer_id, r.invoice_date, r.due_date, r.total_amount,
+                  r.voided_at IS NULL)
+                FROM invoices r JOIN invoices w ON w.id = r.replaces_id WHERE r.id = ?
+                """,
+                String.class,
+                owner.id(),
+                right))
+        .isEqualTo("t|t|SALE|t|2026-12-26|2027-01-25|255.000|t");
+    assertThat(items(right))
+        .containsExactly("بطاقة تجربة|3|5.000|5.000", "هاتف تجربة|1|240.000|250.000");
+    assertThat(balance()).isEqualTo("255.000");
+  }
+
+  @Test
+  void theLogOfACorrectionHasBothSidesAndTheReason() throws Exception {
+    long wrong = soldToday();
+    correct(owner, wrong, key(), "سعر خاطئ", null, line(phone, 1, "240"))
+        .andExpect(status().isCreated());
+    long right = replacement(wrong);
+
+    // On the wrong invoice, and only what changed
+    assertLog(
+        wrong,
+        "CORRECT",
+        """
+        {"totalAmount": "250.000", "replacementId": null, "replacementNo": null, "reason": null,
+         "items": [{"productId": %d, "description": "هاتف تجربة", "quantity": 1,
+           "unitPrice": "250.000", "listPrice": "250.000", "lineTotal": "250.000"}]}
+        """
+            .formatted(phone),
+        """
+        {"totalAmount": "240.000", "replacementId": %d, "replacementNo": %d, "reason": "سعر خاطئ",
+         "items": [{"productId": %d, "description": "هاتف تجربة", "quantity": 1,
+           "unitPrice": "240.000", "listPrice": "250.000", "lineTotal": "240.000"}]}
+        """
+            .formatted(right, number(right), phone));
+    assertLog(
+        right,
+        "CREATE",
+        null,
+        """
+        {"invoiceNo": %d, "type": "SALE", "customerId": %d, "customerName": "محمد العلي",
+         "invoiceDate": "2026-12-26", "totalAmount": "240.000",
+         "replacesId": %d, "replacesNo": %d,
+         "items": [{"productId": %d, "description": "هاتف تجربة", "quantity": 1,
+           "unitPrice": "240.000", "listPrice": "250.000", "lineTotal": "240.000"}]}
+        """
+            .formatted(number(right), customer, wrong, number(wrong), phone));
+  }
+
+  /** BR-15: the day of the sale stays, and with it what the products were on that day. */
+  @Test
+  void aCorrectionOfAnOldSaleKeepsItsDay() throws Exception {
+    long wrong = invoice("SALE", "259");
+    item(wrong, card, "الاسم القديم", "259", "300");
+    correct(owner, wrong, key(), "خطأ", "2026-11-30", line(card, 1, "200"))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(
+            jsonPath(
+                "$.errors", is(Map.of("dueDate", "تاريخ الاستحقاق لا يكون قبل تاريخ الفاتورة"))));
+
+    correct(owner, wrong, key(), "خطأ", "2026-12-01", line(card, 1, "200"), line(phone, 1, "9"))
+        .andExpect(status().isCreated());
+
+    long right = replacement(wrong);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT invoice_date || '|' || created_at::date FROM invoices WHERE id = ?",
+                String.class,
+                right))
+        .isEqualTo("2026-12-01|2026-12-26");
+    // The price of the phone on that day is not known
+    assertThat(items(right))
+        .containsExactly("الاسم القديم|1|200.000|300.000", "هاتف تجربة|1|9.000|null");
+  }
+
+  /** BR-17 */
+  @Test
+  void onlyAnAdminCorrectsASaleOfAnotherDay() throws Exception {
+    CurrentUser clerk = custom("INVOICES:view", "INVOICES:edit");
+    long today = soldToday();
+    long old = invoice("SALE", "259");
+    correct(clerk, old, key(), "خطأ", null, line(card, 1, "5"))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("ACCESS_DENIED"))
+        .andExpect(
+            jsonPath("$.detail").value("تصحيح فاتورة بتاريخ سابق لمن لديه صلاحية كاملة فقط."));
+    assertUntouched(old);
+
+    correct(clerk, today, key(), "خطأ", null, line(card, 1, "5")).andExpect(status().isCreated());
+  }
+
+  @Test
+  void aCorrectionIsRefusedAsAVoidIs() throws Exception {
+    long paid = soldToday();
+    pay(paid, "20");
+    correct(owner, paid, key(), "خطأ", null, line(card, 1, "5"))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("INVOICE_HAS_PAYMENTS"))
+        .andExpect(
+            jsonPath("$.detail")
+                .value(
+                    "لا يمكن تصحيح الفاتورة لأن عليها دفعات. ألغِ دفعاتها أولًا من حساب الزبون."))
+        .andExpect(jsonPath("$.data.payments[0].amount").value("20.000"));
+    assertUntouched(paid);
+    correct(custom("INVOICES:view", "INVOICES:edit"), paid, key(), "خطأ", null, line(card, 1, "5"))
+        .andExpect(jsonPath("$.code").value("INVOICE_HAS_PAYMENTS"))
+        .andExpect(jsonPath("$.data").doesNotExist());
+
+    long voided = soldToday();
+    voidAs(owner, voided, "السبب الأول").andExpect(status().isOk());
+    alreadyVoided(correct(owner, voided, key(), "خطأ", null, line(card, 1, "5")));
+
+    long corrected = soldToday();
+    correct(owner, corrected, key(), "خطأ", null, line(card, 1, "5"))
+        .andExpect(status().isCreated());
+    alreadyVoided(correct(owner, corrected, key(), "خطأ", null, line(card, 2, "5")));
+    alreadyVoided(voidAs(owner, corrected, "خطأ"));
+
+    correct(owner, Long.MAX_VALUE, key(), "خطأ", null, line(card, 1, "5"))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("INVOICE_NOT_FOUND"));
+  }
+
+  @Test
+  void anOldDebtIsNotCorrectedHere() throws Exception {
+    long debt = invoice("OPENING_BALANCE", "40");
+    correct(owner, debt, key(), "خطأ", null, line(card, 1, "5"))
+        .andExpect(status().isUnprocessableContent())
+        .andExpect(jsonPath("$.code").value("OPENING_BALANCE_NOT_CORRECTABLE"));
+    assertUntouched(debt);
+  }
+
+  @Test
+  void aWrongReplacementChangesNothing() throws Exception {
+    long wrong = soldToday();
+    long other =
+        jdbc.queryForObject(
+            "INSERT INTO customers (full_name, phone) VALUES ('سارة', '0790000102') RETURNING id",
+            Long.class);
+    refused(
+        correctFor(other, owner, wrong, key(), " ", null, line(card, 1, "5")),
+        Map.of(
+            "reason", "اكتب السبب",
+            "customerId",
+                "لا يتغير الزبون في التصحيح. ألغِ الفاتورة وسجّل فاتورة جديدة للزبون الصحيح"));
+    refused(correct(owner, wrong, key(), "خطأ", null), Map.of("items", "أضف سلعة واحدة على الأقل"));
+    // BR-13, even for a product that was on the wrong invoice
+    jdbc.update("UPDATE products SET is_active = false WHERE id = ?", phone);
+    refused(
+        correct(owner, wrong, key(), "خطأ", null, line(phone, 1, "240")),
+        Map.of("items[0].productId", "هذه السلعة موقوفة. أزلها من الفاتورة"));
+    for (String body :
+        List.of("{\"reason\": \"خطأ\"}", "{\"reason\": \"خطأ\", \"replacement\": {}}")) {
+      send(owner, wrong, "correct", body)
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    }
+    assertUntouched(wrong);
+  }
+
+  /** The owner's decision: a stopped customer gets a debt only if it is from before today. */
+  @Test
+  void aStoppedCustomerGetsOnlyAReplacementOfAnotherDay() throws Exception {
+    long today = soldToday();
+    long old = invoice("SALE", "259");
+    jdbc.update("UPDATE customers SET is_active = false WHERE id = ?", customer);
+    refused(
+        correct(owner, today, key(), "خطأ", null, line(card, 1, "5")),
+        Map.of("customerId", "هذا الزبون موقوف. فعّله أو اختر زبونًا آخر"));
+    assertUntouched(today);
+    correct(owner, old, key(), "خطأ", null, line(card, 1, "5")).andExpect(status().isCreated());
+  }
+
+  /** TC-16 for invoices: the replacement is saved already when its log fails. */
+  @Test
+  void aFailureInTheMiddleKeepsTheWrongInvoice() throws Exception {
+    for (String step : List.of("CREATE", "CORRECT")) {
+      long wrong = soldToday();
+      String key = key();
+      jdbc.execute(
+          "ALTER TABLE audit_logs ADD CONSTRAINT no_logs CHECK (action <> '%s') NOT VALID"
+              .formatted(step));
+      try {
+        assertThat(
+                catchThrowable(() -> correct(owner, wrong, key, "خطأ", null, line(card, 1, "5"))))
+            .isNotNull();
+      } finally {
+        jdbc.execute("ALTER TABLE audit_logs DROP CONSTRAINT no_logs");
+      }
+      assertUntouched(wrong);
+      // The key stays free
+      correct(owner, wrong, key, "خطأ", null, line(card, 1, "5")).andExpect(status().isCreated());
+    }
+  }
+
+  // ---- the same key again
+
+  /** NFR-08, also after midnight, when it could not be saved any more. */
+  @Test
+  void theSameCorrectionAgainReturnsTheFirstReplacement() throws Exception {
+    CurrentUser clerk = custom("INVOICES:view", "INVOICES:edit");
+    long wrong = soldToday();
+    String key = key();
+    String first = body(correct(clerk, wrong, key, "خطأ", null, line(card, 1, "5")), 201);
+    CLOCK.now = NOW.plus(Duration.ofDays(1));
+    jdbc.update("UPDATE products SET is_active = false WHERE id = ?", card);
+
+    assertThat(body(correct(clerk, wrong, key, " خطأ ", null, line(card, 1, "5.000")), 200))
+        .isEqualTo(first);
+    assertThat(count("invoices")).isEqualTo(2);
+    assertThat(logs(wrong)).isEqualTo(1);
+  }
+
+  @Test
+  void theSameKeyForAnythingElseIsRefused() throws Exception {
+    long wrong = soldToday();
+    long second = soldToday();
+    String key = key();
+    String line = line(card, 1, "5");
+    correct(owner, wrong, key, "خطأ", null, line).andExpect(status().isCreated());
+
+    keyUsed(correct(owner, wrong, key, "سبب آخر", null, line));
+    keyUsed(correct(owner, wrong, key, "خطأ", null, line(card, 2, "5")));
+    keyUsed(correct(owner, second, key, "خطأ", null, line));
+    // The same content as a new sale was never saved
+    keyUsed(create(key, line));
+    assertUntouched(second);
+
+    String sale = key();
+    create(sale, line).andExpect(status().isCreated());
+    keyUsed(correct(owner, second, sale, "خطأ", null, line));
+    assertUntouched(second);
+  }
+
   // ---- at the same moment
 
   @Test
@@ -271,14 +531,83 @@ class InvoiceVoidIT {
                   () -> payUnderTheLock(invoice, "20"), () -> code(voidAs(owner, invoice, "خطأ"))));
       assertThat(answers).isIn(List.of(PAID, 422), List.of(NOT_PAID, 200));
     }
+    assertThat(paymentsOnVoided()).isZero();
+  }
+
+  @Test
+  void theSameCorrectionManyTimesAtOnceGivesOneReplacement() throws Exception {
+    long wrong = soldToday();
+    String key = key();
+    Callable<Integer> request =
+        () ->
+            code(
+                correct(owner, wrong, key, "خطأ", null, line(card, 1, "5"), line(phone, 1, "250")));
     assertThat(
-            jdbc.queryForObject(
-                """
-                SELECT count(*) FROM payment_allocations a JOIN invoices i ON i.id = a.invoice_id
-                WHERE i.voided_at IS NOT NULL
-                """,
-                Long.class))
-        .isZero();
+            together(
+                () -> customers.findByIdForUpdate(customer),
+                List.of(request, request, request, request)))
+        .containsExactlyInAnyOrder(201, 200, 200, 200);
+    assertThat(count("invoices")).isEqualTo(2);
+    assertThat(logs(wrong)).isEqualTo(1);
+  }
+
+  @Test
+  void onlyOneOfAVoidAndTwoCorrectionsWins() throws Exception {
+    for (int i = 0; i < 10; i++) {
+      long wrong = soldToday();
+      List<Integer> answers =
+          together(
+              () -> customers.findByIdForUpdate(customer),
+              List.of(
+                  () -> code(voidAs(owner, wrong, "إلغاء")),
+                  () -> code(correct(owner, wrong, key(), "الأول", null, line(card, 1, "5"))),
+                  () -> code(correct(owner, wrong, key(), "الثاني", null, line(card, 2, "5")))));
+      assertThat(answers.stream().filter(code -> code == 409)).hasSize(2);
+      assertThat(answers).containsAnyOf(200, 201);
+      assertThat(logs(wrong)).isEqualTo(1);
+    }
+  }
+
+  @Test
+  void aPaymentAndACorrectionAtOnceNeverBothSucceed() throws Exception {
+    for (int i = 0; i < 10; i++) {
+      long wrong = soldToday();
+      List<Integer> answers =
+          together(
+              () -> customers.findByIdForUpdate(customer),
+              List.of(
+                  () -> payUnderTheLock(wrong, "20"),
+                  () -> code(correct(owner, wrong, key(), "خطأ", null, line(card, 1, "5")))));
+      assertThat(answers).isIn(List.of(PAID, 422), List.of(NOT_PAID, 201));
+    }
+    assertThat(paymentsOnVoided()).isZero();
+  }
+
+  /** Every operation at once, many times. A deadlock would answer with a 500. */
+  @Test
+  void salesCorrectionsAndVoidsNeverBlockEachOther() throws Exception {
+    List<Callable<Integer>> work = new ArrayList<>();
+    for (int i = 0; i < 20; i++) {
+      long wrong = soldToday();
+      boolean active = i % 2 == 0;
+      work.add(() -> code(create(key(), line(phone, 1, "250"), line(card, 1, "5"))));
+      work.add(() ->
+          code(
+              correct(
+                  owner, wrong, key(), "خطأ", null, line(card, 1, "5"), line(phone, 1, "250"))));
+      work.add(() -> code(voidAs(owner, wrong, "خطأ")));
+      work.add(() -> payUnderTheLock(wrong, "20"));
+      work.add(
+          () -> jdbc.update("UPDATE products SET is_active = ? WHERE id = ?", active, card) + 200);
+    }
+    List<Integer> answers = new ArrayList<>();
+    try (ExecutorService threads = Executors.newFixedThreadPool(8)) {
+      for (Future<Integer> answer : threads.invokeAll(work, 60, TimeUnit.SECONDS)) {
+        answers.add(answer.get());
+      }
+    }
+    assertThat(answers).allSatisfy(answer -> assertThat(answer).isIn(NOT_PAID, 200, 201, 409, 422));
+    assertThat(paymentsOnVoided()).isZero();
   }
 
   /**
@@ -314,20 +643,69 @@ class InvoiceVoidIT {
     });
   }
 
-  private static CurrentUser custom(String... permissions) {
-    return new CurrentUser(1L, "clerk", "موظف", Role.CUSTOM, false, List.of(permissions));
+  private CurrentUser custom(String... permissions) {
+    return new CurrentUser(owner.id(), "clerk", "موظف", Role.CUSTOM, false, List.of(permissions));
   }
 
   private ResultActions voidAs(CurrentUser user, long invoice, String reason) throws Exception {
     return send(
         user,
         invoice,
+        "void",
         reason == null ? "{}" : "{\"reason\": \"%s\"}".formatted(reason.replace("\n", "\\n")));
   }
 
-  private ResultActions send(CurrentUser user, long invoice, String body) throws Exception {
+  private ResultActions correct(
+      CurrentUser user, long invoice, String key, String reason, String dueDate, String... lines)
+      throws Exception {
+    return correctFor(customer, user, invoice, key, reason, dueDate, lines);
+  }
+
+  private ResultActions correctFor(
+      long buyer,
+      CurrentUser user,
+      long invoice,
+      String key,
+      String reason,
+      String dueDate,
+      String... lines)
+      throws Exception {
+    return send(
+        user,
+        invoice,
+        "correct",
+        "{\"reason\": \"%s\", \"replacement\": %s}"
+            .formatted(reason, sale(buyer, key, dueDate, lines)));
+  }
+
+  private ResultActions create(String key, String... lines) throws Exception {
+    return perform(owner, post("/api/invoices"), sale(customer, key, null, lines));
+  }
+
+  private static String sale(long buyer, String key, String dueDate, String... lines) {
+    return "{\"requestKey\": \"%s\", \"customerId\": %d, \"dueDate\": %s, \"items\": [%s]}"
+        .formatted(
+            key, buyer, dueDate == null ? null : "\"" + dueDate + "\"", String.join(",", lines));
+  }
+
+  private static String line(long product, int quantity, String price) {
+    return "{\"productId\": %d, \"quantity\": %d, \"unitPrice\": \"%s\"}"
+        .formatted(product, quantity, price);
+  }
+
+  private static String key() {
+    return UUID.randomUUID().toString();
+  }
+
+  private ResultActions send(CurrentUser user, long invoice, String operation, String body)
+      throws Exception {
+    return perform(user, post("/api/invoices/{id}/{operation}", invoice, operation), body);
+  }
+
+  private ResultActions perform(
+      CurrentUser user, MockHttpServletRequestBuilder request, String body) throws Exception {
     return mvc.perform(
-        post("/api/invoices/{id}/void", invoice)
+        request
             .with(csrf())
             .with(
                 authentication(
@@ -336,11 +714,26 @@ class InvoiceVoidIT {
             .content(body));
   }
 
-  private static void refusedReason(ResultActions answer, String message) throws Exception {
+  private static void refused(ResultActions answer, Map<String, String> errors) throws Exception {
     answer
         .andExpect(status().isUnprocessableContent())
         .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
-        .andExpect(jsonPath("$.errors", is(Map.of("reason", message))));
+        .andExpect(jsonPath("$.errors", is(errors)));
+  }
+
+  private static void alreadyVoided(ResultActions answer) throws Exception {
+    answer
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("INVOICE_ALREADY_VOIDED"))
+        .andExpect(jsonPath("$.detail").value("هذه الفاتورة ملغاة سابقًا."));
+  }
+
+  private static void keyUsed(ResultActions answer) throws Exception {
+    answer.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REQUEST_KEY_USED"));
+  }
+
+  private static String body(ResultActions answer, int status) throws Exception {
+    return answer.andExpect(status().is(status)).andReturn().getResponse().getContentAsString();
   }
 
   private static int code(ResultActions answer) {
@@ -361,14 +754,100 @@ class InvoiceVoidIT {
         owner.id());
   }
 
-  private void item(long invoice) {
+  /** One phone for its price, sold a moment ago. */
+  private long soldToday() {
+    long invoice = invoice("SALE", "250");
+    jdbc.update("UPDATE invoices SET invoice_date = '2026-12-26' WHERE id = ?", invoice);
+    item(invoice, phone, "هاتف تجربة", "250", "250");
+    return invoice;
+  }
+
+  private void item(long invoice, long product, String name, String price, String original) {
     jdbc.update(
         """
         INSERT INTO invoice_items (invoice_id, product_id, description, quantity, unit_price,
           list_price, line_total)
-        SELECT ?, min(id), 'شاحن', 1, 259, 300, 259 FROM products
+        VALUES (?, ?, ?, 1, ?::numeric, ?::numeric, ?::numeric)
         """,
-        invoice);
+        invoice,
+        product,
+        name,
+        price,
+        original,
+        price);
+  }
+
+  private long product(String name, String price) {
+    return jdbc.queryForObject(
+        """
+        INSERT INTO products (category_id, name, default_price)
+        SELECT id, ?, ?::numeric FROM categories WHERE NOT is_card ORDER BY id LIMIT 1
+        RETURNING id
+        """,
+        Long.class,
+        name,
+        price);
+  }
+
+  private List<String> items(long invoice) {
+    return jdbc
+        .queryForList(
+            """
+            SELECT description, quantity, unit_price, list_price FROM invoice_items
+            WHERE invoice_id = ? ORDER BY id
+            """,
+            invoice)
+        .stream()
+        .map(row -> row.values().stream().map(String::valueOf).collect(Collectors.joining("|")))
+        .toList();
+  }
+
+  private long replacement(long wrong) {
+    return jdbc.queryForObject("SELECT id FROM invoices WHERE replaces_id = ?", Long.class, wrong);
+  }
+
+  private long number(long invoice) {
+    return jdbc.queryForObject("SELECT invoice_no FROM invoices WHERE id = ?", Long.class, invoice);
+  }
+
+  private long count(String table) {
+    return jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class);
+  }
+
+  private long paymentsOnVoided() {
+    return jdbc.queryForObject(
+        """
+        SELECT count(*) FROM payment_allocations a JOIN invoices i ON i.id = a.invoice_id
+        WHERE i.voided_at IS NOT NULL
+        """,
+        Long.class);
+  }
+
+  /** Not voided, not replaced and not in the log. */
+  private void assertUntouched(long invoice) {
+    assertThat(isVoided(invoice)).isFalse();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM invoices WHERE replaces_id = ?", Long.class, invoice))
+        .isZero();
+    assertThat(logs(invoice)).isZero();
+  }
+
+  private void assertLog(long invoice, String action, String before, String after) {
+    Map<String, Object> log =
+        jdbc.queryForMap(
+            """
+            SELECT user_id, action, old_values IS NOT DISTINCT FROM ?::jsonb AS old_ok,
+              new_values = ?::jsonb AS new_ok, concat(old_values, new_values) AS found
+            FROM audit_logs WHERE entity_type = 'INVOICE' AND entity_id = ?
+            """,
+            before,
+            after,
+            invoice);
+    assertThat(log.get("old_ok")).as("" + log.get("found")).isEqualTo(true);
+    assertThat(log.get("new_ok")).as("" + log.get("found")).isEqualTo(true);
+    assertThat(log.get("user_id")).isEqualTo(owner.id());
+    assertThat(log.get("action")).isEqualTo(action);
   }
 
   private long pay(long invoice, String amount) {
