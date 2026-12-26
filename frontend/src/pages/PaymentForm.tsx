@@ -167,7 +167,7 @@ export function PaymentForm({
   }
 
   const after = (
-    <div className="flex flex-wrap items-center justify-between gap-3 border border-line px-4 py-3.5">
+    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
       <span className="font-semibold">الرصيد بعد الدفعة</span>
       <Money
         amount={hasNoneChosen ? remaining : balanceAfter(amount, remaining, payable)}
@@ -231,11 +231,12 @@ export function PaymentForm({
               shares={distribute(amount, chosen ?? invoices)}
               error={errors.invoiceIds}
               onChange={choose}
-            />
-            {after}
+            >
+              {after}
+            </PaymentInvoices>
           </div>
         ) : (
-          after
+          <div className="border border-line">{after}</div>
         )}
         {failure && <SaveFailure error={failure} onRestart={onRestart} />}
         <Button type="submit" busy={busy} className="min-h-13! text-lg!">

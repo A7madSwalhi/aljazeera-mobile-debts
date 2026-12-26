@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, type ReactNode } from 'react'
 import { Checkbox } from '../components/Checkbox.tsx'
 import { Money } from '../components/Money.tsx'
 import { RadioGroup } from '../components/RadioGroup.tsx'
@@ -15,6 +15,8 @@ type PaymentInvoicesProps = {
   shares: Map<number, string>
   error?: string
   onChange: (chosenIds: number[] | null) => void
+  /** The last row of the box. */
+  children: ReactNode
 }
 
 /** Which invoices the payment goes to (BR-19), and how much each of them gets. */
@@ -24,6 +26,7 @@ export function PaymentInvoices({
   shares,
   error,
   onChange,
+  children,
 }: PaymentInvoicesProps) {
   const errorId = useId()
 
@@ -45,33 +48,36 @@ export function PaymentInvoices({
           {error}
         </p>
       )}
-      <ul className="border border-b-0 border-line">
-        {invoices.map((invoice) => (
-          <li
-            key={invoice.id}
-            className="flex flex-wrap items-center justify-between gap-x-3.5 gap-y-1 border-b border-line px-4 py-2.5"
-          >
-            {chosenIds ? (
-              <Checkbox
-                className="gap-6! ps-2.5"
-                label={<Description invoice={invoice} />}
-                checked={chosenIds.includes(invoice.id)}
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? errorId : undefined}
-                onChange={(isChosen) => toggle(invoice.id, isChosen)}
-              />
-            ) : (
-              <Description invoice={invoice} />
-            )}
-            {shares.has(invoice.id) && (
-              <span className="text-ok">
-                <span className="sr-only">يُدفع منها </span>
-                <Money amount={shares.get(invoice.id)!} className="font-bold" />
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
+      <div className="border border-line">
+        <ul>
+          {invoices.map((invoice) => (
+            <li
+              key={invoice.id}
+              className="flex flex-wrap items-center justify-between gap-x-3.5 gap-y-1 border-b border-line px-4 py-2.5"
+            >
+              {chosenIds ? (
+                <Checkbox
+                  className="gap-6! ps-2.5"
+                  label={<Description invoice={invoice} />}
+                  checked={chosenIds.includes(invoice.id)}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={error ? errorId : undefined}
+                  onChange={(isChosen) => toggle(invoice.id, isChosen)}
+                />
+              ) : (
+                <Description invoice={invoice} />
+              )}
+              {shares.has(invoice.id) && (
+                <span className="text-ok">
+                  <span className="sr-only">يُدفع منها </span>
+                  <Money amount={shares.get(invoice.id)!} className="font-bold" />
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+        {children}
+      </div>
     </>
   )
 }
