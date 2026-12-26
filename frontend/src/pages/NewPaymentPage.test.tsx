@@ -108,7 +108,7 @@ const save = () => click('حفظ الدفعة')
 const setDate = (date: string) => fireEvent.change(field(DATE), { target: { value: date } })
 const after = () => screen.getByText('الرصيد بعد الدفعة').parentElement
 /** Beside the title: the name and what remains. */
-const customerLine = () => screen.getByText('محمد العلي', { selector: 'bdi' }).parentElement
+const customerLine = () => screen.getAllByText('محمد العلي', { selector: 'bdi' })[0].parentElement
 const KEY = expect.stringMatching(/^[\da-f-]{36}$/)
 
 // ---- saving
