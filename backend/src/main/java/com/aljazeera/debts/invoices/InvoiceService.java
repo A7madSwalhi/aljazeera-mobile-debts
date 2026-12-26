@@ -10,6 +10,11 @@ import com.aljazeera.debts.common.FieldErrors;
 import com.aljazeera.debts.common.TypedAmount;
 import com.aljazeera.debts.customers.Customer;
 import com.aljazeera.debts.customers.CustomerRepository;
+import com.aljazeera.debts.payments.Payment;
+import com.aljazeera.debts.payments.PaymentMethod;
+import com.aljazeera.debts.payments.PaymentRecorder;
+import com.aljazeera.debts.payments.PaymentRecorder.Share;
+import com.aljazeera.debts.payments.PaymentRepository;
 import com.aljazeera.debts.products.Product;
 import com.aljazeera.debts.products.ProductRepository;
 import com.aljazeera.debts.users.User;
@@ -32,15 +37,34 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Selling on credit (UC-04). Everything is saved in one transaction or nothing is (NFR-02). It
  * locks the customer, then the request key, then the products by their number, always in this
- * order, so that two sales never wait for each other.
+ * order, so that two sales never wait for each other. A first payment (FR-05) is part of the same
+ * transaction, and its request key is the key of the invoice.
  */
 @Service
 class InvoiceService {
 
+  private static final String FIRST_PAYMENT = "firstPayment.amount";
+
   /**
    * @param isNew false when an earlier request with the same key saved it
    */
-  record Saved(Invoice invoice, boolean isNew) {}
+  record Saved(Invoice invoice, Optional<Payment> firstPayment, boolean isNew) {}
+
+  /** A request whose text was checked. */
+  private record Typed(List<Line> lines, Optional<Paid> firstPayment) {
+
+    BigDecimal total() {
+      return lines.stream().map(Line::total).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+  }
+
+  /** The first payment. */
+  private record Paid(BigDecimal amount, PaymentMethod method) {
+
+    boolean isSavedAs(Payment payment) {
+      return payment.getAmount().compareTo(amount) == 0 && payment.getMethod() == method;
+    }
+  }
 
   /** A line whose text was checked. */
   private record Line(Long productId, int quantity, BigDecimal unitPrice) {
@@ -60,6 +84,8 @@ class InvoiceService {
   private final InvoiceItemRepository items;
   private final CustomerRepository customers;
   private final ProductRepository products;
+  private final PaymentRepository payments;
+  private final PaymentRecorder paymentRecorder;
   private final AuditService auditService;
   private final EntityManager entityManager;
   private final Clock clock;
@@ -69,6 +95,8 @@ class InvoiceService {
       InvoiceItemRepository items,
       CustomerRepository customers,
       ProductRepository products,
+      PaymentRepository payments,
+      PaymentRecorder paymentRecorder,
       AuditService auditService,
       EntityManager entityManager,
       Clock clock) {
@@ -76,6 +104,8 @@ class InvoiceService {
     this.items = items;
     this.customers = customers;
     this.products = products;
+    this.payments = payments;
+    this.paymentRecorder = paymentRecorder;
     this.auditService = auditService;
     this.entityManager = entityManager;
     this.clock = clock;
@@ -83,12 +113,13 @@ class InvoiceService {
 
   @Transactional
   Saved create(Long actorId, InvoiceRequest request) {
-    List<Line> lines = checkTyped(request);
+    Typed typed = checkTyped(request);
+    List<Line> lines = typed.lines();
     Optional<Customer> customer = customers.findByIdForUpdate(request.customerId());
     Optional<Invoice> earlier = findEarlier(request.requestKey());
     // Before the checks below: what was allowed then may be stopped or past by now
     if (earlier.isPresent()) {
-      return new Saved(sameOrRefuse(earlier.get(), actorId, request, lines), false);
+      return sameOrRefuse(earlier.get(), actorId, request, typed);
     }
     // One moment for both, or they could fall on two days around midnight
     Instant now = clock.instant();
@@ -103,7 +134,7 @@ class InvoiceService {
                 InvoiceType.SALE,
                 today,
                 request.dueDate(),
-                total(lines),
+                typed.total(),
                 null,
                 entityManager.getReference(User.class, actorId),
                 now,
@@ -117,7 +148,8 @@ class InvoiceService {
         invoice.getId(),
         AuditValues.none(),
         describe(invoice, saved));
-    return new Saved(invoice, true);
+    Optional<Payment> firstPayment = typed.firstPayment().map(paid -> savePayment(invoice, paid));
+    return new Saved(invoice, firstPayment, true);
   }
 
   // ---- the same request again
@@ -129,13 +161,15 @@ class InvoiceService {
   }
 
   /** The key alone is not enough: other content was never saved, and must not look saved. */
-  private Invoice sameOrRefuse(
-      Invoice earlier, Long actorId, InvoiceRequest request, List<Line> lines) {
+  private Saved sameOrRefuse(Invoice earlier, Long actorId, InvoiceRequest request, Typed typed) {
+    // By the key and not by the invoice, which may have other payments by now
+    Optional<Payment> firstPayment = payments.findByRequestKey(earlier.getRequestKey());
     if (earlier.getCreatedBy().getId().equals(actorId)
         && earlier.getCustomer().getId().equals(request.customerId())
         && Objects.equals(earlier.getDueDate(), request.dueDate())
-        && areSavedAs(lines, items.findByInvoiceIdOrderById(earlier.getId()))) {
-      return earlier;
+        && areSavedAs(typed.lines(), items.findByInvoiceIdOrderById(earlier.getId()))
+        && isSavedAs(typed.firstPayment(), firstPayment)) {
+      return new Saved(earlier, firstPayment, false);
     }
     throw new ApiException(
         HttpStatus.CONFLICT,
@@ -156,10 +190,15 @@ class InvoiceService {
     return true;
   }
 
+  private static boolean isSavedAs(Optional<Paid> paid, Optional<Payment> saved) {
+    return paid.isPresent() == saved.isPresent()
+        && paid.stream().allMatch(typed -> typed.isSavedAs(saved.orElseThrow()));
+  }
+
   // ---- checks
 
   /** What needs no database. The errors of a line are named as in items[0].quantity. */
-  private static List<Line> checkTyped(InvoiceRequest request) {
+  private static Typed checkTyped(InvoiceRequest request) {
     FieldErrors errors = new FieldErrors();
     errors.add("customerId", missing(request.customerId(), "اختر الزبون"));
     if (request.items().isEmpty()) {
@@ -172,6 +211,10 @@ class InvoiceService {
           .add(field(i, "quantity"), InvoiceRules.checkQuantity(item.quantity()))
           .add(field(i, "unitPrice"), InvoiceRules.checkUnitPrice(item.unitPrice()));
     }
+    Optional<InvoiceRequest.FirstPayment> firstPayment =
+        Optional.ofNullable(request.firstPayment());
+    firstPayment.ifPresent(
+        paid -> errors.add(FIRST_PAYMENT, InvoiceRules.checkFirstPayment(paid.amount())));
     errors.throwIfAny();
     List<Line> lines =
         request.items().stream()
@@ -182,8 +225,19 @@ class InvoiceService {
                     TypedAmount.parse(item.unitPrice()).orElseThrow()))
             .toList();
     // No line is larger than the total, because no price is negative
-    errors.add("items", InvoiceRules.checkTotal(total(lines))).throwIfAny();
-    return lines;
+    Typed typed =
+        new Typed(
+            lines,
+            firstPayment.map(
+                paid -> new Paid(TypedAmount.parse(paid.amount()).orElseThrow(), paid.method())));
+    errors.add("items", InvoiceRules.checkTotal(typed.total()));
+    typed
+        .firstPayment()
+        .ifPresent(paid ->
+            errors.add(
+                FIRST_PAYMENT, InvoiceRules.checkFirstPayment(paid.amount(), typed.total())));
+    errors.throwIfAny();
+    return typed;
   }
 
   /** What may have changed since the form was opened. Only after the locks. */
@@ -238,10 +292,6 @@ class InvoiceService {
         .collect(Collectors.toMap(Product::getId, Function.identity()));
   }
 
-  private static BigDecimal total(List<Line> lines) {
-    return lines.stream().map(Line::total).reduce(BigDecimal.ZERO, BigDecimal::add);
-  }
-
   /** The name and the price are copied, so a later change of the product changes nothing here. */
   private InvoiceItem saveItem(Invoice invoice, Line line, Product product) {
     return items.save(
@@ -253,6 +303,22 @@ class InvoiceService {
             line.quantity(),
             line.unitPrice(),
             product.getDefaultPrice()));
+  }
+
+  /** An ordinary payment of the same day, and all of it goes to this invoice. */
+  private Payment savePayment(Invoice invoice, Paid paid) {
+    return paymentRecorder.record(
+        new Payment(
+            invoice.getRequestKey(),
+            invoice.getCustomer(),
+            paid.amount(),
+            paid.method(),
+            invoice.getInvoiceDate(),
+            null,
+            invoice.getCreatedBy(),
+            invoice.getCreatedAt(),
+            null),
+        List.of(new Share(invoice, paid.amount())));
   }
 
   private static AuditValues describe(Invoice invoice, List<InvoiceItem> items) {

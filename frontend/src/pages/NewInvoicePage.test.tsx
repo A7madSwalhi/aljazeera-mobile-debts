@@ -32,12 +32,14 @@ type Body = {
   requestKey: string
   customerId: number
   dueDate: string | null
+  firstPayment: { amount: string; method: string } | null
   items: { productId: number; quantity: number; unitPrice: string }[]
 }
 
 const fetchMock = vi.fn<typeof fetch>()
+const saved = { id: 9, invoiceNo: 1043, totalAmount: '212.100' }
 const savedInvoice = () =>
-  Response.json({ id: 9, invoiceNo: 1043, totalAmount: '212.100' }, { status: 201 })
+  Response.json({ ...saved, debtAmount: '212.100', receiptNo: null }, { status: 201 })
 const refusal = (status: number, code: string, detail: string, errors = {}) =>
   Response.json({ status, code, detail, errors }, { status })
 /** The answer to the save. */
@@ -154,7 +156,7 @@ it('reviews the invoice, saves it once and shows its number', async () => {
   const step = screen.getByRole('group', { name: 'تأكد من الفاتورة قبل الحفظ' })
   expect(step).toHaveFocus()
   expect(step).toHaveTextContent(
-    'سارة حداد، بتاريخ 26/12/2026، مجموع الفاتورة 210.150 د.أ، وتاريخ الاستحقاق 25/01/2027.',
+    'سارة حداد، بتاريخ 26/12/2026، مجموع الفاتورة 210.150 د.أ، والدفعة الأولى لا يوجد، وتاريخ الاستحقاق 25/01/2027.',
   )
   expect(sent).toEqual([])
 
@@ -168,6 +170,7 @@ it('reviews the invoice, saves it once and shows its number', async () => {
       requestKey: expect.stringMatching(/^[\da-f-]{36}$/),
       customerId: 2,
       dueDate: '2027-01-25',
+      firstPayment: null,
       items: [
         { productId: 26, quantity: 1, unitPrice: '190.5' },
         { productId: 230, quantity: 3, unitPrice: '6.550' },
@@ -267,6 +270,70 @@ it('goes back from the review with everything typed', async () => {
   expect(field(QUANTITY)).toHaveValue('2')
 })
 
+// ---- the first payment
+
+const PAID = /دفعة أولى/
+const method = (name: string) => screen.getByRole('radio', { name })
+
+it('saves what the customer paid now, and shows the debt and the receipt', async () => {
+  await open()
+  await fill()
+  expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+  await userEvent.type(field(PAID), '٦٠٫٥')
+  expect(screen.getAllByText('212.100')).toHaveLength(1)
+  expect(screen.getByText('151.600')).toBeInTheDocument()
+  expect(method('نقدًا')).toBeChecked()
+  await userEvent.click(method('كليك'))
+  await review()
+  expect(screen.getByRole('group')).toHaveTextContent(
+    'مجموع الفاتورة 212.100 د.أ، والدفعة الأولى 60.500 د.أ كليك.',
+  )
+  expect(screen.getByText('151.600')).toBeInTheDocument()
+
+  answer = () => Response.json({ ...saved, debtAmount: '151.600', receiptNo: 1007 })
+  await save()
+  const message = (await screen.findByText('حُفظت الفاتورة 1043')).closest('[role=status]')
+  expect(message).toHaveTextContent('أُضيف 151.600 د.أ إلى دين سارة حداد.')
+  expect(message).toHaveTextContent('حُفظت الدفعة الأولى بالإيصال R-1007.')
+  expect(sent[0].firstPayment).toEqual({ amount: '60.500', method: 'CLIQ' })
+})
+
+it('refuses a first payment of zero, or of the total', async () => {
+  await open()
+  await fill()
+  await userEvent.type(field(PAID), '0')
+  expect(screen.getByText('...')).toBeInTheDocument()
+  await review()
+  expect(field(PAID)).toHaveAccessibleDescription(/أدخل دفعة أولى صحيحة/)
+  expect(field(PAID)).toHaveFocus()
+
+  await userEvent.clear(field(PAID))
+  await userEvent.type(field(PAID), '212.100')
+  expect(field(PAID)).not.toHaveAttribute('aria-invalid')
+  await review()
+  expect(field(PAID)).toHaveAccessibleDescription(/يجب أن تكون أقل من مجموع الفاتورة/)
+
+  // Another piece makes the same payment right
+  await retype(QUANTITY, '3')
+  expect(field(PAID)).not.toHaveAttribute('aria-invalid')
+  await review()
+  expect(button('حفظ الفاتورة')).toBeInTheDocument()
+  expect(sent).toEqual([])
+})
+
+it('shows a refusal of the first payment at its field', async () => {
+  await open()
+  await fill()
+  await userEvent.type(field(PAID), '60')
+  await review()
+  answer = () =>
+    refusal(422, 'VALIDATION_FAILED', 'راجع الحقول', { 'firstPayment.amount': 'أقل من المجموع' })
+  await save()
+  await waitFor(() => expect(field(PAID)).toHaveAccessibleDescription(/أقل من المجموع/))
+  expect(field(PAID)).toHaveFocus()
+  expect(field(PAID)).toHaveValue('60')
+})
+
 // ---- a new customer from inside the invoice
 
 it('adds a customer and chooses it, and the items stay', async () => {
@@ -303,10 +370,13 @@ it('sells for a user who may see neither the customers nor the products', async 
   await open(seller)
   expect(screen.queryByRole('button', { name: 'زبون جديد' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: /إدارة السلع/ })).not.toBeInTheDocument()
+  expect(screen.queryByLabelText(PAID)).not.toBeInTheDocument()
   await fill()
   await review()
+  expect(screen.getByRole('group')).not.toHaveTextContent('الدفعة الأولى')
   await save()
   await screen.findByText('حُفظت الفاتورة 1043')
+  expect(sent[0].firstPayment).toBeNull()
   expect(screen.queryByRole('link', { name: 'قائمة المدينين' })).not.toBeInTheDocument()
   expect([...asked].sort()).toEqual(['/api/invoices/customers', '/api/invoices/products'])
 })
@@ -329,7 +399,7 @@ it('sends the same request again after a lost answer', async () => {
   expect(alert).toHaveTextContent('قد تكون الفاتورة حُفظت قبل الخطأ')
   expect(button('حفظ الفاتورة')).toHaveFocus()
 
-  answer = () => Response.json({ id: 9, invoiceNo: 1043, totalAmount: '212.100' })
+  answer = () => Response.json({ ...saved, debtAmount: '212.100', receiptNo: null })
   await save()
   await screen.findByText('حُفظت الفاتورة 1043')
   expect(sent).toHaveLength(2)
