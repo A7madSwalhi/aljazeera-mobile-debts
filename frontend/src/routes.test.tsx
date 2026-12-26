@@ -72,6 +72,21 @@ async function answer(path: string): Promise<Response> {
     case '/api/categories':
     case '/api/audit-logs/users':
       return Response.json([])
+    case '/api/settings':
+      return Response.json({
+        shopName: 'الجزيرة موبيل',
+        lateDays: 30,
+        backupTime: '23:00',
+        backupKeep: 30,
+        updatedAt: '',
+      })
+    case '/api/backups':
+      return Response.json({
+        status: { lastSuccessAt: null, problem: null, reason: null },
+        backups: [],
+      })
+    case '/api/backups/status':
+      return Response.json({ lastSuccessAt: null, problem: null, reason: null })
     case '/api/auth/logout':
       if (server.logout === 204) server.user = null
       return new Response(null, { status: server.logout })
@@ -183,8 +198,11 @@ describe('page protection', () => {
   it('asks nothing while the page is idle', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     await open('/')
-    // The page asks for its list once, and is idle after the answer
+    // The page asks for its list and for the backups once, and is idle after the answers
     await screen.findByText('لا توجد ديون على الزبائن.')
+    await vi.waitFor(() =>
+      expect(fetchMock.mock.calls.map(([path]) => path)).toContain('/api/backups/status'),
+    )
     const requests = fetchMock.mock.calls.length
     await act(() => vi.advanceTimersByTimeAsync(60 * 60 * 1000))
     vi.useRealTimers()

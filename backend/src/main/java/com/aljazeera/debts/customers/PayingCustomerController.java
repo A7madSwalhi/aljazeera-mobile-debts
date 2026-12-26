@@ -1,8 +1,10 @@
 package com.aljazeera.debts.customers;
 
 import com.aljazeera.debts.auth.Access;
+import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.auth.Permission;
 import com.aljazeera.debts.common.PageView;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -32,7 +34,7 @@ class PayingCustomerController {
 
   @GetMapping("/api/payments/customers/{id}")
   @Access(Permission.PAYMENTS_CREATE)
-  PayingCustomer read(@PathVariable Long id) {
-    return customers.findPaying(id);
+  PayingCustomer read(@PathVariable Long id, @AuthenticationPrincipal CurrentUser user) {
+    return customers.findPaying(id, user.can(Permission.INVOICES_VIEW));
   }
 }

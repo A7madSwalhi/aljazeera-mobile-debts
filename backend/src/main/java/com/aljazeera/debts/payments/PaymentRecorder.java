@@ -35,12 +35,21 @@ public class PaymentRecorder {
     this.auditService = auditService;
   }
 
+  /** For a payment whose invoices nobody chose. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Payment record(Payment payment, List<Share> shares) {
+    return record(payment, shares, List.of());
+  }
+
   /**
    * Saves the payment, its shares and its log in the transaction of the caller, so that a failure
    * here undoes the work of the caller too.
+   *
+   * @param chosen the invoices that the user chose (BR-19), or empty. Kept in the log, because the
+   *     shares do not show a chosen invoice that the amount did not reach
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public Payment record(Payment payment, List<Share> shares) {
+  public Payment record(Payment payment, List<Share> shares, List<Invoice> chosen) {
     checkShares(payment, shares);
     Payment saved = payments.save(payment);
     shares.forEach(
@@ -51,7 +60,7 @@ public class PaymentRecorder {
         AuditEntityType.PAYMENT,
         saved.getId(),
         AuditValues.none(),
-        describe(saved, shares));
+        describe(saved, shares, chosen));
     return saved;
   }
 
@@ -68,9 +77,20 @@ public class PaymentRecorder {
     }
   }
 
-  private static AuditValues describe(Payment payment, List<Share> shares) {
-    return AuditValues.of("receiptNo", payment.getReceiptNo())
-        .with("customerId", payment.getCustomer().getId())
+  private static AuditValues describe(Payment payment, List<Share> shares, List<Invoice> chosen) {
+    AuditValues values = describe(payment, shares).with("receiptNo", payment.getReceiptNo());
+    Payment wrong = payment.getReplaces();
+    if (wrong != null) {
+      values = values.with("replacesId", wrong.getId()).with("replacesNo", wrong.getReceiptNo());
+    }
+    return chosen.isEmpty()
+        ? values
+        : values.with("chosenInvoices", chosen.stream().map(PaymentRecorder::describe).toList());
+  }
+
+  /** Both sides of a correction, for the log. */
+  static AuditValues describe(Payment payment, List<Share> shares) {
+    return AuditValues.of("customerId", payment.getCustomer().getId())
         .with("customerName", payment.getCustomer().getFullName())
         .with("amount", payment.getAmount())
         .with("method", payment.getMethod())
@@ -79,8 +99,10 @@ public class PaymentRecorder {
   }
 
   private static AuditValues describe(Share share) {
-    return AuditValues.of("invoiceId", share.invoice().getId())
-        .with("invoiceNo", share.invoice().getInvoiceNo())
-        .with("amount", share.amount());
+    return describe(share.invoice()).with("amount", share.amount());
+  }
+
+  private static AuditValues describe(Invoice invoice) {
+    return AuditValues.of("invoiceId", invoice.getId()).with("invoiceNo", invoice.getInvoiceNo());
   }
 }

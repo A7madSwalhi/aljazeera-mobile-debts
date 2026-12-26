@@ -11,9 +11,21 @@ public interface InvoiceBalanceRepository extends Repository<InvoiceBalance, Lon
 
   Optional<InvoiceBalance> findByInvoiceId(Long invoiceId);
 
-  /** What the customer may still pay, in no order. Without the voided and the paid invoices. */
-  @Query("select b from InvoiceBalance b where b.customerId = :customerId and b.remaining > 0")
+  /** What the customer may still pay, the oldest first. Without the voided and paid invoices. */
+  @Query(
+      """
+      select b from InvoiceBalance b where b.customerId = :customerId and b.remaining > 0
+      order by b.invoiceDate, b.invoiceNo
+      """)
   List<InvoiceBalance> findOpenByCustomerId(Long customerId);
+
+  /** The paid ones too, the oldest first. Without the voided invoices. */
+  @Query(
+      """
+      select b from InvoiceBalance b where b.customerId = :customerId
+      order by b.invoiceDate, b.invoiceNo
+      """)
+  List<InvoiceBalance> findByCustomerId(Long customerId);
 
   /** What the customer owes now. Zero if there are no invoices. */
   @Query(

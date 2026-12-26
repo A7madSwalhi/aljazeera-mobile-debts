@@ -4,9 +4,8 @@ import com.aljazeera.debts.audit.AuditLog;
 import com.aljazeera.debts.audit.AuditService;
 import com.aljazeera.debts.auth.ResetAdminService.RefusedException;
 import com.aljazeera.debts.common.ClockConfiguration;
+import com.aljazeera.debts.common.CommandErrors;
 import com.aljazeera.debts.users.User;
-import java.sql.SQLException;
-import java.sql.SQLTransientConnectionException;
 import org.springframework.boot.Banner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
@@ -80,37 +79,16 @@ public final class ResetAdminCommand {
       return failed(e.getMessage());
     } catch (RuntimeException e) {
       return failed(
-          isConnectionProblem(e)
+          CommandErrors.isConnectionProblem(e)
               ? "قاعدة البيانات لا ترد. تأكد أنها تعمل، ثم أعد الأمر:\ndocker compose ps"
-              : "لم يكتمل الأمر بسبب خطأ غير متوقع. أعد المحاولة. نوع الخطأ:\n" + rootCause(e));
+              : "لم يكتمل الأمر بسبب خطأ غير متوقع. أعد المحاولة. نوع الخطأ:\n"
+                  + CommandErrors.rootCause(e));
     }
   }
 
   private static int failed(String message) {
     System.err.println(message);
     return 1;
-  }
-
-  /** SQLSTATE class 08 is a connection that failed. The other type is the timeout of the pool. */
-  private static boolean isConnectionProblem(Throwable error) {
-    for (Throwable cause = error; cause != null; cause = cause.getCause()) {
-      if (cause instanceof SQLTransientConnectionException
-          || cause instanceof SQLException sql
-              && sql.getSQLState() != null
-              && sql.getSQLState().startsWith("08")) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /** Only its type: a message may contain values. */
-  private static String rootCause(Throwable error) {
-    Throwable cause = error;
-    while (cause.getCause() != null) {
-      cause = cause.getCause();
-    }
-    return cause.getClass().getName();
   }
 
   /**

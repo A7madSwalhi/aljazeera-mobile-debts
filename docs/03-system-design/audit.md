@@ -41,18 +41,23 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 | الحالة | القيمة |
 | --- | --- |
 | مستخدم داخل، أو دخول ناجح أو فاشل أو قفل لحساب موجود | `AuditActor.user(id)` |
-| دخول باسم غير موجود، والإعداد الأول، وأمر `reset-admin`، والنسخ التلقائي، والاستعادة | `AuditActor.none()` |
+| دخول باسم غير موجود، والإعداد الأول، وأمر `reset-admin`، والنسخ التلقائي، وحذف النسخ القديمة، والاستعادة | `AuditActor.none()` |
 
 الخدمة لا تعرف Spring Security. خذ الـ id في الـ controller من `@AuthenticationPrincipal CurrentUser user` ومرّره. الدخول الفاشل يُسجل ثم تنتهي الـ transaction بـ commit، ويُرمى الخطأ بعدها.
 
 - تغيير صورة السلعة أو إزالتها `UPDATE` وفيه `image` فقط: اسم الملف قبل وبعد، و`null` يعني دون صورة. الملف القديم نفسه يُحذف.
 - إنشاء فاتورة `CREATE` وفيه `invoiceNo` و`type` و`customerId` و`customerName` و`invoiceDate` و`dueDate` و`totalAmount` و`items`. كل سطر في `items` فيه `productId` و`description` و`quantity` و`unitPrice` و`listPrice` و`lineTotal`، فيظهر سعر البيع والسعر الأصلي معًا. في فاتورة بتاريخ سابق `listPrice` فارغ، ووقت السجل هو وقت الإدخال. إعادة الطلب بالمفتاح نفسه لا تُسجل.
 - الدين القديم `CREATE` على `INVOICE` وفيه `type` بقيمة `OPENING_BALANCE`، و`invoiceNo` و`customerId` و`customerName` و`invoiceDate` و`totalAmount` و`notes`، ودون `dueDate` و`items`. مع زبون جديد يُسجل سطران: الزبون ثم الدين.
-- تسجيل دفعة `CREATE` وفيه `receiptNo` و`customerId` و`customerName` و`amount` و`method` و`paidAt` و`allocations`. كل سطر في `allocations` فيه `invoiceId` و`invoiceNo` و`amount`. الدفعة الأولى لها سجلها هذا بعد سجل فاتورتها.
+- تسجيل دفعة `CREATE` وفيه `receiptNo` و`customerId` و`customerName` و`amount` و`method` و`paidAt` و`allocations`. كل سطر في `allocations` فيه `invoiceId` و`invoiceNo` و`amount`. إذا اختار المستخدم الفواتير (BR-19) فمعها `chosenInvoices`، وفي كل سطر `invoiceId` و`invoiceNo`. لا تغيّر اسمه: تكرار `requestKey` يُقارن به. الدفعة الأولى لها سجلها هذا بعد سجل فاتورتها.
 - إلغاء فاتورة أو دين قديم `VOID` وفيه `status` من `UNPAID` إلى `VOIDED`، و`remaining` من المجموع إلى `null`، و`reason`.
 - تصحيح فاتورة يكتب سطرين. `CORRECT` على القديمة، وفيه ما تغيّر من حقول الفاتورة وبنودها قبل وبعد، و`replacementId` و`replacementNo` و`reason`. ثم `CREATE` على البديلة كأي فاتورة، ومعه `replacesId` و`replacesNo`.
+- إلغاء دفعة `VOID` وفيه `status` من `ACTIVE` إلى `VOIDED`، و`amount` من قيمتها إلى `null`، و`reason`.
+- تصحيح دفعة يكتب سطرين مثل الفاتورة: `CORRECT` على القديمة وفيه `amount` و`allocations` قبل وبعد، و`replacementId` و`replacementNo` و`reason`، و`CREATE` على البديلة ومعه `replacesId` و`replacesNo`. إذا كانت البديلة محصورة بفواتير القديمة، ومنها فاتورة الدفعة الأولى، فهي في `chosenInvoices`.
 - `LOGIN` و`LOGIN_FAILED` دون قيم. المحاولة أثناء القفل أو لمستخدم موقوف تُسجل `LOGIN_FAILED` أيضًا.
 - تعديل مستخدم يُسجل `UPDATE` وفيه `username` و`fullName` و`role` و`permissions`، والمتغير منها فقط. كلمة السر المؤقتة تُسجل وحدها `PASSWORD_CHANGE`، ويظهر أن ADMIN عيّنها لأن من قام بالعملية ليس صاحب الحساب.
+- تعديل الإعدادات `UPDATE` على الصف 1، وفيه المتغير فقط من `shopName` و`shopPhone` و`shopAddress` و`lateDays` و`backupTime` و`backupKeep`.
+- نسخة احتياطية ناجحة `CREATE` وفيه `fileName` و`kind`، وحذف نسخة قديمة `DELETE` بالحقلين نفسيهما ودون مستخدم. النسخة الفاشلة في جدول `backups` فقط، والتنزيل لا يُسجل.
+- استعادة نسخة `RESTORE` دون مستخدم، وفيه `fileName` و`backupCreatedAt` و`previousFileName`، وهو ملف البيانات التي استُبدلت. يكتبه `RestoreService` بـ SQL مباشرة في القاعدة المستعادة قبل أن تصبح الحالية، لأن `AuditService` يكتب في الحالية فقط.
 - المحاولة الخامسة تُسجل `LOGIN_FAILED` ثم `LOCK` مع `lockedUntil`.
 - كلمة السر الحالية الخاطئة في صفحة تغييرها لا تُسجل وحدها، لأنها ليست دخولًا. إذا قفلت الحساب يُسجل `LOCK` فقط، فقد يظهر القفل وقبله أقل من خمس `LOGIN_FAILED`.
 - الدخول باسم غير موجود يُسجل دون الاسم المكتوب ودون `entity_id`، لأن البعض يكتب كلمة سره في خانة الاسم بالخطأ.
@@ -65,7 +70,7 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 | UPDATE | تعديل، ومنه السعر والصورة والدور والصلاحيات | CUSTOMER, CATEGORY, PRODUCT, USER, SETTINGS |
 | DEACTIVATE | إيقاف | CUSTOMER, PRODUCT, USER |
 | ACTIVATE | إعادة تفعيل | CUSTOMER, PRODUCT, USER |
-| DELETE | حذف تصنيف فارغ | CATEGORY |
+| DELETE | حذف تصنيف فارغ أو نسخة احتياطية قديمة | CATEGORY, BACKUP |
 | VOID | إلغاء | INVOICE, PAYMENT |
 | CORRECT | تصحيح، ويُسجل على العملية القديمة | INVOICE, PAYMENT |
 | LOGIN | دخول ناجح | USER |
