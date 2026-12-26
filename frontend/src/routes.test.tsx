@@ -73,6 +73,7 @@ async function answer(path: string): Promise<Response> {
     case '/api/users':
     case '/api/categories':
     case '/api/audit-logs/users':
+    case '/api/brand-names':
       return Response.json([])
     case '/api/settings':
       return Response.json({

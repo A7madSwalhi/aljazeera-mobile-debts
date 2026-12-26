@@ -5,6 +5,8 @@ public enum AuditEntityType {
   CUSTOMER,
   CATEGORY,
   PRODUCT,
+  /** The names that find the products of a brand. Its row is in brand_names. */
+  BRAND,
   /** Also an opening balance: its type field is OPENING_BALANCE. */
   INVOICE,
   /** An invoice that is not finished. Only its user and an ADMIN read these lines (BR-26). */

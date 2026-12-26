@@ -121,6 +121,8 @@ class AccessIT {
       GET  /api/payments/customers/{id} PAYMENTS_CREATE
       GET  /api/settings          ADMIN
       PUT  /api/settings          ADMIN
+      GET  /api/brand-names       ADMIN
+      PUT  /api/brand-names       ADMIN
       GET  /api/backups           ADMIN
       GET  /api/backups/status    ADMIN
       POST /api/backups           ADMIN

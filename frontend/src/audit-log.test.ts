@@ -538,3 +538,14 @@ it('shows only the changed part of a first payment', () => {
   })
   expect(words).toEqual(['الدفعة الأولى: 60 > 70'])
 })
+
+it('describes the names of a brand', () => {
+  const names: Partly = {
+    entityType: 'BRAND',
+    subject: { name: 'Samsung' },
+    oldValues: { searchNames: null },
+    newValues: { searchNames: 'سامسونج، جالكسي' },
+  }
+  expect(subject(names)).toBe('أسماء شركة: Samsung')
+  expect(lines(names)).toEqual(['أسماء البحث: لا أسماء > سامسونج، جالكسي'])
+})

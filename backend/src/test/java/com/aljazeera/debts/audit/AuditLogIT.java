@@ -518,7 +518,7 @@ class AuditLogIT {
     assertThat(typesSeenBy(Role.CUSTOM, "AUDIT_LOGS:view"))
         .containsExactly("BACKUP", "SETTINGS", "USER");
     assertThat(typesSeenBy(Role.CUSTOM, "AUDIT_LOGS:view", "PRODUCTS:view"))
-        .containsExactly("BACKUP", "CATEGORY", "PRODUCT", "SETTINGS", "USER");
+        .containsExactly("BACKUP", "BRAND", "CATEGORY", "PRODUCT", "SETTINGS", "USER");
     assertThat(typesSeenBy(Role.CUSTOM, "AUDIT_LOGS:view", "CUSTOMERS:view", "PAYMENTS:view"))
         .containsExactly("BACKUP", "CUSTOMER", "PAYMENT", "SETTINGS", "USER");
     assertThat(typesSeenBy(Role.CUSTOM, "AUDIT_LOGS:view", "INVOICES:view"))

@@ -73,7 +73,7 @@ class AuditLogController {
   private static Permission sectionOf(AuditEntityType type) {
     return switch (type) {
       case CUSTOMER -> Permission.CUSTOMERS_VIEW;
-      case CATEGORY, PRODUCT -> Permission.PRODUCTS_VIEW;
+      case CATEGORY, PRODUCT, BRAND -> Permission.PRODUCTS_VIEW;
       case INVOICE, INVOICE_DRAFT -> Permission.INVOICES_VIEW;
       case PAYMENT -> Permission.PAYMENTS_VIEW;
       // No choice of the owner closes these, and the design shows them to a VIEWER

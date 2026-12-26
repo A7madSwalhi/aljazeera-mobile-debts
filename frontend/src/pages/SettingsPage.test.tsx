@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SettingsPage } from './SettingsPage.tsx'
 import type { BackupList } from '../backups.ts'
+import type { BrandNames } from '../brand-names.ts'
 import type { Settings } from './use-settings-form.ts'
 
 const defaults: Settings = {
@@ -32,14 +33,24 @@ const good: BackupList = {
   ],
 }
 
+const brands: BrandNames[] = [
+  { brand: 'Apple', names: 'ابل، ايفون', version: 1, used: true },
+  { brand: 'OnePlus', names: '', version: 0, used: true },
+  { brand: 'Nokia', names: 'نوكيا', version: 3, used: false },
+]
+
 const fetchMock = vi.fn<typeof fetch>()
 let getAnswer: () => Response | Promise<Response>
 let putAnswer: () => Response | Promise<Response>
 let backupAnswer: (method: string, path: string) => Response | Promise<Response>
+let brandsAnswer: (method: string) => Response | Promise<Response>
 let sent: unknown[]
+let sentBrands: unknown[]
 
 beforeEach(() => {
   sent = []
+  sentBrands = []
+  brandsAnswer = () => Response.json(brands)
   getAnswer = () => Response.json(defaults)
   backupAnswer = () => Response.json(good)
   putAnswer = () => Response.json({ ...defaults, updatedAt: '2026-12-25T10:00:00Z' })
@@ -49,6 +60,10 @@ beforeEach(() => {
       return Response.json({ headerName: 'X-CSRF-TOKEN', token: 't' })
     if (String(input).startsWith('/api/backups'))
       return backupAnswer(init?.method ?? '', String(input))
+    if (input === '/api/brand-names') {
+      if (init?.method === 'PUT') sentBrands.push(JSON.parse(String(init.body)))
+      return brandsAnswer(init?.method ?? '')
+    }
     expect(input).toBe('/api/settings')
     if (init?.method === 'GET') return getAnswer()
     sent.push(JSON.parse(String(init?.body)))
@@ -390,5 +405,116 @@ describe('the backups', () => {
     backupAnswer = () => Response.json(good)
     await userEvent.click(screen.getByRole('button', { name: 'إعادة المحاولة' }))
     expect(await screen.findByRole('table')).toBeInTheDocument()
+  })
+})
+
+describe('the names of the brands', () => {
+  const SAVED_BRANDS = 'حُفظت أسماء الشركات'
+  const saveBrands = () =>
+    userEvent.click(screen.getByRole('button', { name: 'حفظ أسماء الشركات' }))
+  async function openBrands() {
+    await open()
+    await screen.findByLabelText('OnePlus')
+  }
+
+  it('shows every brand, a new one with an empty field, and one without products', async () => {
+    await openBrands()
+    expect(field('Apple')).toHaveValue('ابل، ايفون')
+    expect(field('OnePlus')).toHaveValue('')
+    expect(field('OnePlus')).not.toHaveAccessibleDescription()
+    expect(field('Nokia')).toHaveValue('نوكيا')
+    expect(field('Nokia')).toHaveAccessibleDescription(/لا توجد سلع بهذه الشركة الآن/)
+  })
+
+  it('sends only the changed ones, and shows them as saved', async () => {
+    await openBrands()
+    await type(NAME, 'لم يُحفظ بعد')
+    await type('OnePlus', ' ون بلس ,')
+    await type('Nokia', '')
+    brandsAnswer = () =>
+      Response.json([brands[0], { ...brands[1], names: 'ون بلس', version: 1 }] as BrandNames[])
+    await saveBrands()
+    expect((await screen.findByText(SAVED_BRANDS)).closest('[tabindex]')).toHaveFocus()
+    expect(sentBrands).toEqual([
+      {
+        brands: [
+          { brand: 'OnePlus', names: ' ون بلس ,', version: 0 },
+          { brand: 'Nokia', names: '', version: 3 },
+        ],
+      },
+    ])
+    expect(field('OnePlus')).toHaveValue('ون بلس')
+    expect(screen.queryByLabelText('Nokia')).not.toBeInTheDocument()
+    expect(field(NAME)).toHaveValue('لم يُحفظ بعد')
+    expect(sent).toEqual([])
+
+    await type('OnePlus', 'وان')
+    expect(screen.queryByText(SAVED_BRANDS)).not.toBeInTheDocument()
+    await saveBrands()
+    await screen.findByText(SAVED_BRANDS)
+    expect(sentBrands[1]).toEqual({ brands: [{ brand: 'OnePlus', names: 'وان', version: 1 }] })
+  })
+
+  it('shows a mistake under its field without sending', async () => {
+    await openBrands()
+    await type('Apple', '1،2،3،4،5،6،7،8،9،10،11')
+    await type('OnePlus', 'م'.repeat(51))
+    await saveBrands()
+    expect(field('Apple')).toHaveAccessibleDescription('10 أسماء على الأكثر لكل شركة')
+    expect(field('Apple')).toHaveFocus()
+    expect(field('OnePlus')).toHaveAccessibleDescription(/كل اسم 50 حرفًا على الأكثر/)
+    expect(sentBrands).toEqual([])
+  })
+
+  it('shows a refusal of the server under the brand it is about', async () => {
+    await openBrands()
+    await type('Nokia', 'نوكيا الجديدة')
+    brandsAnswer = () =>
+      Response.json(
+        { code: 'VALIDATION_FAILED', detail: 'راجع', errors: { 'brands[0].names': 'من الخادم' } },
+        { status: 422 },
+      )
+    await saveBrands()
+    expect(await screen.findByText('من الخادم')).toBeInTheDocument()
+    expect(field('Nokia')).toHaveFocus()
+    expect(field('Apple')).not.toHaveAttribute('aria-invalid')
+  })
+
+  it('offers the current names when another admin saved first', async () => {
+    await openBrands()
+    await type('Apple', 'تفاحة')
+    brandsAnswer = () =>
+      Response.json({ code: 'BRAND_NAMES_CHANGED', detail: 'تغيّرت الأسماء' }, { status: 409 })
+    await saveBrands()
+    expect(await screen.findByRole('alert')).toHaveTextContent('تغيّرت الأسماء')
+    expect(field('Apple')).toHaveValue('تفاحة')
+    brandsAnswer = () => Response.json([{ ...brands[0], names: 'أبل', version: 2 }])
+    await userEvent.click(screen.getByRole('button', { name: 'عرض الأسماء الحالية' }))
+    expect(await screen.findByLabelText('Apple')).toHaveValue('أبل')
+    expect(field('Apple')).toHaveFocus()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('sends once for a double click, and keeps what is typed meanwhile', async () => {
+    await openBrands()
+    await type('Apple', 'تفاحة')
+    let answer: (response: Response) => void = () => {}
+    brandsAnswer = () => new Promise((resolve) => (answer = resolve))
+    await userEvent.dblClick(screen.getByRole('button', { name: 'حفظ أسماء الشركات' }))
+    await vi.waitFor(() => expect(sentBrands).toHaveLength(1))
+    await type('OnePlus', 'وان')
+    answer(Response.json([{ ...brands[0], names: 'تفاحة', version: 2 }, brands[1]]))
+    await screen.findByText(SAVED_BRANDS)
+    expect(sentBrands).toHaveLength(1)
+    expect(field('OnePlus')).toHaveValue('وان')
+  })
+
+  it('can try again when they do not load, and says when there are none', async () => {
+    brandsAnswer = () => Promise.reject(new TypeError('Failed to fetch'))
+    await open()
+    expect(await screen.findByRole('alert')).toHaveTextContent('تعذر الاتصال بالنظام')
+    brandsAnswer = () => Response.json([])
+    await userEvent.click(screen.getByRole('button', { name: 'إعادة المحاولة' }))
+    expect(await screen.findByText(/لا توجد شركات بعد/)).toBeInTheDocument()
   })
 })
