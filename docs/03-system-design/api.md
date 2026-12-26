@@ -483,8 +483,8 @@
 ```
 
 - `totals` للتقرير كله وليس للصفحة، ومن استعلام الأسطر نفسه. `filters` الفلاتر المستخدمة كنص، والفترة أولها (وفي أعمار الديون "حتى اليوم"). الحساب والنص في `reports/ReportSearch` وحده، ومنه تأخذ الشاشة والـ PDF.
-- الفواتير: `totals` فيها `{ invoiceCount, totalAmount, discount, paid, remaining }`، والسطر `{ id, invoiceNo, type, invoiceDate, customerName, discount, totalAmount, paid, remaining }`.
-- التحصيل: `totals` فيها `{ amount, cash, cliq, other }`، والسطر `{ id, receiptNo, paidAt, customerName, invoices, method, amount }`. ‏`invoices` كل ما وُزعت عليه الدفعة من الأقدم، بالشكل `{ id, invoiceNo, type }`.
+- الفواتير: `totals` فيها `{ invoiceCount, totalAmount, discount, paid, remaining }`، والسطر `{ id, invoiceNo, type, invoiceDate, customerId, customerName, discount, totalAmount, paid, remaining }`.
+- التحصيل: `totals` فيها `{ amount, cash, cliq, other }`، والسطر `{ id, receiptNo, paidAt, customerId, customerName, invoices, method, amount }`. ‏`invoices` كل ما وُزعت عليه الدفعة من الأقدم، بالشكل `{ id, invoiceNo, type }`.
 - أعمار الديون: `totals` فيها `{ upTo30, from31To60, over60, remaining }`، والسطر `{ id, fullName, upTo30, from31To60, over60, remaining, late }`، لكل زبون عليه دين، فعالًا أو موقوفًا. العمر أيام من تاريخ الفاتورة أو الدين القديم حتى اليوم في عمّان، على المتبقي منها فقط: حتى 30، ومن 31 إلى 60، وأكثر من 60. ‏`remaining` من استعلام الصفحة الرئيسية نفسه، والأعمار الثلاثة مجموعها يساويه.
 - تفاصيل زبون: `totals` كتقرير الفواتير، والسطر `{ invoice, items, payments }`. ‏`invoice` هو سطر تقرير الفواتير نفسه، و`items` بالشكل `{ id, description, quantity, unitPrice, lineTotal }`، وفارغة `[]` للدين القديم. `payments` بالشكل `{ id, receiptNo, method, paidAt, amount }` من الأقدم، و`amount` حصة هذه الفاتورة من الدفعة، فالدفعة على أكثر من فاتورة تظهر تحت كل واحدة بحصتها. ‏`payments` فارغة (`null`) لمن لا يملك مشاهدة الدفعات. `customerId` إلزامي (422)، ويقبل الزبون الموقوف.
 - الدين القديم سطر في تقرير الفواتير مع `type: "OPENING_BALANCE"`. يدخل في المبالغ ولا يدخل في `invoiceCount` (BR-25)، فمجموع المتبقي في تقارير الزبائن والفواتير وأعمار الديون دون فلاتر يساوي `totals.debt` في `GET /api/debtors`.

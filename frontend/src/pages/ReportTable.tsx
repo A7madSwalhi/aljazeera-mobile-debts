@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Badge } from '../components/Badge.tsx'
 import { Card } from '../components/Card.tsx'
+import { CustomerLink } from '../components/CustomerLink.tsx'
 import { LedgerTable, type LedgerColumn } from '../components/LedgerTable.tsx'
 import { Money } from '../components/Money.tsx'
 import { methodNames, type PaymentMethod } from '../payment-methods.ts'
@@ -40,6 +41,7 @@ type InvoiceLine = {
   invoiceNo: number
   type: InvoiceType
   invoiceDate: string
+  customerId: number
   customerName: string
   discount: string
   totalAmount: string
@@ -51,6 +53,7 @@ type PaymentLine = {
   id: number
   receiptNo: number
   paidAt: string
+  customerId: number
   customerName: string
   invoices: { id: number; invoiceNo: number; type: InvoiceType }[]
   method: PaymentMethod
@@ -225,8 +228,6 @@ const money = (amount: string) => <Money amount={amount} currency={false} />
 const bold = (amount: string) => <Money amount={amount} currency={false} className="font-bold" />
 const day = (date: string) => <span className="tabular-nums">{formatDate(date)}</span>
 const lateBadge = (late: boolean) => (late ? <Badge tone="warn">متأخر</Badge> : null)
-// Leads to the account of the customer once it exists (S-30)
-const name = (fullName: string) => <bdi className="min-w-0 wrap-anywhere">{fullName}</bdi>
 
 const customerColumns: LedgerColumn<CustomerLine>[] = [
   {
@@ -234,7 +235,7 @@ const customerColumns: LedgerColumn<CustomerLine>[] = [
     header: 'الزبون',
     rowHeader: true,
     className: 'tablet:w-[20%]',
-    cell: ({ fullName }) => name(fullName),
+    cell: ({ id, fullName }) => <CustomerLink id={id} name={fullName} />,
   },
   {
     key: 'count',
@@ -258,7 +259,7 @@ const ageingColumns: LedgerColumn<AgeingLine>[] = [
     header: 'الزبون',
     rowHeader: true,
     className: 'tablet:w-[24%]',
-    cell: ({ fullName }) => name(fullName),
+    cell: ({ id, fullName }) => <CustomerLink id={id} name={fullName} />,
   },
   { key: 'upTo30', header: 'حتى 30 يومًا', cell: ({ upTo30 }) => money(upTo30) },
   { key: 'from31To60', header: '31 إلى 60 يومًا', cell: ({ from31To60 }) => money(from31To60) },
@@ -279,7 +280,7 @@ const invoiceColumns: LedgerColumn<InvoiceLine>[] = [
     header: 'الزبون',
     rowHeader: true,
     className: 'tablet:w-[20%]',
-    cell: ({ customerName }) => name(customerName),
+    cell: ({ customerId, customerName }) => <CustomerLink id={customerId} name={customerName} />,
   },
   { key: 'discount', header: 'الخصم (د.أ)', cell: ({ discount }) => money(discount) },
   { key: 'total', header: 'المجموع (د.أ)', cell: ({ totalAmount }) => money(totalAmount) },
@@ -303,7 +304,7 @@ const paymentColumns = (canSeeInvoices: boolean): LedgerColumn<PaymentLine>[] =>
     header: 'الزبون',
     rowHeader: true,
     className: 'tablet:w-[24%]',
-    cell: ({ customerName }) => name(customerName),
+    cell: ({ customerId, customerName }) => <CustomerLink id={customerId} name={customerName} />,
   },
   {
     key: 'invoices',
