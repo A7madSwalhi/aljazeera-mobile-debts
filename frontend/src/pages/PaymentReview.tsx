@@ -5,12 +5,15 @@ import { Money } from '../components/Money.tsx'
 import { methodNames, type PaymentMethod } from '../payment-methods.ts'
 import { invoiceTitle, minutesAgo, type PaymentPreview } from '../payment-rules.ts'
 import { formatDate } from '../shop-date.ts'
+import { BalanceChange } from './BalanceChange.tsx'
 
 type PaymentReviewProps = {
   preview: PaymentPreview
   method: PaymentMethod
   /** Why the server asks again, when something changed after the first review. */
   notice?: string
+  /** The wrong payment that this one replaces. */
+  correcting?: { receiptNo: number; amount: string }
   onConfirm: () => Promise<void>
   onBack: () => void
   /** The failure of the save. */
@@ -29,6 +32,7 @@ export function PaymentReview({
   },
   method,
   notice,
+  correcting,
   onConfirm,
   onBack,
   children,
@@ -36,7 +40,7 @@ export function PaymentReview({
   return (
     <ConfirmStep
       title="تأكد من المبلغ قبل الحفظ"
-      confirmLabel="حفظ الدفعة"
+      confirmLabel={correcting ? 'تأكيد التصحيح' : 'حفظ الدفعة'}
       backLabel="تعديل المبلغ"
       onConfirm={onConfirm}
       onBack={onBack}
@@ -44,6 +48,12 @@ export function PaymentReview({
       {notice && <Alert tone="warn">{notice}</Alert>}
       {/* The page shows it beside its title, which the focus has just passed */}
       <p className="sr-only">الزبون {customerName}</p>
+      {correcting && (
+        <p>
+          يُلغى الإيصال <bdi dir="ltr">R-{correcting.receiptNo}</bdi> بقيمة{' '}
+          <Money amount={correcting.amount} className="font-bold" />، ويُسجل بدله:
+        </p>
+      )}
       <p className="flex flex-wrap items-baseline gap-x-2">
         <Money
           amount={amount}
@@ -54,10 +64,11 @@ export function PaymentReview({
           د.أ، {methodNames[method]}، {formatDate(paidAt)}
         </span>
       </p>
-      <dl className="flex flex-wrap gap-3">
-        <Balance label="الرصيد الآن" amount={balanceBefore} />
-        <Balance label="الرصيد بعد الحفظ" amount={balanceAfter} />
-      </dl>
+      <BalanceChange
+        before={balanceBefore}
+        after={balanceAfter}
+        afterLabel={correcting ? 'الرصيد بعد التصحيح' : 'الرصيد بعد الحفظ'}
+      />
       <div>
         <div className="text-sm text-muted">تُحسب على</div>
         {allocations ? (
@@ -69,7 +80,7 @@ export function PaymentReview({
             ))}
           </ul>
         ) : (
-          <p className="text-lg">الأقدم أولًا</p>
+          <p className="text-lg">{correcting ? 'فواتير الزبون' : 'الأقدم أولًا'}</p>
         )}
       </div>
       {similarPayment && (
@@ -81,17 +92,5 @@ export function PaymentReview({
       )}
       {children}
     </ConfirmStep>
-  )
-}
-
-/** Beside each other, or below each other when the amounts are long. */
-function Balance({ label, amount }: { label: string; amount: string }) {
-  return (
-    <div className="flex-[1_1_calc(50%-6px)]">
-      <dt className="text-sm text-muted">{label}</dt>
-      <dd>
-        <Money amount={amount} className="text-2xl font-semibold" />
-      </dd>
-    </div>
   )
 }

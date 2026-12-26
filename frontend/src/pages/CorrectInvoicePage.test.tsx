@@ -60,6 +60,7 @@ const wrong: Invoice = {
     },
   ],
   payments: [],
+  voidedPayments: [],
   voided: null,
   replaces: null,
 }

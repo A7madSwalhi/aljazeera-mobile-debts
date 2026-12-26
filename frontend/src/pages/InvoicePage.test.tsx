@@ -69,6 +69,7 @@ const partial: Invoice = {
       amount: '30.000',
       remainingAfter: '40.000',
       first: true,
+      replacesNo: null,
     },
     {
       id: 9,
@@ -78,8 +79,10 @@ const partial: Invoice = {
       amount: '20.000',
       remainingAfter: '20.000',
       first: false,
+      replacesNo: null,
     },
   ],
+  voidedPayments: [],
   voided: null,
   replaces: null,
 }
@@ -152,7 +155,7 @@ const cells = (table: string) =>
     .map((row) => [...row.children].map((cell) => cell.textContent))
 
 it('shows the items, the payments and what remains', async () => {
-  await open(partial)
+  await open(partial, { ...admin, role: 'VIEWER' })
   await heading('فاتورة 1036')
   expect(document.title).toBe('فاتورة 1036 | الجزيرة موبيل')
   expect(screen.getByText('مدفوعة جزئيًا')).toBeInTheDocument()
@@ -443,7 +446,15 @@ it.each([
 ])('with %s the void button follows the permission', async (_, as, invoice, shown) => {
   await open(invoice, as)
   await screen.findByRole('heading', { level: 1, name: /1036/ })
-  expect(screen.queryByRole('button', { name: /^إلغاء/ }) !== null).toBe(shown)
+  expect(screen.queryByRole('button', { name: /^إلغاء (الفاتورة|الدين)/ }) !== null).toBe(shown)
+})
+
+it('speaks of an old debt as of a debt', async () => {
+  await open(oldDebt)
+  await userEvent.click(await screen.findByRole('button', { name: 'إلغاء الدين' }))
+  const dialog = screen.getByRole('dialog', { name: 'إلغاء الدين القديم 1036؟' })
+  expect(dialog).toHaveTextContent('يبقى محفوظًا كملغى مع السبب')
+  expect(dialog).not.toHaveTextContent('محفوظة')
 })
 
 // ---- correcting

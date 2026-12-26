@@ -78,17 +78,24 @@ public class PaymentRecorder {
   }
 
   private static AuditValues describe(Payment payment, List<Share> shares, List<Invoice> chosen) {
-    AuditValues values =
-        AuditValues.of("receiptNo", payment.getReceiptNo())
-            .with("customerId", payment.getCustomer().getId())
-            .with("customerName", payment.getCustomer().getFullName())
-            .with("amount", payment.getAmount())
-            .with("method", payment.getMethod())
-            .with("paidAt", payment.getPaidAt())
-            .with("allocations", shares.stream().map(PaymentRecorder::describe).toList());
+    AuditValues values = describe(payment, shares).with("receiptNo", payment.getReceiptNo());
+    Payment wrong = payment.getReplaces();
+    if (wrong != null) {
+      values = values.with("replacesId", wrong.getId()).with("replacesNo", wrong.getReceiptNo());
+    }
     return chosen.isEmpty()
         ? values
         : values.with("chosenInvoices", chosen.stream().map(PaymentRecorder::describe).toList());
+  }
+
+  /** Both sides of a correction, for the log. */
+  static AuditValues describe(Payment payment, List<Share> shares) {
+    return AuditValues.of("customerId", payment.getCustomer().getId())
+        .with("customerName", payment.getCustomer().getFullName())
+        .with("amount", payment.getAmount())
+        .with("method", payment.getMethod())
+        .with("paidAt", payment.getPaidAt())
+        .with("allocations", shares.stream().map(PaymentRecorder::describe).toList());
   }
 
   private static AuditValues describe(Share share) {
