@@ -20,6 +20,7 @@ import {
   firstPaymentAmount,
   invoiceTotal,
   parseQuantity,
+  priceDifference,
 } from '../invoice-rules.ts'
 import { methodNames, type PaymentMethod } from '../payment-methods.ts'
 import { usePermission } from '../permissions.ts'
@@ -29,6 +30,7 @@ import { checkReason, cleanReason } from '../void-reason.ts'
 import { CustomerForm } from './CustomerForm.tsx'
 import { CustomerPicker, type CustomerChoice } from './CustomerPicker.tsx'
 import { InvoiceLines, type InvoiceLine, type LineErrors } from './InvoiceLines.tsx'
+import { PriceWarning } from './PriceWarning.tsx'
 import { ProductPicker, type ProductChoice } from './ProductPicker.tsx'
 
 /** The answer of POST /api/invoices, with the name of the customer. */
@@ -56,6 +58,10 @@ type Errors = {
 }
 
 type Answer = Omit<SavedInvoice, 'customerName'>
+
+/** The warning of the server, and the answer to it. */
+const PRICE_DIFFERS = 'PRICE_DIFFERS'
+type CurrentPrice = { productId: number; listPrice: string }
 
 const NO_ERRORS: Errors = { lines: {} }
 
@@ -90,6 +96,7 @@ export function InvoiceForm({ correcting, onSaved, onRestart }: InvoiceFormProps
   const form = useRef<HTMLDivElement>(null)
   const customerBox = useRef<HTMLDivElement>(null)
   const productBox = useRef<HTMLDivElement>(null)
+  const reviewBox = useRef<HTMLDivElement>(null)
   const newCustomerButton = useRef<HTMLButtonElement>(null)
   const reviewButton = useRef<HTMLButtonElement>(null)
   // One for the life of the form, also after an edit: an answer that was lost may have been a save
@@ -109,6 +116,8 @@ export function InvoiceForm({ correcting, onSaved, onRestart }: InvoiceFormProps
   const today = todayInShop()
   const date = correcting?.invoiceDate ?? today
   const total = invoiceTotal(lines)
+  // The price of a past day is not known, so there is nothing to compare with
+  const hasOtherPrices = date === today && lines.some(priceDifference)
   const debt = debtAmount(firstPayment, lines)
   /** Null when the customer pays nothing now. */
   const paid = firstPaymentAmount(firstPayment)
@@ -146,11 +155,19 @@ export function InvoiceForm({ correcting, onSaved, onRestart }: InvoiceFormProps
   function addProduct({ id, name, defaultPrice }: ProductChoice) {
     setLines((current) => {
       if (!current.some((line) => line.id === id))
-        return [...current, { id, name, quantity: '1', unitPrice: defaultPrice }]
+        return [
+          ...current,
+          { id, name, quantity: '1', unitPrice: defaultPrice, listPrice: defaultPrice },
+        ]
       // The same barcode again means one more piece
       return current.map((line) =>
         line.id === id
-          ? { ...line, quantity: String((parseQuantity(line.quantity) ?? 0n) + 1n) }
+          ? {
+              ...line,
+              quantity: String((parseQuantity(line.quantity) ?? 0n) + 1n),
+              // It may have changed since the first one
+              listPrice: defaultPrice,
+            }
           : line,
       )
     })
@@ -233,6 +250,31 @@ export function InvoiceForm({ correcting, onSaved, onRestart }: InvoiceFormProps
     reviewButton.current?.focus()
   }
 
+  function restorePrices() {
+    const restored = lines.map((line) => ({ ...line, unitPrice: line.listPrice }))
+    // Another total may be too large, or not more than the first payment
+    const found: Errors = {
+      items: checkTotal(restored),
+      firstPayment: checkFirstPayment(firstPayment, restored),
+      lines: {},
+    }
+    flushSync(() => {
+      setLines(restored)
+      setFailure(null)
+    })
+    if (hasErrors(found)) showErrors(found)
+    // The button is gone with the warning, and the total is another one
+    else reviewBox.current?.querySelector<HTMLElement>('[role=group]')?.focus()
+  }
+
+  /** A price changed after the page showed it: ask about the new one, and save nothing yet. */
+  function showCurrentPrices(prices: CurrentPrice[]) {
+    const current = new Map(prices.map(({ productId, listPrice }) => [productId, listPrice]))
+    setLines((shown) =>
+      shown.map((line) => ({ ...line, listPrice: current.get(line.id) ?? line.listPrice })),
+    )
+  }
+
   async function save(buyer: CustomerChoice) {
     setFailure(null)
     try {
@@ -241,10 +283,13 @@ export function InvoiceForm({ correcting, onSaved, onRestart }: InvoiceFormProps
         customerId: buyer.id,
         dueDate: dueDate || null,
         firstPayment: paid && { amount: paid, method },
-        items: lines.map(({ id, quantity, unitPrice }) => ({
+        // Only for the original prices of these lines, which are the ones on the screen
+        confirmed: hasOtherPrices ? [PRICE_DIFFERS] : [],
+        items: lines.map(({ id, quantity, unitPrice, listPrice }) => ({
           productId: id,
           quantity: Number(parseQuantity(quantity)),
           unitPrice: toAmountText(unitPrice),
+          listPrice,
         })),
       }
       const answer = await (correcting
@@ -256,18 +301,23 @@ export function InvoiceForm({ correcting, onSaved, onRestart }: InvoiceFormProps
       onSaved({ ...answer, customerName: buyer.fullName })
     } catch (error) {
       if (!(error instanceof ApiError)) throw error
+      if (error.warning === PRICE_DIFFERS) showCurrentPrices(error.data.prices as CurrentPrice[])
       const found = fromServer(error.errors, lines)
       if (hasErrors(found)) showErrors(found)
       else setFailure(error)
     }
   }
 
+  const isPriceQuestion = hasOtherPrices && failure?.warning === PRICE_DIFFERS
+
   if (isReviewing && customer && total && debt) {
     return (
-      <div className="max-w-165">
+      <div ref={reviewBox} className="max-w-165">
         <ConfirmStep
           title={correcting ? 'تأكد من التصحيح قبل الحفظ' : 'تأكد من الفاتورة قبل الحفظ'}
-          confirmLabel={correcting ? 'تأكيد التصحيح' : 'حفظ الفاتورة'}
+          confirmLabel={
+            hasOtherPrices ? 'نعم، احفظ بهذا السعر' : correcting ? 'تأكيد التصحيح' : 'حفظ الفاتورة'
+          }
           backLabel="تعديل"
           onConfirm={() => save(customer)}
           onBack={backToForm}
@@ -292,7 +342,14 @@ export function InvoiceForm({ correcting, onSaved, onRestart }: InvoiceFormProps
             {dueDate && `، وتاريخ الاستحقاق ${formatDate(dueDate)}`}.
           </p>
           <Debt amount={debt} className="text-[36px] tablet:text-[48px]" />
-          {failure && (
+          {hasOtherPrices && (
+            <PriceWarning
+              lines={lines}
+              reason={isPriceQuestion ? failure?.message : undefined}
+              onRestore={restorePrices}
+            />
+          )}
+          {failure && !isPriceQuestion && (
             <SaveFailure
               error={failure}
               restartLabel={correcting ? 'فتح الفاتورة' : 'بدء فاتورة جديدة'}

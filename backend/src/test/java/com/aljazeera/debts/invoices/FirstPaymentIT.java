@@ -353,7 +353,47 @@ class FirstPaymentIT {
     assertThat(logs()).isEqualTo("INVOICE,PAYMENT");
   }
 
+  /**
+   * BR-18 with a first payment: the question saves neither of the two, the yes saves both, and a
+   * repeat asks nothing even after another change of the price.
+   */
+  @Test
+  void aPriceDifferenceIsAskedBeforeThePaymentIsSaved() throws Exception {
+    String key = key();
+    reprice("260");
+    priceDiffers(create(key, paid("60", "CLIQ")), "260.000");
+    // The price changed again before the yes arrived
+    reprice("270");
+    priceDiffers(createConfirmed(key, paid("60", "CLIQ"), "260.000"), "270.000");
+
+    String first = body(createConfirmed(key, paid("60", "CLIQ"), "270.000"), 201);
+    assertThat(
+            text("SELECT unit_price || '|' || list_price FROM invoice_items ORDER BY id LIMIT 1"))
+        .isEqualTo("250.000|270.000");
+    assertThat(text("SELECT paid || '|' || remaining FROM invoice_balances"))
+        .isEqualTo("60.000|200.000");
+
+    reprice("300");
+    assertThat(body(createConfirmed(key, paid("60", "CLIQ"), "270.000"), 200)).isEqualTo(first);
+    keyUsed(createConfirmed(key, paid("61", "CLIQ"), "270.000"));
+    assertThat(count("invoices")).isEqualTo(1);
+    assertThat(count("payments")).isEqualTo(1);
+    assertThat(logs()).isEqualTo("INVOICE,PAYMENT");
+  }
+
   // ---- helpers
+
+  private void reprice(String price) {
+    jdbc.update("UPDATE products SET default_price = ?::numeric WHERE id = ?", price, phone);
+  }
+
+  private void priceDiffers(ResultActions answer, String now) throws Exception {
+    answer
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.warning").value("PRICE_DIFFERS"))
+        .andExpect(jsonPath("$.data.prices[0].listPrice").value(now));
+    nothingIsSaved();
+  }
 
   private static String key() {
     return UUID.randomUUID().toString();
@@ -369,6 +409,19 @@ class FirstPaymentIT {
    * @param firstPayment JSON
    */
   private ResultActions create(String key, String firstPayment) throws Exception {
+    return send(key, firstPayment, "[]", "");
+  }
+
+  /**
+   * @param listPrice of the phone, as the page showed it
+   */
+  private ResultActions createConfirmed(String key, String firstPayment, String listPrice)
+      throws Exception {
+    return send(key, firstPayment, "[\"PRICE_DIFFERS\"]", listPrice);
+  }
+
+  private ResultActions send(String key, String firstPayment, String confirmed, String listPrice)
+      throws Exception {
     return mvc.perform(
         post("/api/invoices")
             .with(csrf())
@@ -378,11 +431,12 @@ class FirstPaymentIT {
             .contentType(MediaType.APPLICATION_JSON)
             .content(
                 """
-                {"requestKey": "%s", "customerId": %d, "firstPayment": %s, "items": [
-                  {"productId": %d, "quantity": 1, "unitPrice": "250"},
+                {"requestKey": "%s", "customerId": %d, "firstPayment": %s,
+                 "confirmed": %s, "items": [
+                  {"productId": %d, "quantity": 1, "unitPrice": "250", "listPrice": "%s"},
                   {"productId": %d, "quantity": 2, "unitPrice": "5"}]}
                 """
-                    .formatted(key, customer, firstPayment, phone, card)));
+                    .formatted(key, customer, firstPayment, confirmed, phone, listPrice, card)));
   }
 
   private ResultActions read(long invoice) throws Exception {

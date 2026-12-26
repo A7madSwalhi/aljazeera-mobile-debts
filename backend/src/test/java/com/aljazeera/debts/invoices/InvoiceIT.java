@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.aMapWithSize;
 import static org.hamcrest.Matchers.is;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -99,10 +100,13 @@ class InvoiceIT {
 
   // ---- saving
 
-  /** TC-13: without a first payment all of it is a debt, and there is no payment. */
+  /**
+   * TC-13: without a first payment all of it is a debt, and there is no payment. BR-18: the log has
+   * both prices.
+   */
   @Test
   void anInvoiceIsSavedWithItsItemsAndItsLog() throws Exception {
-    create(key(), "2027-01-25", item(phone, 1, "250.000"), item(card, 2, "4.5"))
+    createConfirmed(key(), "2027-01-25", item(phone, 1, "250.000"), seen(card, 2, "4.5", "5"))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$").value(aMapWithSize(5)))
         .andExpect(jsonPath("$.id").value(only("id")))
@@ -192,7 +196,7 @@ class InvoiceIT {
   })
   void theTotalIsExactUpToTheLimitsOfTheColumns(String quantity, String price, String total)
       throws Exception {
-    create(key(), null, item(card, "\"" + quantity + "\"", price))
+    createConfirmed(key(), null, seen(card, "\"" + quantity + "\"", price, "5"))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.totalAmount").value(total));
     assertThat(jdbc.queryForObject("SELECT remaining::text FROM invoice_balances", String.class))
@@ -213,7 +217,7 @@ class InvoiceIT {
   /** The same product twice, such as two prices for two pieces. */
   @Test
   void aProductMayHaveTwoLines() throws Exception {
-    create(key(), null, item(card, 1, "5"), item(card, 1, "4"))
+    createConfirmed(key(), null, item(card, 1, "5"), seen(card, 1, "4", "5"))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.totalAmount").value("9.000"));
   }
@@ -387,6 +391,119 @@ class InvoiceIT {
     assertThat(count("invoices")).isEqualTo(1);
   }
 
+  // ---- a price other than the price of the product (BR-18)
+
+  /** TC-26, and the same for a higher price. */
+  @ParameterizedTest
+  @CsvSource({"240", "249.999", "250.001", "260"})
+  void anotherPriceIsSavedOnlyAfterAConfirmation(String price) throws Exception {
+    String key = key();
+    priceDiffers(
+        create(key, null, item(phone, 1, price), item(card, 1, "5")),
+        Map.of(phone, "250.000", card, "5.000"));
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM audit_logs WHERE user_id = ?", Long.class, actor.id()))
+        .isZero();
+
+    createConfirmed(key, null, seen(phone, 1, price, "250"), item(card, 1, "5"))
+        .andExpect(status().isCreated());
+    assertThat(
+            jdbc.queryForObject(
+                """
+                SELECT (new_values #>> '{items,0,unitPrice}')::numeric = ?::numeric
+                  AND new_values #>> '{items,0,listPrice}' = '250.000'
+                FROM audit_logs WHERE entity_type = 'INVOICE' AND entity_id = ?
+                """,
+                Boolean.class,
+                price,
+                only("id")))
+        .isTrue();
+  }
+
+  /** Written in another way it is still the same price. */
+  @ParameterizedTest
+  @CsvSource({"250", "250.0", "٢٥٠٫٠٠٠"})
+  void thePriceOfTheProductNeedsNoConfirmation(String price) throws Exception {
+    create(key(), null, item(phone, 1, price)).andExpect(status().isCreated());
+  }
+
+  /** A yes without the price that was shown, or for another one, is not a yes to this price. */
+  @Test
+  void aConfirmationCoversOnlyThePriceThatWasShown() throws Exception {
+    Map<Long, String> now = Map.of(card, "5.000");
+    priceDiffers(createConfirmed(key(), null, item(card, 1, "4")), now);
+    for (String other : List.of("4", "4.999", "", "x", "-5")) {
+      priceDiffers(createConfirmed(key(), null, seen(card, 1, "4", other)), now);
+    }
+    // The price was shown, but nobody said yes
+    priceDiffers(create(key(), null, seen(card, 1, "4", "5")), now);
+    // One yes is not enough for both lines
+    priceDiffers(
+        createConfirmed(key(), null, seen(card, 1, "4", "5"), seen(phone, 1, "240", "249")),
+        Map.of(card, "5.000", phone, "250.000"));
+    createConfirmed(key(), null, seen(card, 1, "4", "٥")).andExpect(status().isCreated());
+  }
+
+  /** The form was open with the price 5, and nobody touched it. */
+  @Test
+  void aPriceThatChangedWhileTheFormWasOpenIsAsked() throws Exception {
+    reprice(card, "6");
+    priceDiffers(create(key(), null, seen(card, 1, "5", "5")), Map.of(card, "6.000"));
+  }
+
+  /** The user confirmed 4 instead of 5, and the price became 4 itself: nothing differs. */
+  @Test
+  void aPriceThatBecameThePriceOfTheProductIsSaved() throws Exception {
+    reprice(card, "4");
+    createConfirmed(key(), null, seen(card, 1, "4", "5")).andExpect(status().isCreated());
+    assertThat(items(only("id"))).containsExactly(card + "|بطاقة تجربة|null|1|4.000|4.000|4.000");
+  }
+
+  /** The answer was lost, and the product has another price by now. */
+  @Test
+  void aSavedInvoiceIsReturnedWithoutAskingAgain() throws Exception {
+    String key = key();
+    String first = body(createConfirmed(key, null, seen(card, 1, "4", "5")), 201);
+    reprice(card, "6");
+    assertThat(body(createConfirmed(key, null, seen(card, 1, "4", "5")), 200)).isEqualTo(first);
+    assertThat(body(create(key, null, item(card, 1, "4")), 200)).isEqualTo(first);
+    assertThat(count("invoices")).isEqualTo(1);
+    assertThat(logs()).isEqualTo(1);
+  }
+
+  /** What must be corrected comes first: a question before it would be asked for nothing. */
+  @Test
+  void aStoppedProductIsRefusedBeforeTheQuestion() throws Exception {
+    jdbc.update("UPDATE products SET is_active = false WHERE id = ?", card);
+    refused(
+        create(key(), null, item(card, 1, "4")),
+        Map.of("items[0].productId", "هذه السلعة موقوفة. أزلها من الفاتورة"));
+  }
+
+  /** TC-30, BR-20: sold with a confirmed discount, then read as the invoice page does. */
+  @Test
+  void theDiscountStaysAfterThePriceOfTheProductChanges() throws Exception {
+    createConfirmed(key(), null, seen(card, 2, "3", "5")).andExpect(status().isCreated());
+    for (String later : List.of("2", "3", "9")) {
+      reprice(card, later);
+      perform(get("/api/invoices/{id}", only("id")))
+          .andExpect(jsonPath("$.discountTotal").value("4.000"))
+          .andExpect(jsonPath("$.items[0].listPrice").value("5.000"))
+          .andExpect(jsonPath("$.items[0].discount").value("2.000"));
+    }
+  }
+
+  @Test
+  void anUnknownWarningIsMalformed() throws Exception {
+    send("""
+    {"requestKey": "%s", "customerId": %d, "confirmed": ["ALL"], "items": [%s]}
+    """
+            .formatted(key(), customer, item(card, 1, "5")))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+  }
+
   // ---- at the same moment
 
   @Test
@@ -467,15 +584,18 @@ class InvoiceIT {
     assertThat(count("invoices")).isZero();
   }
 
-  /** The original price is the one at the moment of the sale (BR-18, BR-20). */
+  /** The user confirmed 4 instead of 5, and at that moment the price becomes 6. */
   @Test
-  void aProductRepricedWhileTheInvoiceWaitsGivesItsNewPriceAndName() throws Exception {
-    together(
-        () ->
-            jdbc.update(
-                "UPDATE products SET default_price = 6, name = 'بطاقة أخرى' WHERE id = ?", card),
-        List.of(() -> code(create(key(), null, item(card, 1, "5")))));
-    assertThat(items(only("id"))).containsExactly(card + "|بطاقة أخرى|null|1|5.000|6.000|5.000");
+  void aProductRepricedWhileTheInvoiceWaitsIsAskedAgain() throws Exception {
+    String key = key();
+    List<ResultActions> answers =
+        together(
+            () -> reprice(card, "6"),
+            List.of(() -> createConfirmed(key, null, seen(card, 1, "4", "5"))));
+    priceDiffers(answers.getFirst(), Map.of(card, "6.000"));
+
+    createConfirmed(key, null, seen(card, 1, "4", "6")).andExpect(status().isCreated());
+    assertThat(items(only("id"))).containsExactly(card + "|بطاقة تجربة|null|1|4.000|6.000|4.000");
   }
 
   /** The other order: the change waits for the sale, and another sale does not. */
@@ -509,9 +629,10 @@ class InvoiceIT {
       long buyer = active ? customer : second;
       long seller = active ? second : customer;
       String key = key();
-      work.add(() -> code(createFor(buyer, key, null, item(card, 1, "5"), item(phone, 1, "9"))));
-      work.add(() -> code(createFor(seller, key, null, item(phone, 1, "9"), item(card, 1, "5"))));
-      work.add(() -> code(createFor(seller, key(), null, item(phone, 1, "9"), item(card, 1, "5"))));
+      work.add(() -> code(createFor(buyer, key, null, item(card, 1, "5"), item(phone, 1, "250"))));
+      work.add(() -> code(createFor(seller, key, null, item(phone, 1, "250"), item(card, 1, "5"))));
+      work.add(
+          () -> code(createFor(seller, key(), null, item(phone, 1, "250"), item(card, 1, "5"))));
       work.add(() -> code(changeProductStatus(active ? card : phone, !active)));
       work.add(() -> code(changeProductStatus(active ? card : phone, true)));
       work.add(() -> code(stopCustomer(buyer)));
@@ -542,6 +663,33 @@ class InvoiceIT {
   private static String item(long product, String quantity, String price) {
     return "{\"productId\": %d, \"quantity\": %s, \"unitPrice\": \"%s\"}"
         .formatted(product, quantity, price);
+  }
+
+  /**
+   * @param listPrice the original price that the page showed
+   */
+  private static String seen(long product, int quantity, String price, String listPrice) {
+    return seen(product, "" + quantity, price, listPrice);
+  }
+
+  private static String seen(long product, String quantity, String price, String listPrice) {
+    return "{\"productId\": %d, \"quantity\": %s, \"unitPrice\": \"%s\", \"listPrice\": \"%s\"}"
+        .formatted(product, quantity, price, listPrice);
+  }
+
+  /** After the user accepted the difference of the prices. */
+  private ResultActions createConfirmed(String key, String dueDate, String... items)
+      throws Exception {
+    return send(
+        """
+        {"requestKey": "%s", "customerId": %d, "dueDate": %s, "items": [%s],
+         "confirmed": ["PRICE_DIFFERS"]}
+        """
+            .formatted(
+                key,
+                customer,
+                dueDate == null ? null : "\"" + dueDate + "\"",
+                String.join(",", items)));
   }
 
   private ResultActions create(String key, String dueDate, String... items) throws Exception {
@@ -588,6 +736,28 @@ class InvoiceIT {
         .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
         .andExpect(jsonPath("$.errors", is(errors)));
+    assertThat(count("invoices")).isZero();
+  }
+
+  private void reprice(long product, String price) {
+    jdbc.update("UPDATE products SET default_price = ?::numeric WHERE id = ?", price, product);
+  }
+
+  /**
+   * @param now the current price of every product in the invoice
+   */
+  private void priceDiffers(ResultActions answer, Map<Long, String> now) throws Exception {
+    answer
+        .andExpect(status().isConflict())
+        .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.code").value("CONFIRMATION_REQUIRED"))
+        .andExpect(jsonPath("$.warning").value("PRICE_DIFFERS"))
+        .andExpect(jsonPath("$.data.prices.length()").value(now.size()));
+    for (Map.Entry<Long, String> price : now.entrySet()) {
+      answer.andExpect(
+          jsonPath("$.data.prices[?(@.productId == %d)].listPrice".formatted(price.getKey()))
+              .value(price.getValue()));
+    }
     assertThat(count("invoices")).isZero();
   }
 

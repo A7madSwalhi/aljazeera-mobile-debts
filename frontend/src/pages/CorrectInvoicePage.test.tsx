@@ -138,7 +138,9 @@ it('opens filled with the wrong invoice, and replaces it', async () => {
     'تُلغى الفاتورة 1036 ومجموعها 58.000 د.أ، وتُسجل بدلها هذه الفاتورة. السبب: سعر خاطئ',
   )
   expect(sent).toEqual([])
-  await click('تأكيد التصحيح')
+  // Another price than the original one is a question of its own (BR-18)
+  expect(screen.getByRole('alert')).toHaveTextContent('خصم 3.000 د.أ للقطعة')
+  await click('نعم، احفظ بهذا السعر')
 
   const message = await screen.findByRole('status')
   expect(message).toHaveTextContent(
@@ -156,7 +158,8 @@ it('opens filled with the wrong invoice, and replaces it', async () => {
     requestKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
     customerId: 5,
     dueDate: '2027-01-25',
-    items: [{ productId: 26, quantity: 2, unitPrice: '20' }],
+    items: [{ productId: 26, quantity: 2, unitPrice: '20', listPrice: '23.000' }],
+    confirmed: ['PRICE_DIFFERS'],
   })
 })
 
@@ -184,6 +187,49 @@ it('keeps the day of an older sale', async () => {
   fireEvent.change(field(/تاريخ الاستحقاق/), { target: { value: '2026-12-10' } })
   await click('مراجعة الفاتورة')
   expect(screen.getByRole('group')).toHaveTextContent('بتاريخ 01/12/2026')
+})
+
+it('asks again when the price of the product changed after the sale', async () => {
+  await open(wrong)
+  await ready()
+  await userEvent.type(field('سبب التصحيح'), 'خطأ')
+  await click('مراجعة الفاتورة')
+  answer = () =>
+    Response.json(
+      {
+        status: 409,
+        code: 'CONFIRMATION_REQUIRED',
+        warning: 'PRICE_DIFFERS',
+        detail: 'سعر البيع يختلف',
+        data: { prices: [{ productId: 26, listPrice: '30.000' }] },
+      },
+      { status: 409 },
+    )
+  await click('تأكيد التصحيح')
+  expect(await screen.findByRole('alert')).toHaveTextContent('خصم 7.000 د.أ للقطعة')
+  answer = () => Response.json(saved, { status: 201 })
+  await click('نعم، احفظ بهذا السعر')
+  await screen.findByRole('status')
+  expect(sent[1].replacement.confirmed).toEqual(['PRICE_DIFFERS'])
+  expect(sent[1].replacement.items[0]).toMatchObject({ unitPrice: '23.000', listPrice: '30.000' })
+})
+
+it('has no question about the prices of a past day', async () => {
+  await open({
+    ...wrong,
+    invoiceDate: '2026-12-01',
+    items: [
+      { ...item, unitPrice: '20.000' },
+      { ...item, id: 2, productId: 230, description: 'سماعات', listPrice: null },
+    ],
+  })
+  await ready()
+  await userEvent.type(field('سبب التصحيح'), 'خطأ')
+  await click('مراجعة الفاتورة')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  await click('تأكيد التصحيح')
+  await screen.findByRole('status')
+  expect(sent[0].replacement.confirmed).toEqual([])
 })
 
 it('sends the same key after a lost answer', async () => {

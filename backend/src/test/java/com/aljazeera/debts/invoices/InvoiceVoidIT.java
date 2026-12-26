@@ -275,7 +275,7 @@ class InvoiceVoidIT {
             " سعر  خاطئ ",
             "2027-01-25",
             line(card, 3, "5"),
-            line(phone, 1, "240"))
+            line(phone, 1, "240", "250"))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.id").value(replacement(wrong)))
         .andExpect(jsonPath("$.totalAmount").value("255.000"));
@@ -304,7 +304,7 @@ class InvoiceVoidIT {
   @Test
   void theLogOfACorrectionHasBothSidesAndTheReason() throws Exception {
     long wrong = soldToday();
-    correct(owner, wrong, key(), "سعر خاطئ", null, line(phone, 1, "240"))
+    correct(owner, wrong, key(), "سعر خاطئ", null, line(phone, 1, "240", "250"))
         .andExpect(status().isCreated());
     long right = replacement(wrong);
 
@@ -336,6 +336,23 @@ class InvoiceVoidIT {
            "unitPrice": "240.000", "listPrice": "250.000", "lineTotal": "240.000"}]}
         """
             .formatted(number(right), customer, wrong, number(wrong), phone));
+  }
+
+  /** BR-18, as for any invoice of today. A past day has no price to compare with: see below. */
+  @Test
+  void aCorrectionOfTodayAsksAboutAnotherPrice() throws Exception {
+    long wrong = soldToday();
+    String key = key();
+    for (String unconfirmed : List.of(line(phone, 1, "240"), line(phone, 1, "240", "245"))) {
+      correct(owner, wrong, key, "خطأ", null, unconfirmed)
+          .andExpect(status().isConflict())
+          .andExpect(jsonPath("$.code").value("CONFIRMATION_REQUIRED"))
+          .andExpect(jsonPath("$.warning").value("PRICE_DIFFERS"))
+          .andExpect(jsonPath("$.data.prices[0].listPrice").value("250.000"));
+      assertUntouched(wrong);
+    }
+    correct(owner, wrong, key, "خطأ", null, line(phone, 1, "240", "250"))
+        .andExpect(status().isCreated());
   }
 
   /** BR-15: the day of the sale stays, and with it what the products were on that day. */
@@ -451,7 +468,7 @@ class InvoiceVoidIT {
     // BR-13, even for a product that was on the wrong invoice
     jdbc.update("UPDATE products SET is_active = false WHERE id = ?", phone);
     refused(
-        correct(owner, wrong, key(), "خطأ", null, line(phone, 1, "240")),
+        correct(owner, wrong, key(), "خطأ", null, line(phone, 1, "240", "250")),
         Map.of("items[0].productId", "هذه السلعة موقوفة. أزلها من الفاتورة"));
     for (String body :
         List.of("{\"reason\": \"خطأ\"}", "{\"reason\": \"خطأ\", \"replacement\": {}}")) {
@@ -715,7 +732,8 @@ class InvoiceVoidIT {
   }
 
   private static String sale(long buyer, String key, String dueDate, String... lines) {
-    return "{\"requestKey\": \"%s\", \"customerId\": %d, \"dueDate\": %s, \"items\": [%s]}"
+    return "{\"requestKey\": \"%s\", \"customerId\": %d, \"dueDate\": %s, \"items\": [%s],"
+        .concat(" \"confirmed\": [\"PRICE_DIFFERS\"]}")
         .formatted(
             key, buyer, dueDate == null ? null : "\"" + dueDate + "\"", String.join(",", lines));
   }
@@ -723,6 +741,14 @@ class InvoiceVoidIT {
   private static String line(long product, int quantity, String price) {
     return "{\"productId\": %d, \"quantity\": %d, \"unitPrice\": \"%s\"}"
         .formatted(product, quantity, price);
+  }
+
+  /**
+   * @param listPrice the price that the user saw when confirming another one
+   */
+  private static String line(long product, int quantity, String price, String listPrice) {
+    return line(product, quantity, price)
+        .replace("}", ", \"listPrice\": \"%s\"}".formatted(listPrice));
   }
 
   private static String key() {

@@ -73,6 +73,7 @@ function Correction({ id }: { id: string }) {
               name: item.description,
               quantity: String(item.quantity),
               unitPrice: item.unitPrice,
+              listPrice: item.listPrice ?? item.unitPrice,
             })),
           }}
           onSaved={setSaved}

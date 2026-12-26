@@ -33,7 +33,8 @@ type Body = {
   customerId: number
   dueDate: string | null
   firstPayment: { amount: string; method: string } | null
-  items: { productId: number; quantity: number; unitPrice: string }[]
+  confirmed: string[]
+  items: { productId: number; quantity: number; unitPrice: string; listPrice: string }[]
 }
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -134,6 +135,7 @@ async function fill() {
 }
 const QUANTITY = `كمية ${card.name}`
 const PRICE = `سعر ${phone.name}`
+const CONFIRM = 'نعم، احفظ بهذا السعر'
 
 it('adds the products with their prices, and one more piece for a second scan', async () => {
   await open()
@@ -160,7 +162,7 @@ it('reviews the invoice, saves it once and shows its number', async () => {
   )
   expect(sent).toEqual([])
 
-  await userEvent.dblClick(button('حفظ الفاتورة'))
+  await userEvent.dblClick(button(CONFIRM))
   const message = (await screen.findByText('حُفظت الفاتورة 1043')).closest('[role=status]')
   expect(message).toHaveFocus()
   // The amount of the server, not of the page
@@ -171,9 +173,10 @@ it('reviews the invoice, saves it once and shows its number', async () => {
       customerId: 2,
       dueDate: '2027-01-25',
       firstPayment: null,
+      confirmed: ['PRICE_DIFFERS'],
       items: [
-        { productId: 26, quantity: 1, unitPrice: '190.5' },
-        { productId: 230, quantity: 3, unitPrice: '6.550' },
+        { productId: 26, quantity: 1, unitPrice: '190.5', listPrice: '199.000' },
+        { productId: 230, quantity: 3, unitPrice: '6.550', listPrice: '6.550' },
       ],
     },
   ])
@@ -384,6 +387,168 @@ it('sells for a user who may see neither the customers nor the products', async 
 it('opens the products in another tab, so that the invoice stays', async () => {
   await open()
   expect(screen.getByRole('link', { name: /إدارة السلع/ })).toHaveAttribute('target', '_blank')
+})
+
+// ---- a price other than the price of the product (BR-18)
+
+const QUESTION = 'متأكد أنك لا تريد البيع بالسعر الأصلي؟'
+const pricesNow =
+  (...prices: [number, string][]) =>
+  () =>
+    Response.json(
+      {
+        status: 409,
+        code: 'CONFIRMATION_REQUIRED',
+        warning: 'PRICE_DIFFERS',
+        detail: 'لم تُحفظ الفاتورة، لأن سعر البيع يختلف عن سعر السلعة الحالي.',
+        data: { prices: prices.map(([productId, listPrice]) => ({ productId, listPrice })) },
+      },
+      { status: 409 },
+    )
+
+it('asks about a lower and a higher price, for one piece and for all of them', async () => {
+  await open()
+  await fill()
+  expect(screen.queryByText(/الأصلي/)).not.toBeInTheDocument()
+  await retype(PRICE, '190')
+  await retype(`سعر ${card.name}`, '7')
+  const row = screen.getByRole('row', { name: /أورنج/ })
+  expect(within(row).getByText(/الأصلي/)).toHaveTextContent('الأصلي 6.550')
+  await review()
+
+  const warning = screen.getByRole('alert')
+  expect(warning).toHaveTextContent(QUESTION)
+  expect(warning).toHaveTextContent(
+    'Samsung Galaxy A17: الأصلي 199.000، وسعر البيع 190.000. خصم 9.000 د.أ للقطعة',
+  )
+  expect(warning).toHaveTextContent(
+    'أورنج نص بنص 5 دينار: الأصلي 6.550، وسعر البيع 7.000. زيادة 0.450 د.أ للقطعة، ومجموعها 0.900 د.أ',
+  )
+  expect(sent).toEqual([])
+  await click(CONFIRM)
+  await screen.findByText('حُفظت الفاتورة 1043')
+  expect(sent[0].confirmed).toEqual(['PRICE_DIFFERS'])
+})
+
+it('does not ask for the original price, and claims no confirmation', async () => {
+  await open()
+  await fill()
+  await retype(PRICE, '١٩٩')
+  await review()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  await save()
+  await screen.findByText('حُفظت الفاتورة 1043')
+  expect(sent[0].confirmed).toEqual([])
+})
+
+it('puts the original price back in the review', async () => {
+  await open()
+  await fill()
+  await retype(PRICE, '190')
+  await review()
+  await click('إرجاع السعر الأصلي')
+  expect(screen.queryByText(QUESTION)).not.toBeInTheDocument()
+  const step = screen.getByRole('group', { name: 'تأكد من الفاتورة قبل الحفظ' })
+  expect(step).toHaveFocus()
+  expect(step).toHaveTextContent('مجموع الفاتورة 212.100 د.أ')
+  await save()
+  await screen.findByText('حُفظت الفاتورة 1043')
+  expect(sent[0]).toMatchObject({ confirmed: [], items: [{ unitPrice: '199.000' }, {}] })
+})
+
+it('goes back to the form when the original prices make the total too large', async () => {
+  phone.defaultPrice = '999999999.999'
+  try {
+    await open()
+    await fill()
+    await retype(PRICE, '5')
+    await review()
+    await click('إرجاع السعر الأصلي')
+    expect(productField()).toHaveAccessibleDescription(/مجموع الفاتورة أكبر من/)
+    expect(productField()).toHaveFocus()
+  } finally {
+    phone.defaultPrice = '199.000'
+  }
+})
+
+it('asks when a price changed after the form was filled, and again when it changed again', async () => {
+  await open()
+  await fill()
+  await review()
+  answer = pricesNow([26, '210.000'], [230, '6.550'])
+  await save()
+  let warning = await screen.findByRole('alert')
+  expect(warning).toHaveTextContent('لم تُحفظ الفاتورة')
+  expect(warning).toHaveTextContent('الأصلي 210.000، وسعر البيع 199.000. خصم 11.000 د.أ للقطعة')
+  expect(warning).not.toHaveTextContent('أورنج')
+  expect(sent[0].confirmed).toEqual([])
+
+  answer = pricesNow([26, '205.000'], [230, '6.550'])
+  await click(CONFIRM)
+  await screen.findByText('6.000')
+  warning = screen.getByRole('alert')
+  expect(warning).toHaveTextContent('الأصلي 205.000، وسعر البيع 199.000. خصم 6.000 د.أ للقطعة')
+  expect(button(CONFIRM)).toHaveFocus()
+
+  answer = savedInvoice
+  await click(CONFIRM)
+  await screen.findByText('حُفظت الفاتورة 1043')
+  // Each yes names the price that was on the screen
+  expect(sent.map(({ items }) => items[0].listPrice)).toEqual(['199.000', '210.000', '205.000'])
+  expect(new Set(sent.map(({ requestKey }) => requestKey)).size).toBe(1)
+})
+
+it('asks about a price together with a first payment, and repeats both after a lost answer', async () => {
+  await open()
+  await fill()
+  await userEvent.type(field(PAID), '60')
+  await review()
+  answer = pricesNow([26, '210.000'], [230, '6.550'])
+  await save()
+  expect(await screen.findByRole('alert')).toHaveTextContent('خصم 11.000 د.أ للقطعة')
+  expect(screen.getByRole('group')).toHaveTextContent('والدفعة الأولى 60.000 د.أ نقدًا.')
+  expect(screen.getByText('152.100')).toBeInTheDocument()
+
+  answer = () => Promise.reject(new TypeError('Failed to fetch'))
+  await click(CONFIRM)
+  await screen.findByText(/قد تكون الفاتورة حُفظت قبل الخطأ/)
+  answer = () => Response.json({ ...saved, debtAmount: '152.100', receiptNo: 1007 })
+  await click(CONFIRM)
+  await screen.findByText('حُفظت الفاتورة 1043')
+  expect(sent).toHaveLength(3)
+  expect(sent[1]).toMatchObject({
+    requestKey: sent[0].requestKey,
+    firstPayment: { amount: '60.000', method: 'CASH' },
+    confirmed: ['PRICE_DIFFERS'],
+    items: [{ unitPrice: '199.000', listPrice: '210.000' }, {}],
+  })
+  expect(sent[2]).toEqual(sent[1])
+})
+
+it('goes back to the first payment when the original prices leave no debt', async () => {
+  await open()
+  await fill()
+  await retype(PRICE, '300')
+  await userEvent.type(field(PAID), '250')
+  await review()
+  await click('إرجاع السعر الأصلي')
+  expect(field(PAID)).toHaveFocus()
+  expect(field(PAID)).toHaveValue('250')
+  expect(field(PAID)).toHaveAccessibleDescription(/يجب أن تكون أقل من مجموع الفاتورة/)
+  expect(field(PRICE)).toHaveValue('199.000')
+})
+
+it('takes the newest price when the same product is scanned again', async () => {
+  await open()
+  await scan('222')
+  barcodes.set('222', { ...card, defaultPrice: '8.000' })
+  try {
+    await scan('222')
+  } finally {
+    barcodes.set('222', card)
+  }
+  expect(screen.getByText(/الأصلي/)).toHaveTextContent('الأصلي 8.000')
+  expect(field(`سعر ${card.name}`)).toHaveValue('6.550')
 })
 
 // ---- a save that fails

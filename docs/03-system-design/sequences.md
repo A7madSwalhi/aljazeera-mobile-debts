@@ -22,7 +22,7 @@ sequenceDiagram
     alt الطلب مسجل سابقًا
       P2-->>P1: إعادة الفاتورة السابقة نفسها
     else طلب جديد
-      P2->>P3: قفل السلع وفحص الزبون والسلع
+      P2->>P3: قفل السلع وفحص الزبون والسلع والأسعار المؤكدة
       P2->>P3: INSERT invoices, invoice_items
       P2->>P3: INSERT audit_logs للفاتورة
       opt دفعة أولى
