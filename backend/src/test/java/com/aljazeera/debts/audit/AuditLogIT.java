@@ -43,6 +43,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -57,6 +58,7 @@ class AuditLogIT {
 
   @Autowired private MockMvc mvc;
   @Autowired private JdbcTemplate jdbc;
+  @Autowired private TransactionTemplate tx;
 
   private long userId;
   private CurrentUser reader;
@@ -91,7 +93,8 @@ class AuditLogIT {
             post("/api/invoices"),
             """
             {"requestKey": "%s", "customerId": %d,
-             "items": [{"productId": %d, "quantity": 2, "unitPrice": "23"}],
+             "items": [{"productId": %d, "quantity": 2, "unitPrice": "23", "listPrice": "25"}],
+             "confirmed": ["PRICE_DIFFERS"],
              "firstPayment": {"amount": "6", "method": "CASH"}}
             """
                 .formatted(UUID.randomUUID(), customer, product))
@@ -447,9 +450,17 @@ class AuditLogIT {
          "list": ["%1$s", "seen"], "mustChangePassword": true}
         """
             .formatted(hash);
-    log("UPDATE", "USER", userId, values, values);
-
-    String answer = text(mine(""));
+    // Rolled back, because nobody could delete it and the other tests look for hashes in the log
+    String answer =
+        tx.execute(status -> {
+          status.setRollbackOnly();
+          log("UPDATE", "USER", userId, values, values);
+          try {
+            return text(mine(""));
+          } catch (Exception failure) {
+            throw new IllegalStateException(failure);
+          }
+        });
     assertThat(answer)
         .contains("seen", "mustChangePassword")
         .doesNotContain("$2a$", "passwordHash", "Plain-2026", "notes");
