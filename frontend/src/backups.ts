@@ -1,0 +1,50 @@
+import { formatMoment } from './shop-date.ts'
+
+export type BackupStatus = {
+  /** Null without any good copy. */
+  lastSuccessAt: string | null
+  /** LAST_FAILED: the last attempt, or its file is damaged. TOO_OLD: two days without a good one. */
+  problem: 'LAST_FAILED' | 'TOO_OLD' | null
+  /** With LAST_FAILED, in Arabic. */
+  reason: string | null
+}
+
+export type Backup = {
+  id: number
+  createdAt: string
+  kind: 'AUTO' | 'MANUAL'
+  /** DAMAGED was good, and its file is now missing or cut short. */
+  status: 'RUNNING' | 'DONE' | 'FAILED' | 'DAMAGED'
+  sizeBytes: number | null
+  /** Why it failed, in Arabic. */
+  error: string | null
+}
+
+/** The answer of GET and POST /api/backups. */
+export type BackupList = { status: BackupStatus; backups: Backup[] }
+
+export const backupKinds = { AUTO: 'تلقائية', MANUAL: 'يدوية' }
+
+export const backupStates = {
+  RUNNING: { name: 'تعمل الآن', tone: 'text-muted' },
+  DONE: { name: 'ناجحة', tone: 'text-ok' },
+  FAILED: { name: 'فشلت', tone: 'text-danger' },
+  DAMAGED: { name: 'تالفة', tone: 'text-danger' },
+}
+
+/** What an ADMIN has to know about the backups, or an empty text when all is well. */
+export function describeProblem({ problem, reason, lastSuccessAt }: BackupStatus): string {
+  const last = lastSuccessAt
+    ? `آخر نسخة ناجحة: ${formatMoment(lastSuccessAt)}.`
+    : 'لا توجد أي نسخة ناجحة.'
+  switch (problem) {
+    case 'LAST_FAILED':
+      return `فشلت آخر نسخة احتياطية: ${reason}. ${last}`
+    case 'TOO_OLD':
+      return lastSuccessAt
+        ? `مر يومان أو أكثر دون نسخة احتياطية ناجحة. ${last}`
+        : 'لا توجد نسخة احتياطية ناجحة بعد.'
+    default:
+      return ''
+  }
+}

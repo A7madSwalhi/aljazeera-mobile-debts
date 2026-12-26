@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Outlet, ScrollRestoration, useLocation } from 'react-router'
 import type { SectionGroup } from '../sections.ts'
+import { BackupWarning } from './BackupWarning.tsx'
 import { Sidebar } from './Sidebar.tsx'
 
 /** Same as --breakpoint-desktop in tokens.css, which media queries cannot read. */
@@ -45,6 +46,7 @@ export function Layout({ groups }: { groups: SectionGroup[] }) {
           inert={open}
           className="mx-auto flex max-w-280 flex-col gap-5 px-3.5 pt-5 pb-10 outline-none tablet:gap-7 tablet:px-8 tablet:pt-9 tablet:pb-14"
         >
+          <BackupWarning />
           <Outlet />
         </main>
       </div>

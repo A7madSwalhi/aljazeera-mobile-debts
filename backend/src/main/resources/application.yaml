@@ -19,6 +19,13 @@ spring:
 app:
   # The photos of the products. compose.yaml sets APP_IMAGES_DIR to a volume
   images-dir: target/images
+  # The backup files. compose.yaml sets APP_BACKUPS_DIR to a volume
+  backups-dir: target/backups
+  # The daily backup. The tests turn it off
+  backup-schedule: true
+  # The programs that read and restore the database. The Dockerfile installs them
+  pg-dump: pg_dump
+  pg-restore: pg_restore
 
 server:
   tomcat:

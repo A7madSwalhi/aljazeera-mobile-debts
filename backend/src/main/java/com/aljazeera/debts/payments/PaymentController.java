@@ -35,6 +35,14 @@ class PaymentController {
         .body(saved.receipt());
   }
 
+  /** What the same request would do now. It saves nothing. */
+  @PostMapping("/preview")
+  @Access(Permission.PAYMENTS_CREATE)
+  PaymentPreview preview(
+      @RequestBody PaymentRequest request, @AuthenticationPrincipal CurrentUser actor) {
+    return payments.preview(actor, request);
+  }
+
   @GetMapping("/{id}")
   @Access(Permission.PAYMENTS_VIEW)
   PaymentReceipt read(@PathVariable Long id, @AuthenticationPrincipal CurrentUser user) {

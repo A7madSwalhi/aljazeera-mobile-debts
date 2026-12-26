@@ -14,13 +14,17 @@ import { PaymentForm, type PayingCustomer, type SavedPayment } from './PaymentFo
 const PATH = '/payments/new'
 const TITLE = 'تسجيل دفعة'
 
-/** Taking a payment (UC-06). The customer is in the address: /payments/new?customer=5 */
+/**
+ * Taking a payment (UC-06). The customer is in the address, and so is the invoice that the page was
+ * opened from: /payments/new?customer=5&invoice=12
+ */
 export function NewPaymentPage() {
   const [parameters] = useSearchParams()
   const id = parameters.get('customer') ?? ''
   // Any longer number is not one of ours, and does not fit in the server
   if (!/^[1-9]\d{0,17}$/.test(id)) return <ChooseCustomer />
-  return <PaymentOf key={id} id={id} />
+  const invoiceId = parameters.get('invoice')
+  return <PaymentOf key={`${id}-${invoiceId}`} id={id} invoiceId={invoiceId} />
 }
 
 function ChooseCustomer() {
@@ -41,7 +45,7 @@ function ChooseCustomer() {
   )
 }
 
-function PaymentOf({ id }: { id: string }) {
+function PaymentOf({ id, invoiceId }: { id: string; invoiceId: string | null }) {
   const { customer, failure, reload, clear } = usePayingCustomer(id)
   const canSeeCustomers = usePermission('CUSTOMERS:view')
   const [saved, setSaved] = useState<SavedPayment | null>(null)
@@ -92,6 +96,7 @@ function PaymentOf({ id }: { id: string }) {
         ) : /[1-9]/.test(customer.remaining) ? (
           <PaymentForm
             customer={customer}
+            invoiceId={invoiceId}
             onSaved={setSaved}
             onOutdated={reload}
             onRestart={restart}

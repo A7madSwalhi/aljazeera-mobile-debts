@@ -38,6 +38,27 @@ public class Settings {
   /** For JPA. */
   protected Settings() {}
 
+  void edit(
+      String shopName,
+      String shopPhone,
+      String shopAddress,
+      int lateDays,
+      LocalTime backupTime,
+      int backupKeep,
+      Instant updatedAt) {
+    this.shopName = shopName;
+    this.shopPhone = shopPhone;
+    this.shopAddress = shopAddress;
+    this.lateDays = lateDays;
+    this.backupTime = backupTime;
+    this.backupKeep = backupKeep;
+    this.updatedAt = updatedAt;
+  }
+
+  Short getId() {
+    return id;
+  }
+
   public String getShopName() {
     return shopName;
   }
@@ -58,6 +79,7 @@ public class Settings {
     return backupTime;
   }
 
+  /** How many days keep their automatic copies. The monthly ones are extra. */
   public int getBackupKeep() {
     return backupKeep;
   }
