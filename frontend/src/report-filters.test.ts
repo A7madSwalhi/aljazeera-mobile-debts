@@ -3,6 +3,7 @@ import {
   changePeriod,
   checkFilters,
   isFiltered,
+  needsCustomer,
   readFilters,
   toRequest,
   toSearch,
@@ -22,6 +23,8 @@ describe('the address', () => {
     '?report=customers&period=BETWEEN&from=2026-11-01&to=2026-11-30&count=1&amount=5.5&basis=TOTAL&status=LATE&page=2',
     '?report=invoices&period=MONTH&customerId=5&amount=5.5&basis=TOTAL&status=DISCOUNTED',
     '?report=collection&period=YEAR&customerId=5&amount=5.5&method=CLIQ&page=12',
+    '?report=ageing&customerId=5&amount=5.5&page=2',
+    '?report=customer-details&period=BETWEEN&from=2026-11-01&to=2026-11-30&customerId=5&page=2',
   ])('gives back every filter of %s', (search) => {
     expect(toSearch(read(search))).toBe(search)
   })
@@ -31,6 +34,7 @@ describe('the address', () => {
     expect(toSearch({ ...filters, report: 'collection' })).toBe(
       '?report=collection&period=YEAR&amount=5',
     )
+    expect(toSearch({ ...filters, report: 'ageing' })).toBe('?report=ageing&amount=5')
     expect(toSearch(read('?period=YEAR&from=2026-01-01&method=CASH'))).toBe(
       '?report=customers&period=YEAR',
     )
@@ -81,6 +85,14 @@ it('is filtered by a filter, and not by a page or a report', () => {
   expect(isFiltered({ ...withoutFilters('invoices'), page: 4 })).toBe(false)
   expect(isFiltered({ ...all, status: 'OPEN' })).toBe(true)
   expect(isFiltered({ ...all, basis: 'TOTAL' })).toBe(true)
+})
+
+it('needs a customer for the details only', () => {
+  expect(needsCustomer(withoutFilters('customer-details'))).toBe(true)
+  expect(needsCustomer(read('?report=customer-details&customerId=5'))).toBe(false)
+  expect(needsCustomer(withoutFilters('ageing'))).toBe(false)
+  // No broken period is left behind by another report
+  expect(checkFilters(read('?report=ageing&period=BETWEEN'))).toEqual({})
 })
 
 describe('checks', () => {

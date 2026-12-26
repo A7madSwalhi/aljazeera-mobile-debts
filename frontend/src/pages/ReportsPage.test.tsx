@@ -81,6 +81,56 @@ const collection = {
     },
   ],
 }
+const ageing = {
+  totals: { upTo30: '237.750', from31To60: '110.000', over60: '320.000', remaining: '667.750' },
+  items: [
+    {
+      id: 5,
+      fullName: 'محمد العلي',
+      upTo30: '110.000',
+      from31To60: '40.000',
+      over60: '0.000',
+      remaining: '150.000',
+      late: false,
+    },
+    {
+      id: 4,
+      fullName: 'رنا عودة',
+      upTo30: '0.000',
+      from31To60: '70.000',
+      over60: '0.000',
+      remaining: '70.000',
+      late: true,
+    },
+  ],
+}
+const paidPart = { id: 94, receiptNo: 2094, method: 'CASH', paidAt: '2026-12-25' }
+const details = {
+  totals: invoices.totals,
+  items: [
+    {
+      invoice: invoices.items[0],
+      items: [
+        {
+          id: 1,
+          description: 'شاحن سريع',
+          quantity: 2,
+          unitPrice: '23.000',
+          lineTotal: '46.000',
+        },
+        {
+          id: 2,
+          description: 'سماعات سلكية',
+          quantity: 1,
+          unitPrice: '44.000',
+          lineTotal: '44.000',
+        },
+      ],
+      payments: [{ ...paidPart, amount: '50.000' }],
+    },
+    { invoice: invoices.items[1], items: [], payments: [{ ...paidPart, amount: '20.000' }] },
+  ] as object[],
+}
 const mohammad = { id: 5, fullName: 'محمد العلي', phone: '0790000101' }
 const admin: CurrentUser = {
   id: 1,
@@ -115,7 +165,7 @@ beforeEach(() => {
     const type = pathname.replace('/api/reports/', '')
     asked.push(type + search)
     if (refusal) return refusal.clone()
-    const report = { customers, invoices, collection }[type]!
+    const report = { customers, invoices, collection, ageing, 'customer-details': details }[type]!
     const page = Number(searchParams.get('page'))
     const isAfterLast = total !== null && page * 20 >= total
     return Response.json({
@@ -159,6 +209,11 @@ const cells = async (name: RegExp) =>
   within(await screen.findByRole('row', { name }))
     .getAllByRole('cell')
     .map((cell) => cell.textContent)
+const rowsOf = (table: HTMLElement) =>
+  within(table)
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => [...row.children].map((cell) => cell.textContent).join(' '))
 const totals = () =>
   screen
     .getAllByRole('definition')
@@ -195,6 +250,8 @@ it('shows the customers first, with the totals of the server', async () => {
     'الزبائن',
     'الفواتير',
     'التحصيل',
+    'أعمار الديون',
+    'تفاصيل زبون',
   ])
 })
 
@@ -248,6 +305,97 @@ it('shows another method when it has an amount', async () => {
   await screen.findByText('5.000')
   expect(totals()).toContain('أخرى 5.000')
   collection.totals.other = '0.000'
+})
+
+it('shows the ages of the debts, until today only', async () => {
+  const router = open()
+  await screen.findByRole('row', { name: /خالد/ })
+  await userEvent.selectOptions(field('الفترة'), 'هذه السنة')
+  await userEvent.click(tab('أعمار الديون'))
+  expect(await cells(/محمد/)).toEqual(['110.000', '40.000', '0.000', '150.000', ''])
+  expect(await cells(/رنا/)).toEqual(['0.000', '70.000', '0.000', '70.000', 'متأخر'])
+  expect(totals()).toEqual([
+    'مجموع الديون 667.750',
+    'حتى 30 يومًا 237.750',
+    '31 إلى 60 يومًا 110.000',
+    'أكثر من 60 يومًا 320.000',
+  ])
+  expect(labels()).toEqual(['الزبون', 'المبلغ أكثر من (د.أ)'])
+  expect(
+    screen.getByText('العمر محسوب من تاريخ الفاتورة حتى اليوم، على المتبقي منها فقط.'),
+  ).toBeInTheDocument()
+  expect(address(router)).toBe('?report=ageing')
+  expect(asked.at(-1)).toBe('ageing?page=0')
+})
+
+it('moves to the first field when the filters of the ages are cleared', async () => {
+  const router = open('?report=ageing&amount=5')
+  await userEvent.click(await screen.findByRole('button', { name: 'مسح الفلاتر' }))
+  await waitFor(() => expect(address(router)).toBe('?report=ageing'))
+  expect(field('الزبون')).toHaveFocus()
+})
+
+it('asks for a customer, and then shows every invoice with its items and payments', async () => {
+  const router = open('?report=customer-details')
+  expect(await screen.findByText('اختر زبونًا من الفلاتر لعرض تفاصيله.')).toBeInTheDocument()
+  expect(field('الزبون')).toBeValid()
+  expect(asked).toEqual([])
+  expect(labels()).toEqual(['الفترة', 'الزبون'])
+
+  await userEvent.type(field('الزبون'), 'محمد')
+  await userEvent.click(await screen.findByRole('option', { name: /محمد العلي/ }))
+  const items = await screen.findByRole('table', { name: 'سلع فاتورة 1036' })
+  expect(address(router)).toBe('?report=customer-details&customerId=5')
+  expect(asked).toEqual(['customer-details?customerId=5&page=0'])
+  expect(rowsOf(items)).toEqual(['شاحن سريع 2 23.000 46.000', 'سماعات سلكية 1 44.000 44.000'])
+  expect(rowsOf(screen.getByRole('table', { name: 'دفعات فاتورة 1036' }))).toEqual([
+    'R-2094 نقدًا 25/12/2026 50.000',
+  ])
+  // The same payment, with what went to this debt
+  expect(rowsOf(screen.getByRole('table', { name: 'دفعات دين قديم 1012' }))).toEqual([
+    'R-2094 نقدًا 25/12/2026 20.000',
+  ])
+  expect(screen.queryByRole('table', { name: 'سلع دين قديم 1012' })).not.toBeInTheDocument()
+  expect(screen.getByText('دين قديم من الدفتر، بلا سلع.')).toBeInTheDocument()
+  const heading = screen.getByRole('heading', { name: 'فاتورة 1036' })
+  expect(heading.parentElement).toHaveTextContent(
+    'فاتورة 103615/11/2026المجموع 90.000المدفوع 50.000المتبقي 40.000',
+  )
+  expect(totals()).toEqual([
+    'عدد الفواتير 1',
+    'ديون قديمة 1',
+    'المجموع 130.000',
+    'المدفوع 50.000',
+    'المتبقي 80.000',
+  ])
+})
+
+it('says that nothing is paid, or that the customer has no invoices', async () => {
+  const [sale, debt] = details.items
+  details.items = [
+    { ...sale, payments: [] },
+    { ...debt, payments: [] },
+  ]
+  open('?report=customer-details&customerId=5')
+  expect(await screen.findByText('لا توجد دفعات على هذه الفاتورة.')).toBeInTheDocument()
+  expect(screen.getByText('لا توجد دفعات على هذا الدين.')).toBeInTheDocument()
+  details.items = [sale, debt]
+
+  total = 0
+  await userEvent.selectOptions(field('الفترة'), 'اليوم')
+  expect(
+    await screen.findByText('لا توجد فواتير لهذا الزبون في الفترة المختارة.'),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument()
+})
+
+it('turns the pages of the details', async () => {
+  total = 45
+  const router = open('?report=customer-details&customerId=5')
+  await userEvent.click(await screen.findByRole('button', { name: 'التالي' }))
+  await waitFor(() => expect(address(router)).toBe('?report=customer-details&customerId=5&page=2'))
+  expect(await screen.findByText('من 21 إلى 40، المجموع 45')).toBeInTheDocument()
+  expect(scrollIntoView).toHaveBeenCalled()
 })
 
 it('opens the report of a link as it was sent', async () => {
@@ -411,6 +559,8 @@ it('shows only the reports of the open sections', async () => {
   open('', custom('REPORTS:view', 'INVOICES:view'))
   await screen.findByRole('row', { name: /1036/ })
   expect(screen.queryByRole('button', { name: 'الزبائن' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'أعمار الديون' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'تفاصيل زبون' })).not.toBeInTheDocument()
   // The search of the customers is closed too
   expect(screen.queryByLabelText('الزبون')).not.toBeInTheDocument()
 })
@@ -422,6 +572,28 @@ it('says why a link to a closed report does not open', async () => {
   await userEvent.click(tab('الزبائن'))
   await screen.findByRole('row', { name: /خالد/ })
   expect(screen.queryByRole('columnheader', { name: 'آخر دفعة' })).not.toBeInTheDocument()
+})
+
+it('opens the details only with the customers and the invoices', async () => {
+  const [sale, debt] = details.items
+  details.items = [{ ...sale, payments: null }]
+  open(
+    '?report=customer-details&customerId=5',
+    custom('REPORTS:view', 'CUSTOMERS:view', 'INVOICES:view'),
+  )
+  await screen.findByRole('table', { name: 'سلع فاتورة 1036' })
+  // Not as if nothing was paid
+  expect(screen.queryByText(/لا توجد دفعات/)).not.toBeInTheDocument()
+  expect(screen.getAllByRole('table')).toHaveLength(1)
+  details.items = [sale, debt]
+})
+
+it('keeps the details closed without the invoices', async () => {
+  open('?report=customer-details&customerId=5', custom('REPORTS:view', 'CUSTOMERS:view'))
+  expect(await screen.findByText(/لا تملك صلاحية لهذا التقرير/)).toBeInTheDocument()
+  expect(asked).toEqual([])
+  expect(screen.getByRole('button', { name: 'أعمار الديون' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'تفاصيل زبون' })).not.toBeInTheDocument()
 })
 
 it('says why there is no report without an open section', async () => {

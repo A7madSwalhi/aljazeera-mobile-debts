@@ -60,6 +60,19 @@ final class ReportFilters {
     return column + " BETWEEN :from AND :to";
   }
 
+  /** For a report of what is owed now, which has no period. */
+  void untilToday() {
+    words.add("حتى اليوم");
+  }
+
+  /** For a report that is only about one customer. */
+  String oneCustomer(String column, Optional<CustomerChoice> customer) {
+    if (request.customerId() == null) {
+      errors.add("customerId", Optional.of("اختر الزبون"));
+    }
+    return customer(column, customer);
+  }
+
   /**
    * @param customer the chosen one, or empty if it does not exist
    */
@@ -139,7 +152,7 @@ final class ReportFilters {
     return values;
   }
 
-  /** The filters in use, the period first. */
+  /** The filters in use, the time first. */
   List<String> words() {
     return words;
   }

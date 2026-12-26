@@ -24,6 +24,17 @@ type CustomerLine = {
 
 type InvoiceType = 'SALE' | 'OPENING_BALANCE'
 
+type AgeingLine = {
+  id: number
+  fullName: string
+  upTo30: string
+  from31To60: string
+  over60: string
+  /** The sum of the three. */
+  remaining: string
+  late: boolean
+}
+
 type InvoiceLine = {
   id: number
   invoiceNo: number
@@ -46,6 +57,30 @@ type PaymentLine = {
   amount: string
 }
 
+export type InvoiceWithDetails = {
+  invoice: InvoiceLine
+  /** Empty for an old debt. */
+  items: {
+    id: number
+    description: string
+    quantity: number
+    unitPrice: string
+    lineTotal: string
+  }[]
+  /** Each with the part that went to this invoice. Null for a reader who may not see payments. */
+  payments:
+    | { id: number; receiptNo: number; method: PaymentMethod; paidAt: string; amount: string }[]
+    | null
+}
+
+type InvoiceTotals = {
+  invoiceCount: number
+  totalAmount: string
+  discount: string
+  paid: string
+  remaining: string
+}
+
 type Of<Type, Totals, Line> = {
   type: Type
   /** The filters in words. */
@@ -62,18 +97,14 @@ type Of<Type, Totals, Line> = {
 /** Every amount is text from the server, which also adds them up. */
 export type Report =
   | Of<'customers', { totalAmount: string; paid: string; remaining: string }, CustomerLine>
-  | Of<
-      'invoices',
-      {
-        invoiceCount: number
-        totalAmount: string
-        discount: string
-        paid: string
-        remaining: string
-      },
-      InvoiceLine
-    >
+  | Of<'invoices', InvoiceTotals, InvoiceLine>
   | Of<'collection', { amount: string; cash: string; cliq: string; other: string }, PaymentLine>
+  | Of<
+      'ageing',
+      { upTo30: string; from31To60: string; over60: string; remaining: string },
+      AgeingLine
+    >
+  | Of<'customer-details', InvoiceTotals, InvoiceWithDetails>
 
 // ---- totals
 
@@ -105,6 +136,7 @@ function totalsOf({ type, totals, total }: Report): [string, string | number][] 
         ['المتبقي', totals.remaining],
       ]
     case 'invoices':
+    case 'customer-details':
       return [
         ['عدد الفواتير', totals.invoiceCount],
         // Otherwise the lines are more than their number
@@ -112,7 +144,8 @@ function totalsOf({ type, totals, total }: Report): [string, string | number][] 
           ? [['ديون قديمة', total - totals.invoiceCount] satisfies [string, number]]
           : []),
         ['المجموع', totals.totalAmount],
-        ['الخصم', totals.discount],
+        // Not in the design of the details
+        ...(type === 'invoices' ? [['الخصم', totals.discount] satisfies [string, string]] : []),
         ['المدفوع', totals.paid],
         ['المتبقي', totals.remaining],
       ]
@@ -125,12 +158,22 @@ function totalsOf({ type, totals, total }: Report): [string, string | number][] 
         ...(totals.other === '0.000' ? [] : [['أخرى', totals.other] satisfies [string, string]]),
         ['عدد الدفعات', total],
       ]
+    case 'ageing':
+      return [
+        ['مجموع الديون', totals.remaining],
+        ['حتى 30 يومًا', totals.upTo30],
+        ['31 إلى 60 يومًا', totals.from31To60],
+        ['أكثر من 60 يومًا', totals.over60],
+      ]
   }
 }
 
 // ---- tables
 
-export function ReportTable({ report }: { report: Report }) {
+type ReportTableProps = { report: Exclude<Report, { type: 'customer-details' }> }
+
+/** For every report that is one table. */
+export function ReportTable({ report }: ReportTableProps) {
   const canSeePayments = usePermission('PAYMENTS:view')
   const canSeeInvoices = usePermission('INVOICES:view')
   const wide = 'tablet:min-w-210'
@@ -165,12 +208,23 @@ export function ReportTable({ report }: { report: Report }) {
           rowKey={(payment) => payment.id}
         />
       )
+    case 'ageing':
+      return (
+        <LedgerTable
+          caption="تقرير أعمار الديون"
+          className="tablet:min-w-205"
+          columns={ageingColumns}
+          rows={report.items}
+          rowKey={(customer) => customer.id}
+        />
+      )
   }
 }
 
 const money = (amount: string) => <Money amount={amount} currency={false} />
 const bold = (amount: string) => <Money amount={amount} currency={false} className="font-bold" />
 const day = (date: string) => <span className="tabular-nums">{formatDate(date)}</span>
+const lateBadge = (late: boolean) => (late ? <Badge tone="warn">متأخر</Badge> : null)
 // Leads to the account of the customer once it exists (S-30)
 const name = (fullName: string) => <bdi className="min-w-0 wrap-anywhere">{fullName}</bdi>
 
@@ -195,11 +249,22 @@ const customerColumns: LedgerColumn<CustomerLine>[] = [
     header: 'آخر دفعة',
     cell: ({ lastPayment }) => (lastPayment ? day(lastPayment) : 'لم يدفع'),
   },
+  { key: 'status', header: 'الحالة', cell: ({ late }) => lateBadge(late) },
+]
+
+const ageingColumns: LedgerColumn<AgeingLine>[] = [
   {
-    key: 'status',
-    header: 'الحالة',
-    cell: ({ late }) => (late ? <Badge tone="warn">متأخر</Badge> : null),
+    key: 'customer',
+    header: 'الزبون',
+    rowHeader: true,
+    className: 'tablet:w-[24%]',
+    cell: ({ fullName }) => name(fullName),
   },
+  { key: 'upTo30', header: 'حتى 30 يومًا', cell: ({ upTo30 }) => money(upTo30) },
+  { key: 'from31To60', header: '31 إلى 60 يومًا', cell: ({ from31To60 }) => money(from31To60) },
+  { key: 'over60', header: 'أكثر من 60 يومًا', cell: ({ over60 }) => money(over60) },
+  { key: 'total', header: 'المجموع (د.أ)', cell: ({ remaining }) => bold(remaining) },
+  { key: 'status', header: 'الحالة', cell: ({ late }) => lateBadge(late) },
 ]
 
 const invoiceColumns: LedgerColumn<InvoiceLine>[] = [
