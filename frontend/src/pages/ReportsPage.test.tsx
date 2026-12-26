@@ -151,6 +151,8 @@ const custom = (...permissions: string[]): CurrentUser => ({
 
 const fetchMock = vi.fn<typeof fetch>()
 const scrollIntoView = vi.fn()
+/** What a link waits for, as the real one waits for the session. */
+let session: Promise<void> | undefined
 /** The reports that were asked for, after /api/reports/. */
 let asked: string[]
 let total: number | null
@@ -158,6 +160,7 @@ let refusal: Response | null
 
 beforeEach(() => {
   asked = []
+  session = undefined
   total = null
   refusal = null
   Element.prototype.scrollIntoView = scrollIntoView
@@ -193,7 +196,10 @@ function open(search = '', user = admin) {
     [
       {
         id: APP_ROUTE,
-        loader: () => user,
+        loader: async () => {
+          await session
+          return user
+        },
         shouldRevalidate: () => true,
         children: [
           { path: '/reports', element: <ReportsPage title="التقارير" /> },
@@ -224,6 +230,20 @@ const totals = () =>
 const tab = (name: string) => screen.getByRole('button', { name })
 const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name)
 const labels = () => [...document.querySelectorAll('label')].map((label) => label.textContent)
+
+it('opens the invoice that is pressed right after typing', async () => {
+  const router = open('?report=invoices')
+  const invoice = await screen.findByRole('link', { name: /1036/ })
+  let answer = () => {}
+  session = new Promise((resolve) => (answer = resolve))
+  await userEvent.type(field('المبلغ أكثر من (د.أ)'), '7')
+  await userEvent.click(invoice)
+  // Longer than the wait after the last key
+  await act(() => new Promise((resolve) => setTimeout(resolve, 500)))
+  answer()
+  expect(await screen.findByText('الفاتورة نفسها')).toBeVisible()
+  expect(router.state.location.pathname).toBe('/invoices/36')
+})
 
 it('shows the customers first, with the totals of the server', async () => {
   const router = open()
