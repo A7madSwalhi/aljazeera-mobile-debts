@@ -43,6 +43,10 @@ let asked: string[]
 let total: number
 /** As the server: the number of a new customer, and nothing after an edit. */
 const savedAnswer = () =>
+  sent.at(-1)?.path.endsWith('/opening-balances')
+    ? Response.json({ id: 3, invoiceNo: 1003, totalAmount: '40.500' }, { status: 201 })
+    : customerAnswer()
+const customerAnswer = () =>
   sent.at(-1)?.method === 'POST' && sent.at(-1)?.path === '/api/customers'
     ? Response.json({ id: 9 }, { status: 201 })
     : new Response(null, { status: 204 })
@@ -97,7 +101,11 @@ const DUPLICATE = 'هذا الرقم مسجل باسم خالد النمر. إذ
 const warnOnce = () => {
   changeAnswer = () => {
     changeAnswer = savedAnswer
-    const problem = { code: 'CONFIRMATION_REQUIRED', detail: DUPLICATE, warning: 'DUPLICATE_PHONE' }
+    const problem = {
+      code: 'CONFIRMATION_REQUIRED',
+      detail: DUPLICATE,
+      warning: 'DUPLICATE_PHONE',
+    }
     return Response.json(problem, { status: 409 })
   }
 }
@@ -418,6 +426,208 @@ it.each([
 function custom(permission: string): CurrentUser {
   return { ...admin, role: 'CUSTOM', permissions: ['CUSTOMERS:view', permission] }
 }
+
+// ---- old debts
+
+const KEY = expect.stringMatching(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+const DEBT = 'دين قديم من الدفتر (اختياري)'
+const DEBT_DATE = 'تاريخ الدين القديم'
+const NOTE = 'ملاحظة (اختياري)'
+const setDate = (label: string, value: string) =>
+  fireEvent.change(field(label), { target: { value } })
+const keys = () =>
+  sent.map(({ body }) => {
+    const { requestKey, openingBalance } = body as Record<string, { requestKey: string }>
+    return requestKey ?? openingBalance.requestKey
+  })
+
+it('adds a customer with an old debt in one request', async () => {
+  await open()
+  await fillNew()
+  await userEvent.type(field(DEBT), '٤٠٫٥')
+  setDate(DEBT_DATE, '2025-03-10')
+  await userEvent.type(field(NOTE), ' صفحة 12 ')
+  await save()
+  expect(await screen.findByText('أُضيف أحمد النمر')).toBeInTheDocument()
+  expect(sent).toEqual([
+    {
+      method: 'POST',
+      path: '/api/customers',
+      body: {
+        fullName: 'أحمد النمر',
+        phone: '0790000103',
+        address: null,
+        confirmed: [],
+        openingBalance: { requestKey: KEY, amount: '40.5', date: '2025-03-10', notes: 'صفحة 12' },
+      },
+    },
+  ])
+})
+
+it('checks the old debt of a new customer before sending', async () => {
+  await open()
+  await fillNew()
+  setDate(DEBT_DATE, '2025-03-10')
+  await save()
+  expect(field(DEBT)).toHaveFocus()
+  const missing = 'أدخل مبلغ الدين القديم، أو امسح تاريخه وملاحظته'
+  expect(field(DEBT)).toHaveAccessibleDescription(missing)
+  setDate(DEBT_DATE, '')
+  await userEvent.type(field(NOTE), 'صفحة 12')
+  await save()
+  expect(field(DEBT)).toHaveAccessibleDescription(missing)
+  await userEvent.type(field(DEBT), '40')
+  setDate(DEBT_DATE, '')
+  await save()
+  expect(field(DEBT_DATE)).toHaveFocus()
+  expect(field(DEBT_DATE)).toHaveAccessibleDescription('اختر تاريخ الدين')
+  expect(sent).toEqual([])
+})
+
+it('keeps the key of a new customer with a debt over a warning and a lost answer', async () => {
+  warnOnce()
+  await open()
+  await fillNew()
+  await userEvent.type(field(DEBT), '40')
+  setDate(DEBT_DATE, '2025-03-10')
+  await save()
+  await screen.findByText(DUPLICATE)
+  changeAnswer = () => Promise.reject(new TypeError('Failed to fetch'))
+  await click('حفظ رغم التكرار')
+  expect(await screen.findByText(/ولن يتكرر شيء/)).toBeInTheDocument()
+  changeAnswer = savedAnswer
+  await click('حفظ رغم التكرار')
+  expect(await screen.findByText('أُضيف أحمد النمر')).toBeInTheDocument()
+  expect(sent).toHaveLength(3)
+  expect(new Set(keys()).size).toBe(1)
+})
+
+it('does not ask for a note', async () => {
+  await open()
+  await fillNew()
+  await userEvent.type(field(DEBT), '40')
+  setDate(DEBT_DATE, '2025-03-10')
+  await save()
+  expect(await screen.findByText('أُضيف أحمد النمر')).toBeInTheDocument()
+  expect(sent[0].body).toMatchObject({ openingBalance: { notes: null } })
+})
+
+it.each([
+  [DEBT_DATE, { 'openingBalance.date': 'تاريخ الدين لا يمكن أن يكون في المستقبل' }],
+  [NOTE, { 'openingBalance.notes': 'الملاحظة 500 حرف على الأكثر' }],
+])('shows the refusal of the server under its field: %s', async (label, errors) => {
+  changeAnswer = () =>
+    Response.json({ code: 'VALIDATION_FAILED', detail: 'x', errors }, { status: 422 })
+  await open()
+  await fillNew()
+  await userEvent.type(field(DEBT), '40')
+  setDate(DEBT_DATE, '2025-03-10')
+  await save()
+  await waitFor(() => expect(field(label)).toHaveFocus())
+  expect(field(label)).toHaveAccessibleDescription(Object.values(errors)[0])
+  expect(screen.queryByText('x')).not.toBeInTheDocument()
+})
+
+it('adds an old debt to a customer and stays on the same search', async () => {
+  await open()
+  await userEvent.type(field('بحث في الزبائن'), 'خالد')
+  await waitFor(() => expect(asked).toHaveLength(2))
+  await click('دين قديم على خالد النمر')
+  expect(screen.getByRole('heading', { name: 'دين قديم من الدفتر' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'إضافة زبون' })).not.toBeInTheDocument()
+  expect(field('المبلغ المتبقي (د.أ)')).toHaveFocus()
+  await userEvent.type(field('المبلغ المتبقي (د.أ)'), '٤٠٫٥')
+  setDate('تاريخ الدين', '2025-03-10')
+  await userEvent.type(field('ملاحظة (اختياري)'), ' صفحة 12 ')
+  await click('حفظ الدين القديم')
+
+  const message = await screen.findByText(
+    'أُضيف دين قديم بقيمة 40.500 د.أ بتاريخ 10/03/2025 إلى حساب خالد النمر',
+  )
+  expect(message.closest('[tabindex]')).toHaveFocus()
+  expect(sent).toEqual([
+    {
+      method: 'POST',
+      path: '/api/customers/1/opening-balances',
+      body: { requestKey: KEY, amount: '40.5', date: '2025-03-10', notes: 'صفحة 12' },
+    },
+  ])
+  await waitFor(() => expect(asked).toEqual(['|0', 'خالد|0', 'خالد|0']))
+})
+
+it('shows the mistakes of an old debt before sending', async () => {
+  await open()
+  await click('دين قديم على خالد النمر')
+  await click('حفظ الدين القديم')
+  expect(field('المبلغ المتبقي (د.أ)')).toHaveFocus()
+  expect(field('المبلغ المتبقي (د.أ)')).toHaveAccessibleDescription(/أكبر من صفر/)
+  expect(field('تاريخ الدين')).toHaveAccessibleDescription('اختر تاريخ الدين')
+  expect(sent).toEqual([])
+})
+
+it('offers a stopped customer an old debt, and shows the refusal under the date', async () => {
+  const date = 'هذا الزبون موقوف. اختر تاريخًا قبل اليوم، أو فعّله أولًا'
+  changeAnswer = () =>
+    Response.json({ code: 'VALIDATION_FAILED', detail: 'x', errors: { date } }, { status: 422 })
+  await open()
+  await click('دين قديم على عمر زيدان')
+  await userEvent.type(field('المبلغ المتبقي (د.أ)'), '40.5')
+  setDate('تاريخ الدين', '2025-03-10')
+  await click('حفظ الدين القديم')
+  await waitFor(() => expect(field('تاريخ الدين')).toHaveFocus())
+  expect(field('تاريخ الدين')).toHaveAccessibleDescription(date)
+  expect(field('المبلغ المتبقي (د.أ)')).toHaveValue('40.5')
+
+  changeAnswer = savedAnswer
+  await click('حفظ الدين القديم')
+  expect(await screen.findByText(/إلى حساب عمر زيدان/)).toBeInTheDocument()
+})
+
+it('saves an old debt once for two clicks, and with the same key after a lost answer', async () => {
+  let fail: (error: Error) => void = () => {}
+  changeAnswer = () => new Promise((_, reject) => (fail = reject))
+  await open()
+  await click('دين قديم على خالد النمر')
+  await userEvent.type(field('المبلغ المتبقي (د.أ)'), '40')
+  setDate('تاريخ الدين', '2025-03-10')
+  await click('حفظ الدين القديم')
+  await click('حفظ الدين القديم')
+  await waitFor(() => expect(sent).toHaveLength(1))
+  fail(new TypeError('Failed to fetch'))
+  expect(await screen.findByText(/احفظه مرة أخرى كما هو، ولن يتكرر/)).toBeInTheDocument()
+  changeAnswer = savedAnswer
+  await click('حفظ الدين القديم')
+  expect(await screen.findByText(/أُضيف دين قديم/)).toBeInTheDocument()
+  expect(sent).toHaveLength(2)
+  expect(new Set(keys()).size).toBe(1)
+})
+
+it('goes back from an old debt to its button and loads the list again', async () => {
+  await open()
+  await click('دين قديم على خالد النمر')
+  await click('رجوع')
+  expect(button('دين قديم على خالد النمر')).toHaveFocus()
+  await waitFor(() => expect(asked).toHaveLength(2))
+})
+
+it('hides the old debts from everyone but an ADMIN', async () => {
+  await open({
+    ...admin,
+    role: 'CUSTOM',
+    permissions: ['CUSTOMERS:view', 'CUSTOMERS:create', 'CUSTOMERS:edit', 'INVOICES:create'],
+  })
+  expect(screen.queryByRole('button', { name: /دين قديم/ })).not.toBeInTheDocument()
+  await click('إضافة زبون')
+  expect(screen.queryByLabelText(DEBT)).not.toBeInTheDocument()
+  expect(screen.queryByLabelText(DEBT_DATE)).not.toBeInTheDocument()
+  expect(screen.queryByLabelText(NOTE)).not.toBeInTheDocument()
+})
+
+it('has no old debt in the form that edits a customer', async () => {
+  await open()
+  await click('تعديل خالد النمر')
+  expect(screen.queryByLabelText(DEBT)).not.toBeInTheDocument()
+})
 
 it('offers to load the list again', async () => {
   fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
