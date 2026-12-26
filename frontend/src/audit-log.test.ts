@@ -131,6 +131,20 @@ it('describes a corrected invoice and its replacement', () => {
   ).toEqual(['بدل الفاتورة: 1042'])
 })
 
+it('names the invoices that were chosen for a payment', () => {
+  const newValues = {
+    chosenInvoices: [
+      { invoiceId: 1, invoiceNo: 1036 },
+      { invoiceId: 2, invoiceNo: 1042 },
+    ],
+    allocations: [{ amount: '30.000', invoiceId: 1, invoiceNo: 1036 }],
+  }
+  expect(lines({ action: 'CREATE', entityType: 'PAYMENT', newValues })).toEqual([
+    'اختار الفواتير: 1036 | 1042',
+    'على الفاتورة: 1036، المبلغ 30.000',
+  ])
+})
+
 it('describes a payment and the invoices it went to', () => {
   const payment: Partly = {
     action: 'CREATE',

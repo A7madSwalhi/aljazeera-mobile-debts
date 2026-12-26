@@ -21,8 +21,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -71,6 +74,10 @@ class PaymentService {
 
   @Transactional
   Saved create(CurrentUser actor, PaymentRequest request) {
+    // The refusals below tell about the invoices, so they are only for whoever may see them
+    if (request.invoiceIds() != null) {
+      actor.require(Permission.INVOICES_VIEW);
+    }
     BigDecimal amount = checkTyped(request);
     Optional<Customer> customer = customers.findByIdForUpdate(request.customerId());
     Optional<Payment> earlier = findEarlier(request.requestKey());
@@ -94,7 +101,8 @@ class PaymentService {
                 : Optional.empty())
         .add("paidAt", PaymentRules.checkDate(paidAt, today))
         .throwIfAny();
-    List<Part> parts = distribute(request.customerId(), amount, paidAt);
+    List<Open> payable = findPayable(request);
+    List<Part> parts = distribute(amount, paidAt, payable, request.invoiceIds() != null);
     Payment payment =
         recorder.record(
             new Payment(
@@ -107,7 +115,10 @@ class PaymentService {
                 entityManager.getReference(User.class, actor.id()),
                 now,
                 null),
-            parts.stream().map(this::toShare).toList());
+            parts.stream().map(this::toShare).toList(),
+            request.invoiceIds() == null
+                ? List.of()
+                : payable.stream().map(this::toInvoice).toList());
     return new Saved(describe(payment, actor), true);
   }
 
@@ -152,12 +163,18 @@ class PaymentService {
         && earlier.getCustomer().getId().equals(request.customerId())
         && earlier.getAmount().compareTo(amount) == 0
         && earlier.getMethod() == request.method()
-        && earlier.getPaidAt().equals(paidAt)) {
+        && earlier.getPaidAt().equals(paidAt)
+        && isChosenAs(earlier, request.invoiceIds())) {
       return describe(earlier, actor);
     }
     throw usedKey(
         "حُفظت هذه الدفعة سابقًا بالإيصال R-%d وبمحتوى مختلف، ولم يُحفظ التعديل."
             .formatted(earlier.getReceiptNo()));
+  }
+
+  private boolean isChosenAs(Payment earlier, List<Long> invoiceIds) {
+    Set<Long> chosen = invoiceIds == null ? Set.of() : Set.copyOf(invoiceIds);
+    return chosen.equals(Set.copyOf(payments.findChosenInvoiceIds(earlier.getId())));
   }
 
   private static ApiException usedKey(String detail) {
@@ -173,19 +190,52 @@ class PaymentService {
             "customerId",
             request.customerId() == null ? Optional.of("اختر الزبون") : Optional.empty())
         .add("amount", PaymentRules.checkAmount(request.amount()))
+        .add(
+            "invoiceIds",
+            Optional.ofNullable(request.invoiceIds()).flatMap(PaymentRules::checkChoice))
         .throwIfAny();
     return TypedAmount.parsePositive(request.amount()).orElseThrow();
   }
 
   /**
-   * Only after the lock of the customer. The view leaves out the voided invoices.
-   *
-   * <p>A day before one of the paid invoices is refused (BR-16), as in the design. To skip the
-   * invoice instead would put the money where the user does not expect it.
+   * What the amount may go to: the chosen invoices, or all that the customer owes. Only after the
+   * lock of the customer. The view leaves out the voided invoices.
    */
-  private List<Part> distribute(Long customerId, BigDecimal amount, LocalDate paidAt) {
-    List<Open> open = balances.findOpenByCustomerId(customerId).stream().map(Open::of).toList();
-    PaymentRules.checkRemaining(amount, PaymentDistribution.total(open))
+  private List<Open> findPayable(PaymentRequest request) {
+    List<Open> open =
+        balances.findOpenByCustomerId(request.customerId()).stream().map(Open::of).toList();
+    if (request.invoiceIds() == null) {
+      return open;
+    }
+    Set<Long> openIds = open.stream().map(Open::id).collect(Collectors.toSet());
+    new FieldErrors()
+        .add(
+            "invoiceIds",
+            request.invoiceIds().stream()
+                .filter(id -> !openIds.contains(id))
+                .findFirst()
+                .map(id -> whyNotOpen(id, request.customerId())))
+        .throwIfAny();
+    Set<Long> chosenIds = Set.copyOf(request.invoiceIds());
+    return open.stream().filter(invoice -> chosenIds.contains(invoice.id())).toList();
+  }
+
+  /** Nothing is told about the invoice of another customer, not even that it exists. */
+  private String whyNotOpen(Long invoiceId, Long customerId) {
+    return invoices
+        .findById(invoiceId)
+        .filter(invoice -> Objects.equals(invoice.getCustomer().getId(), customerId))
+        .map(PaymentRules::notOpen)
+        .orElse("إحدى الفواتير المختارة ليست لهذا الزبون. راجع اختيارك");
+  }
+
+  /**
+   * A day before one of the paid invoices is refused (BR-16), as in the design. To skip the invoice
+   * instead would put the money where the user does not expect it.
+   */
+  private static List<Part> distribute(
+      BigDecimal amount, LocalDate paidAt, List<Open> payable, boolean isChosen) {
+    PaymentRules.checkRemaining(amount, PaymentDistribution.total(payable), isChosen)
         .ifPresent(message -> {
           throw new ApiException(
               HttpStatus.UNPROCESSABLE_CONTENT,
@@ -193,7 +243,7 @@ class PaymentService {
               message,
               Map.of("amount", message));
         });
-    List<Part> parts = PaymentDistribution.oldestFirst(amount, open);
+    List<Part> parts = PaymentDistribution.oldestFirst(amount, payable);
     // The newest one, whose date is right for the others too
     new FieldErrors()
         .add("paidAt", PaymentRules.checkInvoiceDate(paidAt, parts.getLast().invoice()))
@@ -204,7 +254,11 @@ class PaymentService {
   // ---- saving and reading
 
   private Share toShare(Part part) {
-    return new Share(invoices.findById(part.invoice().id()).orElseThrow(), part.amount());
+    return new Share(toInvoice(part.invoice()), part.amount());
+  }
+
+  private Invoice toInvoice(Open open) {
+    return invoices.findById(open.id()).orElseThrow();
   }
 
   private PaymentReceipt describe(Payment payment, CurrentUser user) {

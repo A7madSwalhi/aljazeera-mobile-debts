@@ -10,6 +10,8 @@ import com.aljazeera.debts.TestcontainersConfiguration;
 import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.users.Role;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +36,10 @@ class PayingCustomersIT {
   private static final CurrentUser CASHIER =
       new CurrentUser(
           1L, "sara", "سارة", Role.CUSTOM, false, List.of("PAYMENTS:view", "PAYMENTS:create"));
+
+  private static final CurrentUser INVOICE_READER =
+      new CurrentUser(
+          1L, "sara", "سارة", Role.CUSTOM, false, List.of("PAYMENTS:create", "INVOICES:view"));
 
   @Autowired private MockMvc mvc;
   @Autowired private JdbcTemplate jdbc;
@@ -111,7 +117,9 @@ class PayingCustomersIT {
         .andExpect(
             content()
                 .json(
-                    "{\"id\": %d, \"fullName\": \"أحمد النمر\", \"remaining\": \"40.001\"}"
+                    """
+                    {"id": %d, "fullName": "أحمد النمر", "remaining": "40.001", "invoices": null}
+                    """
                         .formatted(ahmad),
                     JsonCompareMode.STRICT));
     read(stopped).andExpect(jsonPath("$.remaining").value("12.500"));
@@ -119,6 +127,47 @@ class PayingCustomersIT {
     read(paid + 1000)
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("CUSTOMER_NOT_FOUND"));
+  }
+
+  /** Only with INVOICES:view. The oldest first, an old debt too, and no voided or paid one. */
+  @Test
+  void whoSeesInvoicesGetsTheOpenOnes() throws Exception {
+    owe(ahmad, "7", false);
+    jdbc.update(
+        """
+        UPDATE invoices SET invoice_date = '2025-03-10', type = 'OPENING_BALANCE'
+        WHERE customer_id = ? AND total_amount = 7
+        """,
+        ahmad);
+    List<Map<String, Object>> rows =
+        jdbc.queryForList(
+            """
+            SELECT id, invoice_no FROM invoices WHERE customer_id = ? AND voided_at IS NULL
+            ORDER BY invoice_date, invoice_no
+            """,
+            ahmad);
+    mvc.perform(get("/api/payments/customers/{id}", ahmad).with(as(INVOICE_READER)))
+        .andExpect(
+            content()
+                .json(
+                    """
+                    {"id": %d, "fullName": "أحمد النمر", "remaining": "47.001", "invoices": [
+                      {"id": %s, "invoiceNo": %s, "type": "OPENING_BALANCE",
+                       "invoiceDate": "2025-03-10", "remaining": "7.000"},
+                      {"id": %s, "invoiceNo": %s, "type": "SALE",
+                       "invoiceDate": "2026-12-01", "remaining": "40.000"},
+                      {"id": %s, "invoiceNo": %s, "type": "SALE",
+                       "invoiceDate": "2026-12-01", "remaining": "0.001"}]}
+                    """
+                        .formatted(
+                            Stream.concat(
+                                    Stream.of(ahmad),
+                                    rows.stream().flatMap(row -> row.values().stream()))
+                                .toArray()),
+                    JsonCompareMode.STRICT));
+    mvc.perform(get("/api/payments/customers/{id}", paid).with(as(INVOICE_READER)))
+        .andExpect(jsonPath("$.invoices").isEmpty())
+        .andExpect(jsonPath("$.invoices").isArray());
   }
 
   private ResultActions search(String q) throws Exception {
@@ -131,8 +180,11 @@ class PayingCustomersIT {
   }
 
   private static RequestPostProcessor cashier() {
-    return authentication(
-        UsernamePasswordAuthenticationToken.authenticated(CASHIER, null, List.of()));
+    return as(CASHIER);
+  }
+
+  private static RequestPostProcessor as(CurrentUser user) {
+    return authentication(UsernamePasswordAuthenticationToken.authenticated(user, null, List.of()));
   }
 
   private long insertCustomer(String name, String phone, boolean active) {
