@@ -33,7 +33,7 @@
 تطبيق واحد. الـ backend يخدم الـ API تحت `/api` وملفات الواجهة المبنية من المنفذ نفسه، فلا نحتاج CORS. روابط الصفحات مثل `/customers` تعيد `index.html`، أما `/actuator` والملفات غير الموجودة فتبقى 404، و`/api` لا يعيد الصفحة أبدًا.
 
 ```
-backend/    Spring Boot، الحزم حسب الميزة: auth, users, customers, products, invoices, payments, reports, audit, settings, backup, pdf, common
+backend/    Spring Boot، الحزم حسب الميزة: auth, users, customers, products, invoices, payments, reports, audit, settings, backup, printing, pdf, common
 frontend/   React + TypeScript + Vite، المجلدات حسب الميزة، ومكونات مشتركة في src/components
 database/   checks.sql لفحص القيود. الـ migrations في backend/src/main/resources/db/migration
 compose.yaml
