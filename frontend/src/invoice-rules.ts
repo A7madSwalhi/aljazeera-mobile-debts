@@ -32,11 +32,17 @@ export function checkDueDate(dueDate: string, invoiceDate: string) {
 
 type Line = { quantity: string; unitPrice: string }
 
+/** Null if the text is not an amount of more than zero. */
+function amountThousandths(typed: string): bigint | null {
+  if (checkUnitPrice(typed)) return null
+  const [whole, decimals = ''] = toAmountText(typed).split('.')
+  return BigInt(whole + decimals.padEnd(3, '0'))
+}
+
 function lineThousandths({ quantity, unitPrice }: Line): bigint | null {
   const pieces = parseQuantity(quantity)
-  if (pieces === null || checkUnitPrice(unitPrice)) return null
-  const [whole, decimals = ''] = toAmountText(unitPrice).split('.')
-  return pieces * BigInt(whole + decimals.padEnd(3, '0'))
+  const price = amountThousandths(unitPrice)
+  return pieces === null || price === null ? null : pieces * price
 }
 
 function totalThousandths(lines: Line[]): bigint | null {
@@ -49,10 +55,30 @@ function totalThousandths(lines: Line[]): bigint | null {
   return total
 }
 
-function toAmount(thousandths: bigint | null): string | null {
+function toAmount(thousandths: bigint): string
+function toAmount(thousandths: bigint | null): string | null
+function toAmount(thousandths: bigint | null) {
   if (thousandths === null) return null
   const digits = String(thousandths).padStart(4, '0')
   return `${digits.slice(0, -3)}.${digits.slice(-3)}`
+}
+
+/**
+ * BR-18: how far the selling price is from the original one, or null if it is the same or still
+ * wrong.
+ */
+export function priceDifference({ quantity, unitPrice, listPrice }: Line & { listPrice: string }) {
+  const price = amountThousandths(unitPrice)
+  const original = amountThousandths(listPrice)
+  if (price === null || original === null || price === original) return null
+  const isDiscount = price < original
+  const difference = isDiscount ? original - price : price - original
+  return {
+    isDiscount,
+    unitPrice: toAmount(price),
+    perPiece: toAmount(difference),
+    total: toAmount(difference * (parseQuantity(quantity) ?? 0n)),
+  }
 }
 
 /** As text, or null while the quantity or the price is wrong. */

@@ -7,6 +7,7 @@ import {
   invoiceTotal,
   lineTotal,
   parseQuantity,
+  priceDifference,
 } from './invoice-rules.ts'
 
 const line = (quantity: string, unitPrice: string) => ({ quantity, unitPrice })
@@ -51,6 +52,37 @@ it('adds the lines, and has no total while one of them is wrong', () => {
   expect(invoiceTotal([line('1', '199'), line('2', '6.55')])).toBe('212.100')
   expect(invoiceTotal([line('1', '199'), line('', '6.55')])).toBeNull()
   expect(lineTotal(line('1', ''))).toBeNull()
+})
+
+// TC-26 and TC-30, then a higher price
+it.each([
+  [
+    '1',
+    '170',
+    '180.000',
+    { isDiscount: true, unitPrice: '170.000', perPiece: '10.000', total: '10.000' },
+  ],
+  [
+    '2',
+    '٢٣',
+    '25.000',
+    { isDiscount: true, unitPrice: '23.000', perPiece: '2.000', total: '4.000' },
+  ],
+  [
+    '3',
+    '0.3',
+    '0.100',
+    { isDiscount: false, unitPrice: '0.300', perPiece: '0.200', total: '0.600' },
+  ],
+])(
+  'finds the difference of %s pieces for %s instead of %s',
+  (quantity, unitPrice, listPrice, found) => {
+    expect(priceDifference({ quantity, unitPrice, listPrice })).toEqual(found)
+  },
+)
+
+it.each(['180', '180.0', '١٨٠٫٠٠٠', '', 'x', '0'])('finds no difference in "%s"', (unitPrice) => {
+  expect(priceDifference({ quantity: '1', unitPrice, listPrice: '180.000' })).toBeNull()
 })
 
 it('refuses a total that the database cannot hold', () => {

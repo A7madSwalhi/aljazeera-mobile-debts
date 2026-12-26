@@ -25,6 +25,9 @@ class ApiExceptionHandler {
     }
     if (exception instanceof ConfirmationRequiredException confirmation) {
       problem.setProperty("warning", confirmation.getWarning());
+      if (!confirmation.getData().isEmpty()) {
+        problem.setProperty("data", confirmation.getData());
+      }
     }
     return ResponseEntity.status(exception.getStatus())
         .contentType(MediaType.APPLICATION_PROBLEM_JSON)

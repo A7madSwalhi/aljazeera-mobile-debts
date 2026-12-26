@@ -1,8 +1,12 @@
 package com.aljazeera.debts.invoices;
 
+import com.aljazeera.debts.common.TypedAmount;
+import com.aljazeera.debts.common.Warning;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -10,8 +14,10 @@ import java.util.UUID;
  *
  * @param requestKey made by the form when it opens, and the same in every retry
  * @param dueDate optional
+ * @param confirmed the warnings that the user has seen and accepted. Null means none
  */
-record InvoiceRequest(UUID requestKey, Long customerId, LocalDate dueDate, List<Item> items) {
+record InvoiceRequest(
+    UUID requestKey, Long customerId, LocalDate dueDate, List<Item> items, Set<Warning> confirmed) {
 
   /** Only a broken client sends no key, so the answer is MALFORMED_REQUEST and not a field. */
   InvoiceRequest {
@@ -25,6 +31,20 @@ record InvoiceRequest(UUID requestKey, Long customerId, LocalDate dueDate, List<
    *
    * @param quantity as text, so that 1.5 is refused and not cut to 1
    * @param unitPrice the price agreed with the customer, as text
+   * @param listPrice the original price that the user saw beside it, as text. It says only what was
+   *     confirmed: the invoice keeps the price of the product itself
    */
-  record Item(Long productId, String quantity, String unitPrice) {}
+  record Item(Long productId, String quantity, String unitPrice, String listPrice) {
+
+    private boolean showed(BigDecimal price) {
+      return TypedAmount.parse(listPrice).filter(seen -> seen.compareTo(price) == 0).isPresent();
+    }
+  }
+
+  /** A yes to the difference from another price is not a yes to this one. */
+  boolean confirmsPrice(int line, BigDecimal current) {
+    return confirmed != null
+        && confirmed.contains(Warning.PRICE_DIFFERS)
+        && items.get(line).showed(current);
+  }
 }

@@ -15,6 +15,8 @@ export class ApiError extends Error {
    * request again with it in `confirmed`.
    */
   readonly warning: string | null
+  /** What came with the warning, such as the current prices. */
+  readonly data: Record<string, unknown>
 
   constructor(
     status: number,
@@ -22,6 +24,7 @@ export class ApiError extends Error {
     code: string | null = null,
     errors: Record<string, string> = {},
     warning: string | null = null,
+    data: Record<string, unknown> = {},
   ) {
     super(message)
     this.name = 'ApiError'
@@ -29,6 +32,7 @@ export class ApiError extends Error {
     this.code = code
     this.errors = errors
     this.warning = warning
+    this.data = data
   }
 }
 
@@ -129,6 +133,7 @@ function toApiError(status: number, text: string): ApiError {
     problem.code,
     (problem.errors ?? {}) as Record<string, string>,
     typeof problem.warning === 'string' ? problem.warning : null,
+    (problem.data ?? {}) as Record<string, unknown>,
   )
 }
 
