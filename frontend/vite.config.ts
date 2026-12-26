@@ -9,6 +9,8 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // The tests in e2e/ belong to Playwright
+    include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: './src/test-setup.ts',
     // Vitest empties CSS files by default, even when a test reads one as text
     css: { include: [/\?raw$/] },
