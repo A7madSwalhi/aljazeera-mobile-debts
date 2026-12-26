@@ -460,7 +460,7 @@ class ReportPdfIT {
   void lettersThatNoFontHas() throws Exception {
     long customer = customer("محمد 😀 王");
     invoice(9001, customer, "2026-12-01", "10");
-    assertThat(PdfText.of(pdf("customers"))).contains("محمد", "10.000");
+    assertThat(PdfText.of(keep("missing-letters", pdf("customers")))).contains("محمد", "10.000");
     assertThat(PdfText.of(pdf(DETAILS, "customerId", String.valueOf(customer))))
         .contains("محمد", "فاتورة 9001");
   }
