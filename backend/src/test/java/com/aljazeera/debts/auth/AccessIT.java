@@ -92,6 +92,10 @@ class AccessIT {
       GET  /api/audit-logs/users  AUDIT_LOGS_VIEW
       POST /api/invoices/{id}/void INVOICES_EDIT
       POST /api/invoices/{id}/correct INVOICES_EDIT
+      POST /api/payments          PAYMENTS_CREATE
+      GET  /api/payments/{id}     PAYMENTS_VIEW
+      GET  /api/payments/customers PAYMENTS_CREATE
+      GET  /api/payments/customers/{id} PAYMENTS_CREATE
       GET  /api/settings          ADMIN
       PUT  /api/settings          ADMIN
       GET  /api/categories        PRODUCTS_VIEW

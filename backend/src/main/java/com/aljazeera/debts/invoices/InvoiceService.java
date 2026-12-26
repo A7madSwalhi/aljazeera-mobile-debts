@@ -207,7 +207,20 @@ class InvoiceService {
   /** A second request with this key waits here until the first one ends, and then finds it. */
   private Optional<Invoice> findEarlier(UUID requestKey) {
     invoices.lockRequestKey(requestKey.toString());
-    return invoices.findByRequestKey(requestKey);
+    Optional<Invoice> earlier = invoices.findByRequestKey(requestKey);
+    if (earlier.isEmpty()) {
+      payments.findByRequestKey(requestKey).ifPresent(InvoiceService::refuseKeyOfPayment);
+    }
+    return earlier;
+  }
+
+  /** Or that payment would look like the first payment of this invoice. */
+  private static void refuseKeyOfPayment(Payment payment) {
+    throw new ApiException(
+        HttpStatus.CONFLICT,
+        "REQUEST_KEY_USED",
+        "حُفظت بهذا الطلب دفعة سابقًا بالإيصال R-%d، ولم تُحفظ الفاتورة."
+            .formatted(payment.getReceiptNo()));
   }
 
   /** The key alone is not enough: other content was never saved, and must not look saved. */
