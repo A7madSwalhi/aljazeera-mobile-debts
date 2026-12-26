@@ -167,7 +167,7 @@ class ReportPdfService {
   }
 
   private Letterhead letterhead(CurrentUser reader, LocalDateTime now) {
-    Settings shop = settings.findAll().getFirst();
+    Settings shop = settings.current();
     List<String> details = new ArrayList<>();
     details.add(TypedText.clean(shop.getShopName()));
     String phone = TypedText.clean(shop.getShopPhone());

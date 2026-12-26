@@ -19,6 +19,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeEach;
@@ -337,6 +338,45 @@ class ReportPdfIT {
         .containsExactlyElementsOf(
             IntStream.iterate(9200, i -> i - 1).limit(200).mapToObj(String::valueOf).toList());
     assertThat(pages.getLast()).contains("300.000");
+  }
+
+  /**
+   * The page shows 20 invoices at a time. The file has all of the period, whatever page is open.
+   */
+  @Test
+  void theDetailsHaveEveryInvoice() throws Exception {
+    long customer = customer("محمد العلي");
+    for (int i = 1; i <= 45; i++) {
+      String day = i <= 5 ? "2026-11-30" : "2026-12-01";
+      long sale = invoice(9000 + i, customer, day, "10");
+      item(sale, "سلعة رقم " + i, 1, "10", "10");
+      pay(8000 + i, sale, "2026-12-02", "1", "CASH");
+    }
+    String id = String.valueOf(customer);
+    assertThat(JsonPath.<List<Object>>read(body(open(OWNER, DETAILS, "customerId", id)), "$.items"))
+        .hasSize(20);
+
+    byte[] all = keep("45-invoices", pdf(DETAILS, "customerId", id, "page", "1", "size", "20"));
+    assertThat(PdfText.of(all)).contains("عدد الفواتير 45 المجموع (د.أ) 450.000");
+    assertThat(found("فاتورة (9\\d{3})(?! \\(تابع\\))", all)).isEqualTo(downTo(9001, 9045));
+    assertThat(found("R-(8\\d{3})", all)).isEqualTo(downTo(8001, 8045));
+    assertThat(found("سلعة رقم (\\d+)", all)).isEqualTo(downTo(1, 45));
+
+    byte[] month = pdf(DETAILS, "customerId", id, "period", "MONTH");
+    assertThat(found("R-(8\\d{3})", month)).isEqualTo(downTo(8006, 8045));
+  }
+
+  private static List<String> found(String pattern, byte[] pdf) throws Exception {
+    return Pattern.compile(pattern)
+        .matcher(PdfText.of(pdf))
+        .results()
+        .map(result -> result.group(1))
+        .toList();
+  }
+
+  /** The newest invoice is the first. */
+  private static List<String> downTo(int last, int first) {
+    return IntStream.iterate(first, i -> i >= last, i -> i - 1).mapToObj(String::valueOf).toList();
   }
 
   /** Each page says whose lines these are, and has the header again. */
