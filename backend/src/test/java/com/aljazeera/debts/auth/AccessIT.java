@@ -80,10 +80,12 @@ class AccessIT {
       PUT  /api/users/{id}        ADMIN
       POST /api/users/{id}/status ADMIN
       GET  /api/customers         CUSTOMERS_VIEW
+      GET  /api/customers/{id}    CUSTOMERS_VIEW
       POST /api/customers         CUSTOMERS_CREATE
       PUT  /api/customers/{id}    CUSTOMERS_EDIT
       POST /api/customers/{id}/status CUSTOMERS_EDIT
       POST /api/customers/{id}/opening-balances ADMIN
+      GET  /api/invoices          INVOICES_VIEW
       POST /api/invoices          INVOICES_CREATE
       GET  /api/invoices/customers INVOICES_CREATE
       GET  /api/invoices/products INVOICES_CREATE
@@ -96,6 +98,11 @@ class AccessIT {
       GET  /api/reports/collection REPORTS_VIEW
       GET  /api/reports/ageing    REPORTS_VIEW
       GET  /api/reports/customer-details REPORTS_VIEW
+      GET  /api/reports/customers.pdf REPORTS_VIEW
+      GET  /api/reports/invoices.pdf REPORTS_VIEW
+      GET  /api/reports/collection.pdf REPORTS_VIEW
+      GET  /api/reports/ageing.pdf REPORTS_VIEW
+      GET  /api/reports/customer-details.pdf REPORTS_VIEW
       POST /api/invoices/{id}/void INVOICES_EDIT
       POST /api/invoices/{id}/correct INVOICES_EDIT
       POST /api/payments          PAYMENTS_CREATE

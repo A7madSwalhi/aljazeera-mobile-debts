@@ -11,9 +11,11 @@ import { AuditLogPage } from './pages/AuditLogPage.tsx'
 import { CategoriesPage } from './pages/CategoriesPage.tsx'
 import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx'
 import { CorrectInvoicePage } from './pages/CorrectInvoicePage.tsx'
+import { CustomerPage } from './pages/CustomerPage.tsx'
 import { CustomersPage } from './pages/CustomersPage.tsx'
 import { DebtorsPage } from './pages/DebtorsPage.tsx'
 import { InvoicePage } from './pages/InvoicePage.tsx'
+import { InvoicesPage } from './pages/InvoicesPage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { NewInvoicePage } from './pages/NewInvoicePage.tsx'
 import { NewPaymentPage } from './pages/NewPaymentPage.tsx'
@@ -41,6 +43,7 @@ const pages: Record<string, ComponentType<{ title: string }>> = {
   '/': DebtorsPage,
   '/customers': CustomersPage,
   '/invoices/new': NewInvoicePage,
+  '/invoices': InvoicesPage,
   '/categories': CategoriesPage,
   '/products': ProductsPage,
   '/reports': ReportsPage,
@@ -107,6 +110,14 @@ export function createRoutes(groups: SectionGroup[]): RouteObject[] {
                   ),
                 }
               }),
+            {
+              path: '/customers/:id',
+              element: (
+                <RequireAccess access="CUSTOMERS:view">
+                  <CustomerPage />
+                </RequireAccess>
+              ),
+            },
             {
               path: '/invoices/:id',
               element: (

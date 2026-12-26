@@ -5,6 +5,7 @@ import {
   isFiltered,
   needsCustomer,
   readFilters,
+  toPdfRequest,
   toRequest,
   toSearch,
   withoutFilters,
@@ -79,6 +80,13 @@ it('asks the server for its own page numbers and names', () => {
     '/api/reports/invoices?customerId=5&amount=5.5&page=2',
   )
   expect(toRequest(all)).toBe('/api/reports/customers?page=0')
+})
+
+it('asks for the file with the same filters, and with all the pages', () => {
+  expect(toPdfRequest(read('?report=invoices&customerId=5&amount=٥٫٥&page=3'))).toBe(
+    '/api/reports/invoices.pdf?customerId=5&amount=5.5',
+  )
+  expect(toPdfRequest(all)).toBe('/api/reports/customers.pdf?')
 })
 
 it('is filtered by a filter, and not by a page or a report', () => {

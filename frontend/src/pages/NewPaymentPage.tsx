@@ -6,6 +6,8 @@ import { buttonClass } from '../components/button-class.ts'
 import { Card } from '../components/Card.tsx'
 import { Money } from '../components/Money.tsx'
 import { EmptyState, ErrorState, LoadingState } from '../components/states.tsx'
+import { isId } from '../ids.ts'
+import { BackToAccount } from '../layout/BackToAccount.tsx'
 import { Page } from '../layout/Page.tsx'
 import { usePermission } from '../permissions.ts'
 import { CustomerPicker } from './CustomerPicker.tsx'
@@ -21,8 +23,7 @@ const TITLE = 'تسجيل دفعة'
 export function NewPaymentPage() {
   const [parameters] = useSearchParams()
   const id = parameters.get('customer') ?? ''
-  // Any longer number is not one of ours, and does not fit in the server
-  if (!/^[1-9]\d{0,17}$/.test(id)) return <ChooseCustomer />
+  if (!isId(id)) return <ChooseCustomer />
   const invoiceId = parameters.get('invoice')
   return <PaymentOf key={`${id}-${invoiceId}`} id={id} invoiceId={invoiceId} />
 }
@@ -47,7 +48,6 @@ function ChooseCustomer() {
 
 function PaymentOf({ id, invoiceId }: { id: string; invoiceId: string | null }) {
   const { customer, failure, reload, clear } = usePayingCustomer(id)
-  const canSeeCustomers = usePermission('CUSTOMERS:view')
   const [saved, setSaved] = useState<SavedPayment | null>(null)
 
   /** With what remains now. The form that opens after it has another request key. */
@@ -61,17 +61,7 @@ function PaymentOf({ id, invoiceId }: { id: string; invoiceId: string | null }) 
     <div className={column}>
       <Page
         title={TITLE}
-        back={
-          canSeeCustomers && (
-            // Leads to the account of the customer once it exists (S-30)
-            <Link
-              to="/customers"
-              className="-my-2 inline-flex min-h-11 items-center self-start font-medium"
-            >
-              العودة إلى الزبائن
-            </Link>
-          )
-        }
+        back={<BackToAccount id={id} name={customer?.fullName} />}
         action={
           customer && (
             <p className="min-w-0 text-lg wrap-anywhere">

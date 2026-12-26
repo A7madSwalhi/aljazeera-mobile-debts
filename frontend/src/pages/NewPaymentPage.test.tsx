@@ -160,7 +160,8 @@ async function save() {
 const setDate = (date: string) => fireEvent.change(field(DATE), { target: { value: date } })
 const after = () => screen.getByText('الرصيد بعد الدفعة').parentElement
 /** Beside the title: the name and what remains. */
-const customerLine = () => screen.getAllByText('محمد العلي', { selector: 'bdi' })[0].parentElement
+const customerLine = () =>
+  screen.getAllByText('محمد العلي', { selector: 'p > bdi' })[0].parentElement
 const KEY = expect.stringMatching(/^[\da-f-]{36}$/)
 
 // ---- saving
@@ -169,6 +170,10 @@ it('saves the typed amount once and shows the receipt', async () => {
   await openForm()
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('تسجيل دفعة')
   expect(customerLine()).toHaveTextContent('محمد العلي، المتبقي 150.000 د.أ')
+  expect(screen.getByRole('link', { name: 'العودة إلى حساب محمد العلي' })).toHaveAttribute(
+    'href',
+    '/customers/5',
+  )
   expect(field(AMOUNT)).toHaveFocus()
   expect(after()).toHaveTextContent('150.000')
 
@@ -489,7 +494,7 @@ it('shows everyone else that the day is today', async () => {
   expect(screen.queryByLabelText(DATE)).not.toBeInTheDocument()
   expect(screen.getByText('25/12/2026، اليوم')).toBeInTheDocument()
   // Nor the pages that the user may not open
-  expect(screen.queryByRole('link', { name: 'العودة إلى الزبائن' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: /^العودة/ })).not.toBeInTheDocument()
   await userEvent.type(field(AMOUNT), '50')
   await save()
   await screen.findByText(/حُفظت الدفعة/)

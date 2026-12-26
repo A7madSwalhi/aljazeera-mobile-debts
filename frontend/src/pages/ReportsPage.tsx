@@ -13,6 +13,7 @@ import {
   needsCustomer,
   readFilters,
   reports,
+  toPdfRequest,
   toRequest,
   toSearch,
   withoutFilters,
@@ -21,6 +22,7 @@ import {
 } from '../report-filters.ts'
 import { useCurrentUser } from '../session.ts'
 import type { CustomerChoice } from './CustomerPicker.tsx'
+import { ReportDownload } from './ReportDownload.tsx'
 import { ReportFilterFields } from './ReportFilterFields.tsx'
 import { ReportInvoices } from './ReportInvoices.tsx'
 import { ReportTable, ReportTotals, type Report } from './ReportTable.tsx'
@@ -88,8 +90,28 @@ export function ReportsPage({ title }: { title: string }) {
     />
   )
 
+  const pdf = toPdfRequest(filters)
+
   return (
-    <Page title={title}>
+    <Page
+      title={title}
+      action={
+        isAllowed && (
+          <ReportDownload
+            // Other filters are another file, and what is said about this one is over
+            key={pdf}
+            path={pdf}
+            // Only what the page shows: not while a number is typed or the answer is on its way
+            disabled={
+              shown?.search !== search ||
+              toSearch(typed) !== search ||
+              shown.total === 0 ||
+              failure !== ''
+            }
+          />
+        )
+      }
+    >
       {allowed.length > 0 && (
         <div role="group" aria-label="نوع التقرير" className="flex flex-wrap gap-2.5">
           {allowed.map((type) => (

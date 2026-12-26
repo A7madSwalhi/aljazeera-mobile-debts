@@ -142,6 +142,30 @@ describe('errors', () => {
   })
 })
 
+describe('a file', () => {
+  it('has the name that the server gives it', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response('%PDF', {
+        headers: {
+          'Content-Disposition': `attachment; filename="=?UTF-8?Q?x?="; filename*=UTF-8''${encodeURIComponent('تقرير-الزبائن.pdf')}`,
+        },
+      }),
+    )
+    const file = await api.download('/api/reports/customers.pdf')
+    expect(file.name).toBe('تقرير-الزبائن.pdf')
+    expect(await file.content.text()).toBe('%PDF')
+  })
+
+  it('fails like any other answer', async () => {
+    answer(503, { code: 'PDF_BUSY', detail: 'انتظر قليلًا' })
+    expect(await failure(api.download('/api/reports/customers.pdf'))).toMatchObject({
+      status: 503,
+      code: 'PDF_BUSY',
+      message: 'انتظر قليلًا',
+    })
+  })
+})
+
 describe('401', () => {
   it('opens the login page, and still fails', async () => {
     const openLogin = vi.fn()

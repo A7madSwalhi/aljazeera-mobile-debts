@@ -4,6 +4,7 @@ import com.aljazeera.debts.auth.Access;
 import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.auth.Permission;
 import com.aljazeera.debts.common.PageView;
+import com.aljazeera.debts.customers.CustomerAccountService.Pages;
 import com.aljazeera.debts.customers.CustomerService.Saved;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -24,9 +25,11 @@ import org.springframework.web.bind.annotation.RestController;
 class CustomerController {
 
   private final CustomerService customers;
+  private final CustomerAccountService accounts;
 
-  CustomerController(CustomerService customers) {
+  CustomerController(CustomerService customers, CustomerAccountService accounts) {
     this.customers = customers;
+    this.accounts = accounts;
   }
 
   @GetMapping
@@ -37,6 +40,24 @@ class CustomerController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
     return customers.search(q, active, page, size);
+  }
+
+  /**
+   * The account and its statement in one answer, so that they always agree. Without what the user
+   * may not see: the invoices, the payments, and the statement unless both are open.
+   *
+   * @param statementPage the last page if it is missing
+   */
+  @GetMapping("/{id}")
+  @Access(Permission.CUSTOMERS_VIEW)
+  CustomerAccount read(
+      @PathVariable Long id,
+      @RequestParam(defaultValue = "0") int invoicesPage,
+      @RequestParam(defaultValue = "0") int paymentsPage,
+      @RequestParam(required = false) Integer statementPage,
+      @RequestParam(defaultValue = "20") int size,
+      @AuthenticationPrincipal CurrentUser user) {
+    return accounts.read(id, user, new Pages(invoicesPage, paymentsPage, statementPage, size));
   }
 
   /**

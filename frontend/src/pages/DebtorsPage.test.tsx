@@ -122,7 +122,7 @@ it('shows the totals and who owes', async () => {
   expect(screen.getByRole('status')).toHaveTextContent('عدد النتائج: 3')
 })
 
-it('leads to the payment of that customer and to a new invoice', async () => {
+it('leads to the account and the payment of that customer, and to a new invoice', async () => {
   await open()
   expect(screen.getByRole('link', { name: 'تسجيل دفعة من رنا عودة' })).toHaveAttribute(
     'href',
@@ -132,8 +132,9 @@ it('leads to the payment of that customer and to a new invoice', async () => {
     'href',
     '/invoices/new',
   )
-  // The account of a customer does not exist yet (S-30)
-  expect(screen.getAllByRole('link')).toHaveLength(4)
+  expect(screen.getByRole('link', { name: 'رنا عودة' })).toHaveAttribute('href', '/customers/5')
+  // An account and a payment for each of the three
+  expect(screen.getAllByRole('link')).toHaveLength(7)
 })
 
 it('searches once after the typing stops', async () => {
@@ -195,7 +196,7 @@ it.each([
 
 it('offers a VIEWER nothing to change', async () => {
   await open({ ...admin, role: 'VIEWER' })
-  expect(screen.queryAllByRole('link')).toEqual([])
+  expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual(names())
   expect(screen.queryByRole('columnheader', { name: 'الإجراء' })).not.toBeInTheDocument()
   expect(summary()).toHaveLength(3)
 })
@@ -217,7 +218,10 @@ it('leaves the payments out for whoever may not see them', async () => {
   expect(screen.queryByText('لم يدفع بعد')).not.toBeInTheDocument()
   expect(cells(/خالد/)).toEqual(['1', '079 000 0103', 'متأخر', '320.000'])
   expect(cells(/محمد/)[2]).toBe('')
-  expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual(['فاتورة جديدة'])
+  expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
+    'فاتورة جديدة',
+    ...names(),
+  ])
 })
 
 it('offers to load the list again', async () => {

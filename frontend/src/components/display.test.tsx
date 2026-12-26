@@ -1,5 +1,5 @@
 import { render, screen, within } from '@testing-library/react'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { Alert } from './Alert.tsx'
 import { LedgerTable } from './LedgerTable.tsx'
 import { Money } from './Money.tsx'
@@ -68,4 +68,35 @@ it('is a named table whose cells carry the column name for the cards', () => {
   expect(no).toHaveAttribute('data-table-only')
   expect(note).toHaveAttribute('data-label', 'ملاحظة')
   expect(note).toBeEmptyDOMElement()
+})
+
+it('lets the keyboard scroll a wide table, without a second region of the same name', () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      private readonly report: () => void
+      constructor(report: () => void) {
+        this.report = report
+      }
+      observe() {
+        this.report()
+      }
+      disconnect() {}
+    },
+  )
+  const width = vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(660)
+  render(
+    <section aria-label="الفواتير">
+      <LedgerTable
+        caption="الفواتير"
+        columns={[{ key: 'no', header: 'الرقم', cell: (no: number) => no }]}
+        rows={[1]}
+        rowKey={(no) => no}
+      />
+    </section>,
+  )
+  expect(screen.getByRole('group', { name: 'الفواتير' })).toHaveAttribute('tabindex', '0')
+  expect(screen.getAllByRole('region')).toHaveLength(1)
+  width.mockRestore()
+  vi.unstubAllGlobals()
 })

@@ -48,6 +48,17 @@ export function checkCorrectedAmount(typed: string, most: string) {
   return checkPaymentAmount(typed, most)
 }
 
+/**
+ * How much of the sales is paid, as a whole number. 100 only when nothing remains. Null without
+ * any sale.
+ */
+export function paidPercent(paid: string, total: string): number | null {
+  const [part, whole] = [toThousandths(paid), toThousandths(total)]
+  if (whole === 0n) return null
+  const rounded = Number((part * 200n + whole) / (whole * 2n))
+  return part < whole ? Math.min(rounded, 99) : rounded
+}
+
 export const totalRemaining = (invoices: OpenInvoice[]) =>
   toAmount(invoices.reduce((total, { remaining }) => total + toThousandths(remaining), 0n))
 

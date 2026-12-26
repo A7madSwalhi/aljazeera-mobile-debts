@@ -45,6 +45,7 @@ const invoices = {
       invoiceNo: 1036,
       type: 'SALE',
       invoiceDate: '2026-11-15',
+      customerId: 5,
       customerName: 'محمد العلي',
       discount: '4.000',
       totalAmount: '90.000',
@@ -56,6 +57,7 @@ const invoices = {
       invoiceNo: 1012,
       type: 'OPENING_BALANCE',
       invoiceDate: '2025-01-01',
+      customerId: 5,
       customerName: 'محمد العلي',
       discount: '0.000',
       totalAmount: '40.000',
@@ -71,6 +73,7 @@ const collection = {
       id: 94,
       receiptNo: 2094,
       paidAt: '2026-12-25',
+      customerId: 5,
       customerName: 'محمد العلي',
       invoices: [
         { id: 12, invoiceNo: 1012, type: 'OPENING_BALANCE' },
@@ -244,9 +247,12 @@ it('shows the customers first, with the totals of the server', async () => {
   )
   expect(asked).toEqual(['customers?page=0'])
   expect(address(router)).toBe('')
-  // No PDF and no account of a customer yet (S-30, S-36)
-  expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
+    'خالد النمر',
+    'رنا عودة',
+  ])
   expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+    'تنزيل PDF للطباعة',
     'الزبائن',
     'الفواتير',
     'التحصيل',
@@ -603,8 +609,66 @@ it('says why there is no report without an open section', async () => {
   expect(asked).toEqual([])
 })
 
+it.each([
+  ['customers', 'خالد النمر', 3],
+  ['invoices', 'محمد العلي', 5],
+  ['collection', 'محمد العلي', 5],
+  ['ageing', 'رنا عودة', 4],
+])('opens the account from the name in the report: %s', async (report, name, id) => {
+  open(`?report=${report}`)
+  for (const link of await screen.findAllByRole('link', { name }))
+    expect(link).toHaveAttribute('href', `/customers/${id}`)
+})
+
+it('has names without links for who may not see customers', async () => {
+  open('?report=invoices', custom('REPORTS:view', 'INVOICES:view'))
+  expect(await screen.findAllByText('محمد العلي')).toHaveLength(2)
+  expect(screen.queryByRole('link', { name: 'محمد العلي' })).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'فاتورة 1036' })).toBeInTheDocument()
+})
+
 it('has invoice numbers without links for who may not open them', async () => {
   open('?report=collection', custom('REPORTS:view', 'PAYMENTS:view'))
   expect((await cells(/R-2094/))[2]).toBe('1012دين قديم1036')
   expect(screen.queryByRole('link')).not.toBeInTheDocument()
+})
+
+const pdfButton = () => screen.getByRole('button', { name: 'تنزيل PDF للطباعة' })
+
+it('downloads what it shows, and not while a filter is changing', async () => {
+  total = 45
+  const router = open('?report=invoices&status=OPEN&page=2')
+  expect(await screen.findByRole('button', { name: 'تنزيل PDF للطباعة' })).toBeInTheDocument()
+  await screen.findByRole('link', { name: 'فاتورة 1036' })
+  expect(pdfButton()).toBeEnabled()
+  await userEvent.type(field('المبلغ أكثر من (د.أ)'), '7')
+  expect(pdfButton()).toBeDisabled()
+  await waitFor(() => expect(address(router)).toContain('amount=7'))
+  await waitFor(() => expect(pdfButton()).toBeEnabled())
+  refusal = Response.json({ code: 'PDF_BUSY', detail: 'انتظر قليلًا' }, { status: 503 })
+  await userEvent.click(pdfButton())
+  expect(await screen.findByRole('alert')).toHaveTextContent('انتظر قليلًا')
+  expect(asked.at(-1)).toBe('invoices.pdf?amount=7&status=OPEN')
+  // The report itself is still there
+  expect(screen.getByRole('link', { name: 'فاتورة 1036' })).toBeInTheDocument()
+
+  // What was said is about the other filters
+  refusal = null
+  await userEvent.selectOptions(field('الحالة'), 'متأخرة')
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+})
+
+it('has no file for an empty report, a missing customer or a closed report', async () => {
+  total = 0
+  open()
+  await screen.findByText('لا توجد نتائج بهذه الفلاتر.')
+  expect(pdfButton()).toBeDisabled()
+  await userEvent.click(tab('تفاصيل زبون'))
+  expect(pdfButton()).toBeDisabled()
+})
+
+it('has no download for a report that is closed to the reader', async () => {
+  open('?report=collection', custom('REPORTS:view', 'CUSTOMERS:view'))
+  await screen.findByText(/لا تملك صلاحية لهذا التقرير/)
+  expect(screen.queryByRole('button', { name: 'تنزيل PDF للطباعة' })).not.toBeInTheDocument()
 })

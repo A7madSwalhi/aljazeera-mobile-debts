@@ -6,6 +6,7 @@ import {
   checkPaymentDate,
   distribute,
   minutesAgo,
+  paidPercent,
   remainingWithout,
   totalRemaining,
   type OpenInvoice,
@@ -62,6 +63,18 @@ it('counts what remains without the wrong payment', () => {
     'المبلغ أكبر من المتبقي بعد إلغاء الدفعة، وهو 200.000 د.أ',
   )
   expect(checkCorrectedAmount('0', most)).toBe(NOT_AN_AMOUNT)
+})
+
+it.each([
+  ['235.000', '385.000', 61],
+  ['0.000', '385.000', 0],
+  ['385.000', '385.000', 100],
+  // Not all of it
+  ['384.999', '385.000', 99],
+  ['999999999.998', '999999999.999', 99],
+  ['0.000', '0.000', null],
+])('counts how much is paid: %s of %s', (paid, total, percent) => {
+  expect(paidPercent(paid, total)).toBe(percent)
 })
 
 const open = (id: number, remaining: string): OpenInvoice => ({

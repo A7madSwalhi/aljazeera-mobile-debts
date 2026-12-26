@@ -98,22 +98,27 @@ class ReportsIT {
                 .json(
                     """
                     {"filters": ["كل الفترات"], "customer": null,
-                     "totals": {"totalAmount": "992.750", "paid": "325.000",
+                     "totals": {"invoiceCount": 7, "totalAmount": "992.750", "paid": "325.000",
                                 "remaining": "667.750"},
                      "items": [
-                       {"id": %d, "fullName": "خالد النمر", "invoiceCount": 1,
+                       {"id": %d, "fullName": "خالد النمر", "phone": "0790000001",
+                        "invoiceCount": 1,
                         "totalAmount": "360.000", "paid": "40.000", "remaining": "320.000",
                         "lastPayment": "2026-11-02", "late": true},
-                       {"id": %d, "fullName": "محمد العلي", "invoiceCount": 3,
+                       {"id": %d, "fullName": "محمد العلي", "phone": "0790000002",
+                        "invoiceCount": 3,
                         "totalAmount": "385.000", "paid": "235.000", "remaining": "150.000",
                         "lastPayment": "2026-12-25", "late": false},
-                       {"id": %d, "fullName": "سارة حداد", "invoiceCount": 1,
+                       {"id": %d, "fullName": "سارة حداد", "phone": "0790000003",
+                        "invoiceCount": 1,
                         "totalAmount": "115.500", "paid": "30.000", "remaining": "85.500",
                         "lastPayment": "2026-12-18", "late": false},
-                       {"id": %d, "fullName": "رنا عودة", "invoiceCount": 1,
+                       {"id": %d, "fullName": "رنا عودة", "phone": "0790000004",
+                        "invoiceCount": 1,
                         "totalAmount": "70.000", "paid": "0.000", "remaining": "70.000",
                         "lastPayment": null, "late": true},
-                       {"id": %d, "fullName": "ليث قاسم", "invoiceCount": 1,
+                       {"id": %d, "fullName": "ليث قاسم", "phone": "0790000005",
+                        "invoiceCount": 1,
                         "totalAmount": "62.250", "paid": "20.000", "remaining": "42.250",
                         "lastPayment": "2026-12-10", "late": false}],
                      "page": 0, "size": 20, "total": 5}
@@ -144,20 +149,28 @@ class ReportsIT {
                                 "paid": "100.000", "remaining": "237.750"},
                      "items": [
                        {"id": %d, "invoiceNo": 9041, "type": "SALE", "invoiceDate": "2026-11-28",
-                        "customerName": "ليث قاسم", "discount": "0.000", "totalAmount": "62.250",
+                        "customerId": %d, "customerName": "ليث قاسم", "discount": "0.000", "totalAmount": "62.250",
                         "paid": "20.000", "remaining": "42.250"},
                        {"id": %d, "invoiceNo": 9040, "type": "SALE", "invoiceDate": "2026-11-27",
-                        "customerName": "سارة حداد", "discount": "0.000",
+                        "customerId": %d, "customerName": "سارة حداد", "discount": "0.000",
                         "totalAmount": "115.500", "paid": "30.000", "remaining": "85.500"},
                        {"id": %d, "invoiceNo": 9036, "type": "SALE", "invoiceDate": "2026-11-15",
-                        "customerName": "محمد العلي", "discount": "4.000",
+                        "customerId": %d, "customerName": "محمد العلي", "discount": "4.000",
                         "totalAmount": "90.000", "paid": "50.000", "remaining": "40.000"},
                        {"id": %d, "invoiceNo": 9035, "type": "SALE", "invoiceDate": "2026-11-12",
-                        "customerName": "رنا عودة", "discount": "0.000", "totalAmount": "70.000",
+                        "customerId": %d, "customerName": "رنا عودة", "discount": "0.000", "totalAmount": "70.000",
                         "paid": "0.000", "remaining": "70.000"}],
                      "page": 0, "size": 20, "total": 4}
                     """
-                        .formatted(design.i1041, design.i1040, design.i1036, design.i1035),
+                        .formatted(
+                            design.i1041,
+                            design.layth,
+                            design.i1040,
+                            design.sara,
+                            design.i1036,
+                            design.mohammad,
+                            design.i1035,
+                            design.rana),
                     JsonCompareMode.STRICT));
   }
 
@@ -184,6 +197,7 @@ class ReportsIT {
                                 "other": "0.000"}}
                     """))
         .andExpect(jsonPath("$.total").value(7))
+        .andExpect(jsonPath("$.items[2].customerId").value(design.layth))
         .andExpect(jsonPath("$.items[2].customerName").value("ليث قاسم"))
         .andExpect(jsonPath("$.items[2].method").value("CLIQ"))
         .andExpect(jsonPath("$.items[2].amount").value("20.000"))
@@ -206,19 +220,24 @@ class ReportsIT {
                      "totals": {"upTo30": "237.750", "from31To60": "110.000",
                                 "over60": "320.000", "remaining": "667.750"},
                      "items": [
-                       {"id": %d, "fullName": "خالد النمر", "upTo30": "0.000",
+                       {"id": %d, "fullName": "خالد النمر", "phone": "0790000001",
+                        "upTo30": "0.000",
                         "from31To60": "0.000", "over60": "320.000", "remaining": "320.000",
                         "late": true},
-                       {"id": %d, "fullName": "محمد العلي", "upTo30": "110.000",
+                       {"id": %d, "fullName": "محمد العلي", "phone": "0790000002",
+                        "upTo30": "110.000",
                         "from31To60": "40.000", "over60": "0.000", "remaining": "150.000",
                         "late": false},
-                       {"id": %d, "fullName": "سارة حداد", "upTo30": "85.500",
+                       {"id": %d, "fullName": "سارة حداد", "phone": "0790000003",
+                        "upTo30": "85.500",
                         "from31To60": "0.000", "over60": "0.000", "remaining": "85.500",
                         "late": false},
-                       {"id": %d, "fullName": "رنا عودة", "upTo30": "0.000",
+                       {"id": %d, "fullName": "رنا عودة", "phone": "0790000004",
+                        "upTo30": "0.000",
                         "from31To60": "70.000", "over60": "0.000", "remaining": "70.000",
                         "late": true},
-                       {"id": %d, "fullName": "ليث قاسم", "upTo30": "42.250",
+                       {"id": %d, "fullName": "ليث قاسم", "phone": "0790000005",
+                        "upTo30": "42.250",
                         "from31To60": "0.000", "over60": "0.000", "remaining": "42.250",
                         "late": false}],
                      "page": 0, "size": 20, "total": 5}

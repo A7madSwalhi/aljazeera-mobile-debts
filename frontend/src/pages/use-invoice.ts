@@ -1,4 +1,5 @@
 import { useAnswer } from '../api/use-answer.ts'
+import type { InvoiceStatus } from '../invoice-words.ts'
 import type { PaymentMethod } from '../payment-methods.ts'
 
 type Reference = { id: number; invoiceNo: number }
@@ -53,7 +54,7 @@ export type Invoice = {
   id: number
   invoiceNo: number
   type: 'SALE' | 'OPENING_BALANCE'
-  status: 'UNPAID' | 'PARTIALLY_PAID' | 'PAID' | 'VOIDED'
+  status: InvoiceStatus
   customerId: number
   customerName: string
   invoiceDate: string
@@ -77,9 +78,6 @@ export type Invoice = {
 /** BR-06, in the words of the server. */
 export const hasPayments = (operation: 'إلغاء' | 'تصحيح') =>
   `لا يمكن ${operation} الفاتورة لأن عليها دفعات. ألغِ دفعاتها أولًا من حساب الزبون.`
-
-/** Any longer number is not one of ours, and does not fit in the server. */
-export const isInvoiceId = (id: string) => /^[1-9]\d{0,17}$/.test(id)
 
 export function useInvoice(id: string) {
   const { answer: invoice, ...rest } = useAnswer<Invoice>(`/api/invoices/${id}`)

@@ -122,8 +122,7 @@
 | --- | --- | --- | --- |
 | `GET /api/customers?q=&active=&page=&size=` | القائمة مع المتبقي وعدد الفواتير | CUSTOMERS مشاهدة | S-13 |
 | `POST /api/customers` | إضافة، مع رصيد افتتاحي اختياري لـ ADMIN | CUSTOMERS إضافة | S-13، S-25 |
-| `GET /api/customers/{id}` | الحساب: الرصيد والفواتير والدفعات | CUSTOMERS مشاهدة | S-30 |
-| `GET /api/customers/{id}/statement` | كشف الحساب | CUSTOMERS مشاهدة | S-30 |
+| `GET /api/customers/{id}?invoicesPage=&paymentsPage=&statementPage=&size=` | الحساب: الرصيد والفواتير والدفعات وكشف الحساب | CUSTOMERS مشاهدة | S-30 |
 | `PUT /api/customers/{id}` | تعديل | CUSTOMERS تعديل | S-13 |
 | `POST /api/customers/{id}/status` | إيقاف أو تفعيل | CUSTOMERS تعديل | S-14 |
 | `POST /api/customers/{id}/opening-balances` | دين قديم | ADMIN | S-25 |
@@ -143,6 +142,26 @@
 - هاتف زبون آخر يعيد التحذير `DUPLICATE_PHONE`، في الإضافة وفي كل تعديل.
 - `POST /api/customers/{id}/status` يستقبل `{ "active": false }` ويعيد 204. طلب الحالة الموجودة أصلًا لا يغيّر شيئًا ولا يُسجل. إيقاف زبون عليه أي مبلغ (BR-09) يعيد 422 `CUSTOMER_HAS_BALANCE`، والمبلغ مكتوب في `detail`.
 - تعديل زبون غير موجود أو تغيير حالته يعيد 404 `CUSTOMER_NOT_FOUND`.
+
+حساب الزبون وكشفه (FR-09). `GET /api/customers/{id}`:
+
+```json
+{ "id": 5, "fullName": "محمد العلي", "phone": "0790000101", "address": null, "active": true,
+  "remaining": "200.000", "invoiced": "260.000", "paid": "60.000",
+  "invoices": { "items": [{ "id": 12, "invoiceNo": 1042, "type": "SALE", "status": "PARTIALLY_PAID", "invoiceDate": "2026-12-01", "totalAmount": "260.000", "remaining": "200.000", "notes": null, "items": ["شاحن سريع"], "discounted": false, "voidReason": null, "replaces": null, "replacement": null }], "page": 0, "size": 20, "total": 1 },
+  "payments": { "items": [{ "id": 8, "receiptNo": 2061, "paidAt": "2026-12-01", "method": "CASH", "amount": "60.000", "first": true, "allocations": [{ "invoiceId": 12, "invoiceNo": 1042, "type": "SALE", "amount": "60.000" }], "voidReason": null, "replaces": null, "replacement": null }], "page": 0, "size": 20, "total": 1 },
+  "statement": { "items": [
+    { "type": "SALE", "id": 12, "number": 1042, "date": "2026-12-01", "amount": "260.000", "balanceAfter": "260.000", "voidReason": null, "replaces": null, "replacement": null },
+    { "type": "FIRST_PAYMENT", "id": 8, "number": 2061, "date": "2026-12-01", "amount": "60.000", "balanceAfter": "200.000", "voidReason": null, "replaces": null, "replacement": null }], "page": 0, "size": 20, "total": 2 } }
+```
+
+- كل الرد من لحظة واحدة، ولذلك الكشف مع الحساب في طلب واحد وليس في طلب منفصل. آخر `balanceAfter` في الصفحة الأخيرة يساوي `remaining` دائمًا.
+- `statement` من الأقدم: بتاريخ الحركة، ثم بوقت الإدخال، ثم الفاتورة قبل الدفعة، ثم بالرقم الداخلي. الفاتورة ودفعتها الأولى لهما وقت واحد. `type` هو `SALE` أو `OPENING_BALANCE` أو `PAYMENT` أو `FIRST_PAYMENT`، و`balanceAfter` محسوب من كل الحركات قبلها، وليس من الصفحة وحدها.
+- `statementPage` اختياري، ودونه تعود الصفحة الأخيرة لأن فيها رصيد اليوم. `invoices` و`payments` من الأحدث، ولكل قائمة صفحتها. `size` واحد للثلاث، 20 دون تحديد و100 على الأكثر.
+- الملغاة في القوائم الثلاث ومعها `voidReason`. لا تدخل في أي مجموع، و`balanceAfter` عندها هو الرصيد الذي قبلها. `replaces` و`replacement` طرفا التصحيح، بالشكل `{ "id", "number" }`.
+- `invoiced` مجموع الفواتير والديون القديمة. `items` وصف السلع وقت البيع، و`discounted` إذا كان في الفاتورة خصم (BR-20)، و`notes` للدين القديم فقط.
+- القسم المغلق يعود `null`: دون مشاهدة الفواتير `invoices` و`invoiced` و`paid`، ودون مشاهدة الدفعات `payments`، ودون واحدة منهما `statement`. `remaining` يظهر دائمًا كما في قائمة الزبائن.
+- الزبون الموقوف كغيره. زبون غير موجود يعيد 404 `CUSTOMER_NOT_FOUND`.
 
 الدين القديم من الدفتر (FR-12)، لدور ADMIN فقط. `POST /api/customers/{id}/opening-balances`:
 
@@ -243,6 +262,7 @@
 | `POST /api/invoices` | إنشاء، مع دفعة أولى اختيارية | INVOICES إضافة، وPAYMENTS إضافة مع دفعة أولى | S-19، S-20 |
 | `GET /api/invoices/customers?q=&page=&size=` | البحث عن زبون الفاتورة | INVOICES إضافة | S-19 |
 | `GET /api/invoices/products?q=&barcode=&page=&size=` | البحث عن سلعة للفاتورة | INVOICES إضافة | S-19 |
+| `GET /api/invoices?q=&status=&period=&from=&to=&page=&size=` | القائمة والبحث | INVOICES مشاهدة | S-45 |
 | `GET /api/invoices/{id}` | التفاصيل | INVOICES مشاهدة | S-23 |
 | `POST /api/invoices/{id}/void` | إلغاء مع السبب | INVOICES تعديل | S-24 |
 | `POST /api/invoices/{id}/correct` | تصحيح: إلغاء وبديل معًا | INVOICES تعديل | S-24 |
@@ -297,6 +317,29 @@
 - الفعال فقط. الاستثناء الوحيد سلعة موقوفة طُلبت بـ `barcode`، وتعود مع `"active": false` لتظهر رسالة أنها موقوفة.
 - الزبون الموقوف لفاتورة بتاريخ سابق يبحث عنه ADMIN بـ `GET /api/customers`، وهو مغلق أمام من يملك إضافة الفواتير فقط.
 - الزبائن مرتبون بالاسم وليس بالمتبقي، حتى لا يكشف الترتيب من عليه دين أكبر.
+
+قائمة الفواتير، `GET /api/invoices`، تعيد كل الفواتير والديون القديمة، ومنها الملغاة، الأحدث أولًا (`invoiceDate` ثم `invoiceNo`):
+
+```json
+{ "items": [{ "id": 12, "invoiceNo": 1036, "type": "SALE", "status": "PARTIALLY_PAID", "customerId": 5, "customerName": "محمد العلي", "invoiceDate": "2026-11-15", "totalAmount": "46.000", "paid": "20.000", "remaining": "26.000", "replacementNo": null }], "page": 0, "size": 20, "total": 1 }
+```
+
+- `type` و`status` و`paid` و`remaining` كما في صفحة الفاتورة، ومنها أن المدفوع والمتبقي فارغان (`null`) للملغاة. الشرط والحالة في `invoices/InvoiceStatus` وحده، والمبالغ من `invoice_balances`. الصفحة تعرض للملغاة "0.000" في المدفوع، لأن فاتورة عليها دفعة لا تُلغى (BR-06)، و"لا يُحسب" في المتبقي.
+- `replacementNo` رقم الفاتورة البديلة، للملغاة التي أُلغيت بتصحيح، و`null` لغيرها. من `replaces_id` في البديلة.
+- الفلاتر اختيارية وتعمل معًا ومع `q`. `status` قيمة واحدة. ‏`period` و`from` و`to` على تاريخ الفاتورة، بقيم التقارير وقواعدها نفسها (`common/Period`): الخادم يحدد "اليوم" في عمّان، و`from` و`to` مع `BETWEEN` فقط ويُهملان دونها. مع `BETWEEN` تاريخ ناقص أو فترة تنتهي قبل بدايتها تعيد 422 مع `errors.from` أو `errors.to`. حالة أو فترة غير معروفة أو تاريخ بصيغة خاطئة يعيد 400.
+- `q` حقل واحد، ويكفي أن يطابق واحدًا مما يلي:
+
+| المكتوب | يبحث في |
+| --- | --- |
+| أي نص | جزء من اسم الزبون، بقواعد `q` العامة |
+| أرقام فقط، مثل `1042` | جزء من رقم الفاتورة |
+| أرقام فقط، وعددها 4 أو أكثر | جزء من هاتف الزبون أيضًا، لمن يملك مشاهدة الزبائن |
+| مبلغ، مثل `90` أو `90.000` أو `1,250.5` | مجموع الفاتورة أو المتبقي عليها، يساويه تمامًا |
+
+- الأرقام العربية والمسافات بين الأرقام مقبولة. الفاصلة العشرية `.` أو `٫`. الفاصلة `,` أو `٬` أو `،` للآلاف فقط، فـ `1,250` تعني 1250. مبلغ فيه فاصلة لا يُبحث عنه في رقم الفاتورة والهاتف.
+- الصفر ليس مبلغًا للبحث، لأن المتبقي صفر على كل فاتورة مسددة، ولهذا فلتر الحالة. رقم يبدأ بصفر، مثل `0790`، جزء من هاتف وليس مبلغًا.
+- الترتيب مع `q`: الفاتورة التي رقمها هو المكتوب تمامًا، ثم التي مجموعها أو المتبقي عليها يساويه، ثم الباقي. وداخل كل مجموعة الأحدث أولًا.
+- الهاتف لا يأتي في الرد أبدًا. من لا يملك مشاهدة الزبائن لا يبحث به، لأن المطابقة تكشف لمن هو الرقم.
 
 صفحة الفاتورة، `GET /api/invoices/{id}`:
 
@@ -445,7 +488,7 @@
 | `GET /api/reports/collection?period=&from=&to=&customerId=&amount=&method=&page=&size=` | تقرير التحصيل | REPORTS مشاهدة، وPAYMENTS مشاهدة | S-34 |
 | `GET /api/reports/ageing?customerId=&amount=&page=&size=` | أعمار الديون حتى اليوم | REPORTS مشاهدة، وCUSTOMERS مشاهدة | S-35 |
 | `GET /api/reports/customer-details?customerId=&period=&from=&to=&page=&size=` | فواتير زبون واحد مع سلعها ودفعاتها | REPORTS مشاهدة، وCUSTOMERS مشاهدة، وINVOICES مشاهدة | S-35 |
-| `GET /api/reports/{type}.pdf` | التقرير نفسه PDF | REPORTS مشاهدة | S-36 |
+| `GET /api/reports/{type}.pdf` | التقرير نفسه ملف PDF، بالفلاتر نفسها دون `page` و`size` | صلاحيات التقرير نفسه | S-36 |
 | `GET /api/audit-logs?q=&userId=&action=&day=&page=&size=` | السجل | AUDIT_LOGS مشاهدة | S-32 |
 | `GET /api/audit-logs/users` | أسماء المستخدمين لفلتر السجل | AUDIT_LOGS مشاهدة | S-32 |
 | `GET /api/settings` | الإعدادات | ADMIN | S-33 |
@@ -459,20 +502,21 @@
 
 ```json
 { "filters": ["من 01/11/2026 إلى 30/11/2026", "المتبقي أكثر من 100 د.أ"], "customer": null,
-  "totals": { "totalAmount": "385.000", "paid": "235.000", "remaining": "150.000" },
-  "items": [{ "id": 5, "fullName": "محمد العلي", "invoiceCount": 3, "totalAmount": "385.000", "paid": "235.000", "remaining": "150.000", "lastPayment": "2026-12-25", "late": false }], "page": 0, "size": 20, "total": 1 }
+  "totals": { "invoiceCount": 3, "totalAmount": "385.000", "paid": "235.000", "remaining": "150.000" },
+  "items": [{ "id": 5, "fullName": "محمد العلي", "phone": "0790000101", "invoiceCount": 3, "totalAmount": "385.000", "paid": "235.000", "remaining": "150.000", "lastPayment": "2026-12-25", "late": false }], "page": 0, "size": 20, "total": 1 }
 ```
 
 - `totals` للتقرير كله وليس للصفحة، ومن استعلام الأسطر نفسه. `filters` الفلاتر المستخدمة كنص، والفترة أولها (وفي أعمار الديون "حتى اليوم"). الحساب والنص في `reports/ReportSearch` وحده، ومنه تأخذ الشاشة والـ PDF.
-- الفواتير: `totals` فيها `{ invoiceCount, totalAmount, discount, paid, remaining }`، والسطر `{ id, invoiceNo, type, invoiceDate, customerName, discount, totalAmount, paid, remaining }`.
-- التحصيل: `totals` فيها `{ amount, cash, cliq, other }`، والسطر `{ id, receiptNo, paidAt, customerName, invoices, method, amount }`. ‏`invoices` كل ما وُزعت عليه الدفعة من الأقدم، بالشكل `{ id, invoiceNo, type }`.
-- أعمار الديون: `totals` فيها `{ upTo30, from31To60, over60, remaining }`، والسطر `{ id, fullName, upTo30, from31To60, over60, remaining, late }`، لكل زبون عليه دين، فعالًا أو موقوفًا. العمر أيام من تاريخ الفاتورة أو الدين القديم حتى اليوم في عمّان، على المتبقي منها فقط: حتى 30، ومن 31 إلى 60، وأكثر من 60. ‏`remaining` من استعلام الصفحة الرئيسية نفسه، والأعمار الثلاثة مجموعها يساويه.
+- الفواتير: `totals` فيها `{ invoiceCount, totalAmount, discount, paid, remaining }`، والسطر `{ id, invoiceNo, type, invoiceDate, customerId, customerName, discount, totalAmount, paid, remaining }`.
+- التحصيل: `totals` فيها `{ amount, cash, cliq, other }`، والسطر `{ id, receiptNo, paidAt, customerId, customerName, invoices, method, amount }`. ‏`invoices` كل ما وُزعت عليه الدفعة من الأقدم، بالشكل `{ id, invoiceNo, type }`.
+- أعمار الديون: `totals` فيها `{ upTo30, from31To60, over60, remaining }`، والسطر `{ id, fullName, phone, upTo30, from31To60, over60, remaining, late }`، لكل زبون عليه دين، فعالًا أو موقوفًا. العمر أيام من تاريخ الفاتورة أو الدين القديم حتى اليوم في عمّان، على المتبقي منها فقط: حتى 30، ومن 31 إلى 60، وأكثر من 60. ‏`remaining` من استعلام الصفحة الرئيسية نفسه، والأعمار الثلاثة مجموعها يساويه.
 - تفاصيل زبون: `totals` كتقرير الفواتير، والسطر `{ invoice, items, payments }`. ‏`invoice` هو سطر تقرير الفواتير نفسه، و`items` بالشكل `{ id, description, quantity, unitPrice, lineTotal }`، وفارغة `[]` للدين القديم. `payments` بالشكل `{ id, receiptNo, method, paidAt, amount }` من الأقدم، و`amount` حصة هذه الفاتورة من الدفعة، فالدفعة على أكثر من فاتورة تظهر تحت كل واحدة بحصتها. ‏`payments` فارغة (`null`) لمن لا يملك مشاهدة الدفعات. `customerId` إلزامي (422)، ويقبل الزبون الموقوف.
 - الدين القديم سطر في تقرير الفواتير مع `type: "OPENING_BALANCE"`. يدخل في المبالغ ولا يدخل في `invoiceCount` (BR-25)، فمجموع المتبقي في تقارير الزبائن والفواتير وأعمار الديون دون فلاتر يساوي `totals.debt` في `GET /api/debtors`.
 - `period`: ‏`ALL` (الافتراضي) أو `TODAY` أو `MONTH` أو `YEAR` أو `BETWEEN`. الخادم يحدد "اليوم" في عمّان. `from` و`to` مع `BETWEEN` فقط، والطرفان مشمولان (BR-22).
 - `count` و`amount` تعني أكثر من القيمة تمامًا (BR-23)، والفارغ يعني بلا حد. `amount` في الزبائن والفواتير على `basis`: ‏`REMAINING` (الافتراضي) أو `TOTAL`، وفي التحصيل على قيمة الدفعة، وفي أعمار الديون على المتبقي كله. في تقرير الزبائن تُقاس على مجموع الزبون في الفترة.
 - `status`: ‏`OPEN` عليها متبقٍ، و`LATE` عليها متبقٍ والزبون متأخر حسب BR-21، و`DISCOUNTED` فيها خصم حسب BR-20. `method`: ‏`CASH` أو `CLIQ` أو `OTHER`.
 - `late` و`lastPayment` للزبون الآن، مهما كانت الفترة. `lastPayment` فارغ (`null`) لمن لم يدفع، ولمن لا يملك مشاهدة الدفعات.
+- الـ PDF فيه كل الأسطر، والدفعات مخفية فيه عمن لا يراها في الشاشة. اسم الملف في `Content-Disposition` مثل `تقرير-الزبائن-2026-12-25.pdf`. الرفض 422 `REPORT_EMPTY` بلا نتائج، و422 `REPORT_TOO_LONG` فوق 5,000 سطر، و503 `PDF_BUSY` إذا طال انتظار ملف آخر. التفاصيل في [pdf.md](pdf.md).
 - `customerId` يحتاج CUSTOMERS مشاهدة أيضًا، وإلا 403، لأن `customer` في الرد فيه `{ id, fullName, phone }`.
 - الرفض 422 `VALIDATION_FAILED` مع `errors` للحقل `from` أو `to` أو `count` أو `amount` أو `customerId`. قيمة غير معروفة في اختيار، أو تاريخ بصيغة خاطئة، تعيد 400. فلتر ليس في التقرير يُهمل.
 

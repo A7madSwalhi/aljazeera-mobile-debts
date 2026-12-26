@@ -1,14 +1,54 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router'
+import { Link, useLocation, useSearchParams } from 'react-router'
 import { buttonClass } from '../components/button-class.ts'
 import { Card } from '../components/Card.tsx'
 import { Money } from '../components/Money.tsx'
+import { ErrorState, LoadingState } from '../components/states.tsx'
+import { isId } from '../ids.ts'
+import { BackToAccount } from '../layout/BackToAccount.tsx'
 import { Page } from '../layout/Page.tsx'
 import { usePermission } from '../permissions.ts'
+import type { CustomerChoice } from './CustomerPicker.tsx'
 import { InvoiceForm, type SavedInvoice } from './InvoiceForm.tsx'
+import { useCustomer } from './use-customer.ts'
 
-/** Selling on credit: the form, its review, and the number of the saved invoice. */
+/**
+ * Selling on credit: the form, its review, and the number of the saved invoice. From the account of
+ * a customer, who is then in the address and already chosen: /invoices/new?customer=5
+ */
 export function NewInvoicePage({ title }: { title: string }) {
+  const [parameters] = useSearchParams()
+  const id = parameters.get('customer') ?? ''
+  // The account is closed to everyone else, who then chooses the customer in the form
+  const isFromAccount = usePermission('CUSTOMERS:view') && isId(id)
+  return isFromAccount ? (
+    <InvoiceOf key={id} id={id} title={title} />
+  ) : (
+    <NewInvoice key="" title={title} />
+  )
+}
+
+function InvoiceOf({ id, title }: { id: string; title: string }) {
+  const { account, failure, reload } = useCustomer(id, { invoicesPage: 0, paymentsPage: 0 })
+  // As it was when the form opened: another answer must not change what is typed
+  if (account) return <NewInvoice title={title} customer={account} />
+  return (
+    <Page title={title} back={<BackToAccount id={id} />}>
+      <Card>
+        {failure ? (
+          <ErrorState
+            message={failure.message}
+            onRetry={failure.status === 404 ? undefined : reload}
+          />
+        ) : (
+          <LoadingState />
+        )}
+      </Card>
+    </Page>
+  )
+}
+
+function NewInvoice({ title, customer }: { title: string; customer?: CustomerChoice }) {
   const { key } = useLocation()
   const [visit, setVisit] = useState(key)
   const [saved, setSaved] = useState<SavedInvoice | null>(null)
@@ -21,12 +61,16 @@ export function NewInvoicePage({ title }: { title: string }) {
   }
 
   return (
-    <Page title={title}>
+    <Page
+      title={title}
+      back={customer && <BackToAccount id={customer.id} name={customer.fullName} />}
+    >
       {saved ? (
         <SavedMessage invoice={saved} />
       ) : (
         <InvoiceForm
           key={formNumber}
+          customer={customer}
           onSaved={setSaved}
           onRestart={() => setFormNumber(formNumber + 1)}
         />

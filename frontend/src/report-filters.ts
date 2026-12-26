@@ -148,6 +148,14 @@ export function toRequest(filters: ReportFilters): `/api/${string}` {
   return `/api/reports/${filters.report}?${parameters}`
 }
 
+/** The same report as a file, with all its pages. */
+export function toPdfRequest(filters: ReportFilters): `/api/${string}` {
+  const parameters = new URLSearchParams(toSearch(filters))
+  parameters.delete('report')
+  parameters.delete('page')
+  return `/api/reports/${filters.report}.pdf?${parameters}`
+}
+
 export const isFiltered = (filters: ReportFilters) =>
   toSearch({ ...filters, page: 1 }) !== toSearch(withoutFilters(filters.report))
 
@@ -156,7 +164,10 @@ export const needsCustomer = ({ report, customerId }: ReportFilters) =>
   report === 'customer-details' && customerId === ''
 
 /** Between two days starts with this month, so that it is a report from its first moment. */
-export function changePeriod(filters: ReportFilters, period: string): ReportFilters {
+export function changePeriod<Filters extends Pick<ReportFilters, 'period' | 'from' | 'to'>>(
+  filters: Filters,
+  period: string,
+): Filters {
   const today = todayInShop()
   return period === 'BETWEEN'
     ? { ...filters, period, from: `${today.slice(0, 8)}01`, to: today }

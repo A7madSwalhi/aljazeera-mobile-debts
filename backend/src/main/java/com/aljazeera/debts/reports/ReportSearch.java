@@ -43,7 +43,7 @@ class ReportSearch {
       WITH debts AS MATERIALIZED (%s),
       sold AS (
         SELECT b.invoice_id AS id, b.invoice_no, b.type, b.invoice_date, b.customer_id,
-               c.full_name, coalesce(d.discount, 0) AS discount, b.total_amount AS total,
+               c.full_name, c.phone, coalesce(d.discount, 0) AS discount, b.total_amount AS total,
                b.paid, b.remaining, coalesce(debts.late, false) AS late
         FROM invoice_balances b
         JOIN customers c ON c.id = b.customer_id
@@ -63,12 +63,12 @@ class ReportSearch {
           found AS MATERIALIZED (
             SELECT bought.*, p.last_payment
             FROM (
-              SELECT customer_id AS id, full_name, late,
+              SELECT customer_id AS id, full_name, phone, late,
                      count(*) FILTER (WHERE type = 'SALE') AS invoice_count,
                      sum(total) AS total, sum(paid) AS paid, sum(remaining) AS remaining,
                      sum(discount) AS discount
               FROM sold
-              GROUP BY customer_id, full_name, late) bought
+              GROUP BY customer_id, full_name, phone, late) bought
             LEFT JOIN (
               SELECT customer_id, max(paid_at) AS last_payment
               FROM payments
@@ -86,7 +86,7 @@ class ReportSearch {
   private static final String COLLECTION =
       """
       WITH found AS MATERIALIZED (
-        SELECT p.id, p.receipt_no, p.paid_at, c.full_name, p.method, p.amount
+        SELECT p.id, p.receipt_no, p.paid_at, p.customer_id, c.full_name, p.method, p.amount
         FROM payments p JOIN customers c ON c.id = p.customer_id
         WHERE p.voided_at IS NULL AND %s AND %s AND %s AND %s)
       """;
@@ -98,7 +98,7 @@ class ReportSearch {
   private static final String AGEING =
       """
       WITH found AS MATERIALIZED (
-        SELECT c.id, c.full_name, d.remaining, d.late,
+        SELECT c.id, c.full_name, c.phone, d.remaining, d.late,
                coalesce(sum(b.remaining) FILTER (WHERE b.age <= 30), 0) AS up_to_30,
                coalesce(sum(b.remaining) FILTER (WHERE b.age BETWEEN 31 AND 60), 0) AS from_31_to_60,
                coalesce(sum(b.remaining) FILTER (WHERE b.age > 60), 0) AS over_60
@@ -108,7 +108,7 @@ class ReportSearch {
           SELECT customer_id, remaining, CAST(:today AS date) - invoice_date AS age
           FROM invoice_balances) b ON b.customer_id = d.customer_id
         WHERE %%s AND %%s
-        GROUP BY c.id, c.full_name, d.remaining, d.late)
+        GROUP BY c.id, c.full_name, c.phone, d.remaining, d.late)
       """
           .formatted(CustomerDebts.SQL);
 
@@ -153,8 +153,8 @@ class ReportSearch {
     return read(
         found,
         """
-        coalesce(sum(total), 0) AS sum_total, coalesce(sum(paid), 0) AS sum_paid,
-        coalesce(sum(remaining), 0) AS sum_remaining
+        coalesce(sum(invoice_count), 0) AS sum_invoices, coalesce(sum(total), 0) AS sum_total,
+        coalesce(sum(paid), 0) AS sum_paid, coalesce(sum(remaining), 0) AS sum_remaining
         """,
         "remaining DESC, full_name, id",
         filters,
@@ -162,6 +162,7 @@ class ReportSearch {
         page,
         (row, number) ->
             new CustomerTotals(
+                row.getLong("sum_invoices"),
                 row.getBigDecimal("sum_total"),
                 row.getBigDecimal("sum_paid"),
                 row.getBigDecimal("sum_remaining")),
@@ -169,6 +170,7 @@ class ReportSearch {
             new CustomerLine(
                 row.getLong("id"),
                 row.getString("full_name"),
+                row.getString("phone"),
                 row.getLong("invoice_count"),
                 row.getBigDecimal("total"),
                 row.getBigDecimal("paid"),
@@ -250,6 +252,7 @@ class ReportSearch {
             new AgeingLine(
                 row.getLong("id"),
                 row.getString("full_name"),
+                row.getString("phone"),
                 row.getBigDecimal("up_to_30"),
                 row.getBigDecimal("from_31_to_60"),
                 row.getBigDecimal("over_60"),
@@ -283,6 +286,7 @@ class ReportSearch {
                 row.getLong("invoice_no"),
                 InvoiceType.valueOf(row.getString("type")),
                 row.getObject("invoice_date", LocalDate.class),
+                row.getLong("customer_id"),
                 row.getString("full_name"),
                 row.getBigDecimal("discount"),
                 row.getBigDecimal("total"),
@@ -324,6 +328,7 @@ class ReportSearch {
                     row.getLong("id"),
                     row.getLong("receipt_no"),
                     row.getObject("paid_at", LocalDate.class),
+                    row.getLong("customer_id"),
                     row.getString("full_name"),
                     List.of(),
                     PaymentMethod.valueOf(row.getString("method")),
@@ -393,6 +398,7 @@ class ReportSearch {
                     line.id(),
                     line.receiptNo(),
                     line.paidAt(),
+                    line.customerId(),
                     line.customerName(),
                     paid.getOrDefault(line.id(), List.of()),
                     line.method(),
