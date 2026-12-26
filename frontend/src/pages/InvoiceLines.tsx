@@ -19,13 +19,21 @@ export type LineErrors = { productId?: string; quantity?: string; unitPrice?: st
 
 type InvoiceLinesProps = {
   lines: InvoiceLine[]
+  /** Marks a price other than the original one. Not in a past invoice (BR-18). */
+  comparesPrices: boolean
   /** By the id of the product. */
   errors: Record<number, LineErrors>
   onEdit: (id: number, change: Partial<Pick<InvoiceLine, 'quantity' | 'unitPrice'>>) => void
   onRemove: (id: number) => void
 }
 
-export function InvoiceLines({ lines, errors, onEdit, onRemove }: InvoiceLinesProps) {
+export function InvoiceLines({
+  lines,
+  comparesPrices,
+  errors,
+  onEdit,
+  onRemove,
+}: InvoiceLinesProps) {
   const columns: LedgerColumn<InvoiceLine>[] = [
     {
       key: 'product',
@@ -72,7 +80,7 @@ export function InvoiceLines({ lines, errors, onEdit, onRemove }: InvoiceLinesPr
             error={errors[line.id]?.unitPrice}
             onChange={(value) => onEdit(line.id, { unitPrice: value })}
           />
-          {priceDifference(line) && (
+          {comparesPrices && priceDifference(line) && (
             <p className="mt-1 text-sm font-semibold whitespace-nowrap text-warn">
               الأصلي <Money amount={line.listPrice} currency={false} />
             </p>

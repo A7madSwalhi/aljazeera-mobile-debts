@@ -192,6 +192,34 @@ class PaymentIT {
     assertThat(text("SELECT sum(remaining)::text FROM invoice_balances")).isEqualTo("500.000");
   }
 
+  /** BR-16: a new past invoice moves no earlier payment, and the next one pays it by its date. */
+  @Test
+  void aNewPastInvoiceWaitsForTheNextPayment() throws Exception {
+    String earlier = body(pay("60"), 201);
+    long id = only("id", "payments");
+    String shares = "SELECT string_agg(a::text, ';' ORDER BY id) FROM payment_allocations a";
+    String before = text(shares);
+
+    sellOn("2026-10-01", "30").andExpect(status().isCreated());
+    long past = max("id", "invoices");
+    assertThat(text(shares)).isEqualTo(before);
+    assertThat(remaining(past)).isEqualTo("30.000");
+    assertThat(remaining(older)).isEqualTo("0.000");
+    assertThat(remaining(newer)).isEqualTo("90.000");
+    // Nor the receipt, but for what the customer owes now
+    assertThat(body(perform(get("/api/payments/{id}", id), admin), 200))
+        .isEqualTo(earlier.replace("\"90.000\"", "\"120.000\""));
+
+    pay("35")
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.allocations.length()").value(2))
+        .andExpect(jsonPath("$.allocations[0].invoiceId").value(past))
+        .andExpect(jsonPath("$.allocations[0].amount").value("30.000"))
+        .andExpect(jsonPath("$.allocations[1].invoiceId").value(newer))
+        .andExpect(jsonPath("$.allocations[1].amount").value("5.000"));
+    assertThat(text(shares)).startsWith(before + ";");
+  }
+
   /** What a voided payment had paid is open again. */
   @Test
   void theNextPaymentStartsWithWhatAVoidedOnePaid() throws Exception {
@@ -782,6 +810,20 @@ class PaymentIT {
         "UPDATE invoices SET voided_at = now(), voided_by = ?, void_reason = 'خطأ' WHERE id = ?",
         admin.id(),
         id);
+  }
+
+  /** One piece on a past day, when any price is taken as it is. */
+  private ResultActions sellOn(String day, String price) throws Exception {
+    return perform(
+        post("/api/invoices")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                """
+                {"requestKey": "%s", "customerId": %d, "invoiceDate": "%s", "items": [
+                  {"productId": %s, "quantity": 1, "unitPrice": "%s"}]}
+                """
+                    .formatted(key(), customer, day, aProduct().get("id"), price)),
+        admin);
   }
 
   private Map<String, Object> aProduct() {
