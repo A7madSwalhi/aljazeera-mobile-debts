@@ -326,7 +326,16 @@ it.each<[string, Partly, string, string[]]>([
     'إعدادات المحل',
     ['هاتف المحل: فارغ > 0790000103', 'يتأخر الزبون بعد (يوم): 30 > 45'],
   ],
-  ['a backup', { action: 'CREATE', entityType: 'BACKUP' }, 'نسخة احتياطية', []],
+  [
+    'a backup',
+    {
+      action: 'CREATE',
+      entityType: 'BACKUP',
+      newValues: { fileName: 'debts-20261226-2300-0a1b2c3d.zip', kind: 'AUTO' },
+    },
+    'نسخة احتياطية',
+    ['اسم الملف: debts-20261226-2300-0a1b2c3d.zip', 'نوع النسخة: تلقائية'],
+  ],
 ])('describes %s', (_, partly, on, changes) => {
   expect(subject(partly)).toBe(on)
   expect(lines(partly)).toEqual(changes)

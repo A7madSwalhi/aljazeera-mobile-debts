@@ -5,43 +5,70 @@ import { Alert } from '../components/Alert.tsx'
 import { Card } from '../components/Card.tsx'
 import { ErrorState, LoadingState } from '../components/states.tsx'
 import { Page } from '../layout/Page.tsx'
-import { ShopForm, type Settings } from './ShopForm.tsx'
+import { BackupCard } from './BackupCard.tsx'
+import { BackupForm } from './BackupForm.tsx'
+import { ShopForm } from './ShopForm.tsx'
+import type { Settings } from './use-settings-form.ts'
 
-/** The shop details and the late days. Only for ADMIN. */
+type FormName = 'shop' | 'backup'
+
+/** The shop details, the late days and the backups. Only for ADMIN. */
 export function SettingsPage({ title }: { title: string }) {
-  const { settings, failure, version, reload } = useSettings()
-  const [saved, setSaved] = useState(false)
+  const { settings, setSettings, failure, reloadedBy, reload } = useSettings()
+  const [message, setMessage] = useState('')
   const messageBox = useRef<HTMLDivElement>(null)
 
   /** At the top of the page, so the focus also brings it into view. */
-  function showSaved() {
-    flushSync(() => setSaved(true))
+  function show(text: string) {
+    flushSync(() => setMessage(text))
     messageBox.current?.focus()
+  }
+
+  function save(saved: Settings) {
+    setSettings(saved)
+    show('حُفظت الإعدادات')
   }
 
   return (
     <Page title={title}>
-      {saved && (
+      {message && (
         <div ref={messageBox} tabIndex={-1} className="outline-none">
-          <Alert tone="ok">حُفظت الإعدادات</Alert>
+          <Alert tone="ok">{message}</Alert>
         </div>
       )}
       <Card title="بيانات المحل">
         {failure ? (
-          <ErrorState message={failure} onRetry={reload} />
+          <ErrorState message={failure} onRetry={() => reload('shop')} />
         ) : settings ? (
           <ShopForm
             settings={settings}
             // The button that asked for them is gone
-            autoFocus={version > 0}
-            onEdit={() => setSaved(false)}
-            onSaved={showSaved}
-            onReload={reload}
+            autoFocus={reloadedBy === 'shop'}
+            onEdit={() => setMessage('')}
+            onSaved={save}
+            onReload={() => reload('shop')}
           />
         ) : (
           <LoadingState />
         )}
       </Card>
+      <BackupCard
+        form={
+          settings && (
+            <BackupForm
+              settings={settings}
+              autoFocus={reloadedBy === 'backup'}
+              onEdit={() => setMessage('')}
+              onSaved={save}
+              onReload={() => reload('backup')}
+            />
+          )
+        }
+        onDone={show}
+      />
+      <p className="text-muted">
+        استرجاع نسخة يستبدل كل البيانات الحالية، لذلك يتم من جهاز المحل نفسه وليس من هذه الصفحة.
+      </p>
     </Page>
   )
 }
@@ -49,7 +76,10 @@ export function SettingsPage({ title }: { title: string }) {
 function useSettings() {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [failure, setFailure] = useState('')
-  const [version, setVersion] = useState(0)
+  const [reloads, setReloads] = useState<{ by: FormName | null; count: number }>({
+    by: null,
+    count: 0,
+  })
 
   useEffect(() => {
     const request = new AbortController()
@@ -58,13 +88,13 @@ function useSettings() {
       setFailure(error instanceof ApiError ? error.message : String(error))
     })
     return () => request.abort()
-  }, [version])
+  }, [reloads.count])
 
-  function reload() {
+  function reload(by: FormName) {
     setSettings(null)
     setFailure('')
-    setVersion((current) => current + 1)
+    setReloads(({ count }) => ({ by, count: count + 1 }))
   }
 
-  return { settings, failure, version, reload }
+  return { settings, setSettings, failure, reloadedBy: reloads.by, reload }
 }
