@@ -10,6 +10,7 @@ import { RouteError } from './layout/RouteError.tsx'
 import { CategoriesPage } from './pages/CategoriesPage.tsx'
 import { ChangePasswordPage } from './pages/ChangePasswordPage.tsx'
 import { CustomersPage } from './pages/CustomersPage.tsx'
+import { InvoicePage } from './pages/InvoicePage.tsx'
 import { LoginPage } from './pages/LoginPage.tsx'
 import { NewInvoicePage } from './pages/NewInvoicePage.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
@@ -96,6 +97,14 @@ export function createRoutes(groups: SectionGroup[]): RouteObject[] {
                   ),
                 }
               }),
+            {
+              path: '/invoices/:id',
+              element: (
+                <RequireAccess access="INVOICES:view">
+                  <InvoicePage />
+                </RequireAccess>
+              ),
+            },
             { path: '*', element: <NotFoundPage /> },
           ],
         },
