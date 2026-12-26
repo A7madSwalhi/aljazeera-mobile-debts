@@ -54,6 +54,7 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 - تصحيح فاتورة يكتب سطرين. `CORRECT` على القديمة، وفيه ما تغيّر من حقول الفاتورة وبنودها قبل وبعد، و`replacementId` و`replacementNo` و`reason`. ثم `CREATE` على البديلة كأي فاتورة، ومعه `replacesId` و`replacesNo`.
 - إلغاء دفعة `VOID` وفيه `status` من `ACTIVE` إلى `VOIDED`، و`amount` من قيمتها إلى `null`، و`reason`.
 - تصحيح دفعة يكتب سطرين مثل الفاتورة: `CORRECT` على القديمة وفيه `amount` و`allocations` قبل وبعد، و`replacementId` و`replacementNo` و`reason`، و`CREATE` على البديلة ومعه `replacesId` و`replacesNo`. إذا كانت البديلة محصورة بفواتير القديمة، ومنها فاتورة الدفعة الأولى، فهي في `chosenInvoices`.
+- أسماء الشركة `UPDATE` على `BRAND`، وفيه `searchNames` فقط قبل وبعد، و`null` يعني دون أسماء. أول أسماء لشركة `UPDATE` أيضًا. يراها من يملك مشاهدة السلع.
 - `LOGIN` و`LOGIN_FAILED` دون قيم. المحاولة أثناء القفل أو لمستخدم موقوف تُسجل `LOGIN_FAILED` أيضًا.
 - تعديل مستخدم يُسجل `UPDATE` وفيه `username` و`fullName` و`role` و`permissions`، والمتغير منها فقط. كلمة السر المؤقتة تُسجل وحدها `PASSWORD_CHANGE`، ويظهر أن ADMIN عيّنها لأن من قام بالعملية ليس صاحب الحساب.
 - تعديل الإعدادات `UPDATE` على الصف 1، وفيه المتغير فقط من `shopName` و`shopPhone` و`shopAddress` و`lateDays` و`backupTime` و`backupKeep`.
@@ -67,8 +68,8 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 
 | القيمة | المعنى | تُستخدم مع |
 | --- | --- | --- |
-| CREATE | إضافة | كل الأنواع عدا SETTINGS |
-| UPDATE | تعديل، ومنه السعر والصورة والدور والصلاحيات | CUSTOMER, CATEGORY, PRODUCT, INVOICE_DRAFT, USER, SETTINGS |
+| CREATE | إضافة | كل الأنواع عدا SETTINGS وBRAND |
+| UPDATE | تعديل، ومنه السعر والصورة والدور والصلاحيات | CUSTOMER, CATEGORY, PRODUCT, BRAND, INVOICE_DRAFT, USER, SETTINGS |
 | DEACTIVATE | إيقاف | CUSTOMER, PRODUCT, USER |
 | ACTIVATE | إعادة تفعيل | CUSTOMER, PRODUCT, USER |
 | DELETE | حذف تصنيف فارغ أو نسخة احتياطية قديمة أو مسودة | CATEGORY, BACKUP, INVOICE_DRAFT |
@@ -82,7 +83,7 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 
 ## الأنواع (`AuditEntityType`)
 
-CUSTOMER وCATEGORY وPRODUCT وINVOICE وINVOICE_DRAFT وPAYMENT وUSER وSETTINGS وBACKUP. الرصيد الافتتاحي نوعه INVOICE، ويميّزه الحقل `type`.
+CUSTOMER وCATEGORY وPRODUCT وBRAND وINVOICE وINVOICE_DRAFT وPAYMENT وUSER وSETTINGS وBACKUP. الرصيد الافتتاحي نوعه INVOICE، ويميّزه الحقل `type`.
 
 القيم مخزنة كنص في سجل لا يُعدّل، فلا يُغيّر اسم قيمة مستخدمة. قيمة جديدة تُضاف في الـ enum وفي هذا الملف.
 

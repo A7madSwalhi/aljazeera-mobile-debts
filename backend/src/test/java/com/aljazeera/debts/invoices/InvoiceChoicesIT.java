@@ -11,6 +11,7 @@ import com.aljazeera.debts.TestcontainersConfiguration;
 import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.users.Role;
 import java.util.List;
+import java.util.Locale;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -111,6 +112,29 @@ class InvoiceChoicesIT {
     search("products", "barcode", "٧٧٠ ٠١")
         .andExpect(content().json(found, JsonCompareMode.STRICT));
     search("products", "barcode", "7700").andExpect(jsonPath("$.total").value(0));
+  }
+
+  /** #84: as in the list of the products, but never a stopped one. */
+  @ParameterizedTest
+  @CsvSource({
+    "ابل, Apple", "آيفون, Apple", "سامسونج, Samsung", "جالكسي, Samsung", "شاومي, Xiaomi",
+    "ريدمي, Xiaomi", "هونر, Honor", "أوبو, Oppo", "ريلمي, Realme", "تكنو, Tecno",
+    "انفنكس, Infinix", "زين, Zain", "أورنج, Orange", "اورانج, Orange", "امنيه, Umniah",
+  })
+  void aProductIsFoundByTheArabicNameOfItsBrand(String arabic, String brand) throws Exception {
+    insertProduct("QX7 sold", "77003", true);
+    insertProduct("QX7 stopped", "77004", false);
+    insertProduct("QX7 other", "77005", true);
+    jdbc.update(
+        "UPDATE products SET brand = ? WHERE barcode IN ('77003', '77004')",
+        brand.toUpperCase(Locale.ROOT));
+    jdbc.update("UPDATE products SET brand = 'Anker' WHERE barcode = '77005'");
+
+    search("products", "q", "qx7 " + arabic)
+        .andExpect(jsonPath("$.total").value(1))
+        .andExpect(jsonPath("$.items[*].name", contains("QX7 sold")));
+    search("products", "q", arabic + " QX8").andExpect(jsonPath("$.total").value(0));
+    search("products", "barcode", arabic).andExpect(jsonPath("$.total").value(0));
   }
 
   @Test
