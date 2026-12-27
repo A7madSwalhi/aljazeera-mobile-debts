@@ -6,6 +6,7 @@ import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
 import { Checkbox } from '../components/Checkbox.tsx'
 import { Field } from '../components/Field.tsx'
+import { EditConflict, type Difference } from './EditConflict.tsx'
 
 /** A line of GET /api/categories. */
 export type Category = {
@@ -15,7 +16,12 @@ export type Category = {
   card: boolean
   /** Active or not. */
   productCount: number
+  /** Sent back with an edit, so that the server notices one that was saved since. */
+  updatedAt: string
 }
+
+/** As saved now, with a refused edit. */
+type Current = Pick<Category, 'name' | 'card' | 'updatedAt'>
 
 const MAX_NAME = 100
 
@@ -34,18 +40,32 @@ type CategoryFormProps = {
 
 export function CategoryForm({ category, onSaved, onClose }: CategoryFormProps) {
   const form = useRef<HTMLFormElement>(null)
+  const conflictBox = useRef<HTMLDivElement>(null)
   const saving = useRef(false)
   const helpId = useId()
   const [name, setName] = useState(category?.name ?? '')
   const [card, setCard] = useState(category?.card ?? false)
   const [error, setError] = useState('')
   const [failure, setFailure] = useState('')
+  /** Someone else saved first. Saving again replaces what is shown, and nothing newer. */
+  const [conflict, setConflict] = useState<{ text: string; current: Current } | null>(null)
   const [busy, setBusy] = useState(false)
   const cardIsFixed = category !== undefined && category.productCount > 0
 
   function showError(message: string) {
     flushSync(() => setError(message))
     form.current?.querySelector<HTMLElement>('[aria-invalid]')?.focus()
+  }
+
+  function takeCurrent(current: Current) {
+    flushSync(() => {
+      setName(current.name)
+      setCard(current.card)
+      setError('')
+      setFailure('')
+    })
+    // The button that was pressed may be far from the fields
+    form.current?.querySelector('input')?.focus()
   }
 
   async function submit(event: FormEvent) {
@@ -62,13 +82,23 @@ export function CategoryForm({ category, onSaved, onClose }: CategoryFormProps) 
     setBusy(true)
     try {
       await (category
-        ? api.put(`/api/categories/${category.id}`, body)
+        ? api.put(`/api/categories/${category.id}`, {
+            ...body,
+            updatedAt: (conflict?.current ?? category).updatedAt,
+          })
         : api.post('/api/categories', body))
       setName('')
       setCard(false)
       onSaved(body.name)
     } catch (error) {
       if (!(error instanceof ApiError)) throw error
+      if (error.code === 'CATEGORY_CHANGED') {
+        const current = error.data.current as Current
+        flushSync(() => setConflict({ text: error.message, current }))
+        // Away from the field and the button, so that a second Enter cannot accept it unread
+        conflictBox.current?.focus()
+        return
+      }
       if (error.errors.name) showError(error.errors.name)
       else setFailure(error.message)
     } finally {
@@ -107,8 +137,15 @@ export function CategoryForm({ category, onSaved, onClose }: CategoryFormProps) 
               }}
             />
             <div className="flex flex-wrap gap-3">
-              <Button type="submit" busy={busy}>
-                {category ? 'حفظ الاسم' : 'إضافة تصنيف'}
+              <Button
+                type="submit"
+                busy={busy}
+                onClick={(event) => {
+                  // The second half of a double click may arrive after the refusal, and would accept it
+                  if (event.detail > 1) event.preventDefault()
+                }}
+              >
+                {conflict ? 'حفظ ما في النموذج' : category ? 'حفظ الاسم' : 'إضافة تصنيف'}
               </Button>
               {category && (
                 <Button variant="secondary" busy={busy} onClick={onClose}>
@@ -123,8 +160,34 @@ export function CategoryForm({ category, onSaved, onClose }: CategoryFormProps) 
             ? 'لا يتغير خيار بطاقات الشحن لأن في التصنيف سلعًا.'
             : 'سلع بطاقات الشحن لها قيمة رصيد. لا يتغير هذا الخيار بعد إضافة سلع إلى التصنيف.'}
         </p>
+        {conflict && (
+          <EditConflict
+            ref={conflictBox}
+            message={conflict.text}
+            differences={differences(conflict.current, name.trim(), card)}
+            onTakeCurrent={() => takeCurrent(conflict.current)}
+          />
+        )}
         {failure && <Alert tone="danger">{failure}</Alert>}
       </form>
     </Card>
   )
+}
+
+function differences(current: Current, name: string, card: boolean): Difference[] {
+  const found: Difference[] = []
+  const yesOrNo = (value: boolean) => (value ? 'نعم' : 'لا')
+  if (name !== current.name)
+    found.push({
+      label: 'اسم التصنيف',
+      current: <bdi>{current.name}</bdi>,
+      typed: name && <bdi>{name}</bdi>,
+    })
+  if (card !== current.card)
+    found.push({
+      label: 'تصنيف بطاقات شحن',
+      current: yesOrNo(current.card),
+      typed: yesOrNo(card),
+    })
+  return found
 }

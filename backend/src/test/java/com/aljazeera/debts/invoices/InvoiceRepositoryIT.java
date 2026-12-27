@@ -98,7 +98,7 @@ class InvoiceRepositoryIT extends AbstractRepositoryIT {
 
   @Test
   void itemsAreReadInTheOrderTheyWereAdded() {
-    Category category = em.persist(new Category("تجريبي", false));
+    Category category = em.persist(new Category("تجريبي", false, NOW));
     Product product =
         em.persist(
             new Product(category, "غطاء هاتف", null, null, null, new BigDecimal("5.000"), NOW));

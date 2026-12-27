@@ -10,6 +10,7 @@ import { Field } from '../components/Field.tsx'
 import { LedgerTable, type LedgerColumn } from '../components/LedgerTable.tsx'
 import { roleNames } from '../permissions.ts'
 import type { CurrentUser } from '../session.ts'
+import { EditConflict, type Difference } from './EditConflict.tsx'
 import {
   actionNames,
   permissionSections,
@@ -29,7 +30,12 @@ export type User = {
   active: boolean
   /** Only for CUSTOM, such as CUSTOMERS:view. */
   permissions: string[]
+  /** Sent back with an edit, so that the server notices one that was saved since. */
+  updatedAt: string
 }
+
+/** What the form edits, as saved now, with a refused edit. */
+type Current = Pick<User, 'fullName' | 'username' | 'role' | 'permissions' | 'updatedAt'>
 
 const roles: { role: Role; help: string }[] = [
   { role: 'ADMIN', help: 'يقدر على كل شيء، ومنها المستخدمون والإعدادات.' },
@@ -49,6 +55,7 @@ type UserFormProps = {
 
 export function UserForm({ user, onSaved, onClose }: UserFormProps) {
   const form = useRef<HTMLFormElement>(null)
+  const conflictBox = useRef<HTMLDivElement>(null)
   const saving = useRef(false)
   const helpId = useId()
   const [values, setValues] = useState({
@@ -60,6 +67,8 @@ export function UserForm({ user, onSaved, onClose }: UserFormProps) {
   const [permissions, setPermissions] = useState<string[]>(user?.permissions ?? [])
   const [errors, setErrors] = useState<Errors>({})
   const [failure, setFailure] = useState('')
+  /** Someone else saved first. Saving again replaces what is shown, and nothing newer. */
+  const [conflict, setConflict] = useState<{ text: string; current: Current } | null>(null)
   const [busy, setBusy] = useState(false)
 
   const field = (name: FieldName) => ({
@@ -72,6 +81,18 @@ export function UserForm({ user, onSaved, onClose }: UserFormProps) {
       setFailure('')
     },
   })
+
+  function takeCurrent({ fullName, username, role, permissions }: Current) {
+    flushSync(() => {
+      setValues({ fullName, username, password: '' })
+      setRole(role)
+      setPermissions(permissions)
+      setErrors({})
+      setFailure('')
+    })
+    // The button that was pressed may be far from the fields
+    form.current?.querySelector('input')?.focus()
+  }
 
   function showErrors(found: Errors) {
     flushSync(() => setErrors(found))
@@ -103,10 +124,22 @@ export function UserForm({ user, onSaved, onClose }: UserFormProps) {
     saving.current = true
     setBusy(true)
     try {
-      await (user ? api.put(`/api/users/${user.id}`, body) : api.post('/api/users', body))
+      await (user
+        ? api.put(`/api/users/${user.id}`, {
+            ...body,
+            updatedAt: (conflict?.current ?? user).updatedAt,
+          })
+        : api.post('/api/users', body))
       onSaved(fullName)
     } catch (error) {
       if (!(error instanceof ApiError)) throw error
+      if (error.code === 'USER_CHANGED') {
+        const current = error.data.current as Current
+        flushSync(() => setConflict({ text: error.message, current }))
+        // Away from the field and the button, so that a second Enter cannot accept it unread
+        conflictBox.current?.focus()
+        return
+      }
       showErrors(error.errors)
       // The message of a field is under it already
       if (!Object.keys(error.errors).some((name) => name in values)) {
@@ -175,10 +208,25 @@ export function UserForm({ user, onSaved, onClose }: UserFormProps) {
             }}
           />
         )}
+        {conflict && (
+          <EditConflict
+            ref={conflictBox}
+            message={conflict.text}
+            differences={differences(conflict.current, { ...values, role, permissions })}
+            onTakeCurrent={() => takeCurrent(conflict.current)}
+          />
+        )}
         {failure && <Alert tone="danger">{failure}</Alert>}
         <div className="flex flex-wrap gap-3">
-          <Button type="submit" busy={busy}>
-            حفظ المستخدم
+          <Button
+            type="submit"
+            busy={busy}
+            onClick={(event) => {
+              // The second half of a double click may arrive after the refusal, and would accept it
+              if (event.detail > 1) event.preventDefault()
+            }}
+          >
+            {conflict ? 'حفظ ما في النموذج' : 'حفظ المستخدم'}
           </Button>
           <Button variant="secondary" busy={busy} onClick={onClose}>
             رجوع
@@ -187,6 +235,47 @@ export function UserForm({ user, onSaved, onClose }: UserFormProps) {
       </form>
     </Card>
   )
+}
+
+function differences(
+  current: Current,
+  typed: Pick<User, 'fullName' | 'username' | 'role' | 'permissions'>,
+): Difference[] {
+  const found: Difference[] = []
+  const name = typed.fullName.trim()
+  const username = normalizeUsername(typed.username)
+  if (name !== current.fullName)
+    found.push({
+      label: 'الاسم',
+      current: <bdi>{current.fullName}</bdi>,
+      typed: name && <bdi>{name}</bdi>,
+    })
+  if (username !== current.username)
+    found.push({
+      label: 'اسم المستخدم',
+      current: <bdi>{current.username}</bdi>,
+      typed: username && <bdi>{username}</bdi>,
+    })
+  if (typed.role !== current.role)
+    found.push({
+      label: 'نوع الحساب',
+      current: roleNames[current.role],
+      typed: roleNames[typed.role],
+    })
+  // The other roles have no choices to compare
+  if (typed.role === 'CUSTOM' && current.role === 'CUSTOM')
+    for (const section of permissionSections) {
+      const saved = describeActions(section, current.permissions)
+      const chosen = describeActions(section, typed.permissions)
+      if (saved !== chosen)
+        found.push({ label: `صلاحيات ${section.name}`, current: saved, typed: chosen })
+    }
+  return found
+}
+
+function describeActions({ resource, actions }: PermissionSection, permissions: string[]) {
+  const given = actions.filter((action) => permissions.includes(`${resource}:${action}`))
+  return given.map((action) => actionNames[action]).join(' و') || 'لا شيء'
 }
 
 type PermissionTableProps = {

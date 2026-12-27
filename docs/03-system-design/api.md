@@ -102,10 +102,12 @@
 `GET /api/users` يعيد كل المستخدمين، الفعال والموقوف، بترتيب إضافتهم ودون صفحات:
 
 ```json
-[{ "id": 2, "username": "sara", "fullName": "سارة", "role": "CUSTOM", "active": true, "permissions": ["CUSTOMERS:view", "CUSTOMERS:create"] }]
+[{ "id": 2, "username": "sara", "fullName": "سارة", "role": "CUSTOM", "active": true, "permissions": ["CUSTOMERS:view", "CUSTOMERS:create"], "updatedAt": "2026-12-27T08:00:00.123456Z" }]
 ```
 
 - `POST` و`PUT` يستقبلان `{ "fullName", "username", "password", "role", "permissions" }` ويعيدان 204. `PUT` يستبدل كل القيم، وكلمة السر فيه اختيارية: `null` أو فارغة تبقي الحالية.
+- `PUT` يستقبل أيضًا `updatedAt` كما وصل من القائمة، ودونه يعود 400. إذا عدّل ADMIN آخر الاسم أو اسم المستخدم أو الدور أو الصلاحيات بعدها يعود 409 `USER_CHANGED` ولا يُحفظ شيء، ومنه كلمة السر. `data.current` فيها `{ "fullName", "username", "role", "permissions", "updatedAt" }` المحفوظة الآن، والحفظ عن قصد كما في الزبون.
+- الدخول وكلمة السر والإيقاف والتفعيل لا تغيّر `updatedAt`. طلب يطابق المحفوظ يعود 204 ولو كان `updatedAt` قديمًا، ومعه كلمة سر جديدة تُحفظ.
 - كلمة السر هنا مؤقتة دائمًا، حتى لو عيّنها ADMIN لنفسه. تعيينها يفتح قفل الحساب.
 - `permissions` بالصيغة نفسها في `/me`، ولدور CUSTOM فقط: صلاحية واحدة على الأقل. الإضافة أو التعديل دون مشاهدة تُحفظ معها المشاهدة، وصلاحية غير متاحة مثل `REPORTS:edit` تُرفض. مع الأدوار الأخرى يُهمل الحقل وتُحذف الصلاحيات المحفوظة.
 - `POST /api/users/{id}/status` يستقبل `{ "active": false }` ويعيد 204. طلب الحالة الموجودة أصلًا لا يغيّر شيئًا ولا يُسجل.
@@ -213,10 +215,11 @@
 `GET /api/categories` يعيد كل التصنيفات بترتيب إضافتها ودون صفحات. `productCount` يشمل السلع الفعالة والموقوفة:
 
 ```json
-[{ "id": 2, "name": "بطاقات صوت", "card": true, "productCount": 9 }]
+[{ "id": 2, "name": "بطاقات صوت", "card": true, "productCount": 9, "updatedAt": "2026-12-27T08:00:00.123456Z" }]
 ```
 
 - `POST` و`PUT` يستقبلان `{ "name", "card" }` ويعيدان 204، وكلاهما إلزامي. `card` يعني تصنيف بطاقات شحن (BR-24). `DELETE` يعيد 204.
+- `PUT` يستقبل أيضًا `updatedAt` كما وصل من القائمة، ودونه يعود 400. إذا عدّل مستخدم آخر التصنيف بعدها يعود 409 `CATEGORY_CHANGED` ولا يُحفظ شيء، و`data.current` فيها `{ "name", "card", "updatedAt" }`. الحفظ عن قصد كما في الزبون، وطلب يطابق المحفوظ يعود 204 دون تسجيل.
 - الرفض، عدا `VALIDATION_FAILED`:
   - 409 `CATEGORY_NAME_TAKEN` مع `errors.name`. المقارنة بعد حذف الفراغ من الطرفين، وتميّز حالة الأحرف الإنجليزية.
   - 422 `CATEGORY_NOT_EMPTY`: حذف تصنيف فيه سلع أو تغيير `card` فيه. عدد السلع مكتوب في `detail`.

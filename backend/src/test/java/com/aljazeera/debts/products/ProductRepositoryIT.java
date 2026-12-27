@@ -14,7 +14,7 @@ class ProductRepositoryIT extends AbstractRepositoryIT {
 
   @Test
   void aSavedCardKeepsBothAmountsExact() {
-    Category category = categories.save(new Category("بطاقات تجريبية", true));
+    Category category = categories.save(new Category("بطاقات تجريبية", true, NOW));
     Product card =
         new Product(
             category,

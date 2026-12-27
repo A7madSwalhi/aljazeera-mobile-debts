@@ -210,7 +210,7 @@ class BackupIT {
       assertThat(debts(restored.jdbc)).isEqualTo(debts(jdbc)).containsExactly("190.000");
       Manifest manifest = BackupArchive.verify(file);
       assertThat(manifest.totalDebt()).isEqualTo("190.000");
-      assertThat(manifest.schemaVersion()).isEqualTo("6");
+      assertThat(manifest.schemaVersion()).isEqualTo("7");
       assertThat(manifest.missingImages()).isEmpty();
       for (Map.Entry<String, Long> table : manifest.rows().entrySet()) {
         assertThat(count(restored.jdbc, table.getKey()))

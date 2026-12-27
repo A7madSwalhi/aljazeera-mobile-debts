@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -6,9 +6,16 @@ import { APP_ROUTE, type CurrentUser } from '../session.ts'
 import { CategoriesPage } from './CategoriesPage.tsx'
 import type { Category } from './CategoryForm.tsx'
 
-const phones: Category = { id: 1, name: 'أجهزة خلوية', card: false, productCount: 210 }
-const cards: Category = { id: 2, name: 'بطاقات صوت', card: true, productCount: 9 }
-const repairs: Category = { id: 6, name: 'صيانة', card: false, productCount: 0 }
+const SEEN = '2026-12-27T08:00:00.123456Z'
+const phones: Category = {
+  id: 1,
+  name: 'أجهزة خلوية',
+  card: false,
+  productCount: 210,
+  updatedAt: SEEN,
+}
+const cards: Category = { id: 2, name: 'بطاقات صوت', card: true, productCount: 9, updatedAt: SEEN }
+const repairs: Category = { id: 6, name: 'صيانة', card: false, productCount: 0, updatedAt: SEEN }
 
 const fetchMock = vi.fn<typeof fetch>()
 /** The answer to a change, and what was sent. */
@@ -199,7 +206,11 @@ it('renames a category with products, whose card option is fixed', async () => {
   await click('حفظ الاسم')
   expect(await screen.findByText('حُفظ التصنيف بطاقات صوت زين')).toBeInTheDocument()
   expect(sent).toEqual([
-    { method: 'PUT', path: '/api/categories/2', body: { name: 'بطاقات صوت زين', card: true } },
+    {
+      method: 'PUT',
+      path: '/api/categories/2',
+      body: { name: 'بطاقات صوت زين', card: true, updatedAt: SEEN },
+    },
   ])
   expect(nameField()).toHaveAccessibleName('تصنيف جديد')
   expect(nameField()).toHaveValue('')
@@ -211,7 +222,7 @@ it('changes the card option of an empty category', async () => {
   await userEvent.click(cardBox())
   await click('حفظ الاسم')
   expect(await screen.findByText('حُفظ التصنيف صيانة')).toBeInTheDocument()
-  expect(sent[0].body).toEqual({ name: 'صيانة', card: true })
+  expect(sent[0].body).toEqual({ name: 'صيانة', card: true, updatedAt: SEEN })
 })
 
 it('keeps the form when a product arrived before the save', async () => {
@@ -234,6 +245,62 @@ it('goes back to the button without saving', async () => {
   expect(button('تعديل الاسم: صيانة')).toHaveFocus()
   expect(nameField()).toHaveValue('')
   expect(sent).toEqual([])
+})
+
+const CHANGED = 'عدّل مستخدم آخر هذا التصنيف بعد أن فتحته، ولم يُحفظ تعديلك.'
+/** Someone else renamed it and made it a card category. */
+function changedByOthers() {
+  const current = { name: 'صيانة سريعة', card: true, updatedAt: '2026-12-27T09:00:00Z' }
+  changeAnswer = () =>
+    (sent.at(-1)!.body as Category).updatedAt === current.updatedAt
+      ? new Response(null, { status: 204 })
+      : Response.json(
+          { code: 'CATEGORY_CHANGED', detail: CHANGED, data: { current } },
+          { status: 409 },
+        )
+}
+
+it('keeps a refused edit, shows what is saved now, and then saves on purpose', async () => {
+  changedByOthers()
+  await open()
+  await click('تعديل الاسم: صيانة')
+  await userEvent.type(nameField(), ' الأجهزة')
+  await click('حفظ الاسم')
+  const message = await screen.findByText(CHANGED)
+  expect(message.closest('[tabindex]')).toHaveFocus()
+  expect(nameField()).toHaveValue('صيانة الأجهزة')
+  const lines = within(message.closest('[role=alert]')!).getAllByRole('listitem')
+  expect(lines.map((line) => line.textContent)).toEqual([
+    'اسم التصنيف: المحفوظ الآن صيانة سريعة، وفي نموذجك صيانة الأجهزة',
+    'تصنيف بطاقات شحن: المحفوظ الآن نعم، وفي نموذجك لا',
+  ])
+  // Neither Enter on the message nor the rest of a double click saves it unread
+  await userEvent.keyboard('{Enter}')
+  fireEvent.click(button('حفظ ما في النموذج'), { detail: 2 })
+  await act(async () => {})
+  expect(sent).toHaveLength(1)
+
+  await click('حفظ ما في النموذج')
+  expect(await screen.findByText('حُفظ التصنيف صيانة الأجهزة')).toBeInTheDocument()
+  expect(sent[1].body).toEqual({
+    name: 'صيانة الأجهزة',
+    card: false,
+    updatedAt: '2026-12-27T09:00:00Z',
+  })
+})
+
+it('takes the saved values instead of the typed ones', async () => {
+  changedByOthers()
+  await open()
+  await click('تعديل الاسم: صيانة')
+  await userEvent.type(nameField(), ' الأجهزة')
+  await click('حفظ الاسم')
+  await screen.findByText(CHANGED)
+  await click('أخذ البيانات المحفوظة')
+  expect(nameField()).toHaveValue('صيانة سريعة')
+  expect(nameField()).toHaveFocus()
+  expect(cardBox()).toBeChecked()
+  expect(screen.getByText('ما في نموذجك يطابق المحفوظ الآن.')).toBeInTheDocument()
 })
 
 // ---- delete

@@ -3,6 +3,7 @@ package com.aljazeera.debts.users;
 import com.aljazeera.debts.auth.Access;
 import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.auth.Permission;
+import java.time.Instant;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -59,13 +60,17 @@ class UserController {
     users.changeStatus(actor.id(), id, request.active());
   }
 
+  /**
+   * @param updatedAt sent back with an edit, to notice one that was saved since
+   */
   record UserView(
       Long id,
       String username,
       String fullName,
       Role role,
       boolean active,
-      List<String> permissions) {}
+      List<String> permissions,
+      Instant updatedAt) {}
 
   record StatusRequest(boolean active) {}
 }

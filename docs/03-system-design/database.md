@@ -1,6 +1,6 @@
 # قاعدة البيانات
 
-الـ migrations في `backend/src/main/resources/db/migration`: `V1` إلى `V6`، ويشغّلها Flyway عند تشغيل التطبيق. فحص القيود في `database/checks.sql`، ويعمل ضمن اختبارات الـ backend وفي الـ pipeline.
+الـ migrations في `backend/src/main/resources/db/migration`: `V1` إلى `V7`، ويشغّلها Flyway عند تشغيل التطبيق. فحص القيود في `database/checks.sql`، ويعمل ضمن اختبارات الـ backend وفي الـ pipeline.
 
 ```mermaid
 erDiagram
@@ -28,6 +28,7 @@ erDiagram
     integer failed_attempts
     timestamptz locked_until
     timestamptz created_at
+    timestamptz updated_at
   }
   user_permissions {
     bigint id PK
@@ -51,6 +52,7 @@ erDiagram
     bigint id PK
     varchar name UK
     boolean is_card
+    timestamptz updated_at
   }
   products {
     bigint id PK
@@ -233,6 +235,7 @@ erDiagram
 | backups.file_name | varchar(200) | اسم الملف فقط، في `APP_BACKUPS_DIR`. الاسم من الخادم |
 | backups.error | varchar(500) | سبب الفشل بالعربية، من نصوصنا وليس رسالة الخطأ |
 | customers.updated_at, products.updated_at | timestamptz | وقت آخر تعديل لحقول النموذج (الاسم والهاتف والعنوان، أو بيانات السلعة وسعرها). الحفظ يقارنه بما رآه المستخدم، كالإعدادات. لا يتغير مع فاتورة أو دفعة أو صورة أو إيقاف أو تفعيل. الصفوف السابقة لـ `V6` أخذت وقت الترقية، وكذلك صفوف نسخة احتياطية أقدم عند استرجاعها |
+| users.updated_at, categories.updated_at | timestamptz | مثلهما، منذ `V7`: لاسم الحساب واسم المستخدم والدور والصلاحيات (في `user_permissions`)، ولاسم التصنيف وخيار بطاقات الشحن. لا يتغير مع الدخول أو كلمة السر أو الإيقاف أو التفعيل |
 | settings.updated_at | timestamptz | وقت آخر تعديل. الحفظ يقارنه بما رآه المستخدم، فلا يمحو تعديل مستخدم آخر |
 
 ## رقم الفاتورة ورقم الإيصال

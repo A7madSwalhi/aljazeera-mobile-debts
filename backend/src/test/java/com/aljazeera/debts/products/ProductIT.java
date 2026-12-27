@@ -71,6 +71,7 @@ class ProductIT {
 
   @Autowired private MockMvc mvc;
   @Autowired private ProductRepository products;
+  @Autowired private CategoryRepository categories;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private TransactionTemplate tx;
   @Autowired private EntityManagerFactory entityManagerFactory;
@@ -996,7 +997,9 @@ class ProductIT {
   }
 
   private ResultActions renameCategory(long id, boolean card) throws Exception {
-    return send(put("/api/categories/{id}", id), json(new CategoryRequest("تصنيف " + id, card)));
+    Instant seen = categories.findById(id).orElseThrow().getUpdatedAt();
+    return send(
+        put("/api/categories/{id}", id), json(new CategoryRequest("تصنيف " + id, card, seen)));
   }
 
   private ResultActions removeCategory(long id) throws Exception {
