@@ -114,6 +114,11 @@ beforeEach(() => {
       user = null
       return empty()
     }
+    if (pathname === '/api/checks')
+      return Response.json({
+        books: { checkedAt: '2026-12-27T06:00:00Z', failed: false, differences: [] },
+        clock: { now: new Date().toISOString(), lastOperationAt: null, behind: false },
+      })
     if (pathname === '/api/backups/status') return Response.json({ late: false })
     if (pathname === '/api/invoices/products')
       return page(searchParams.get('barcode') === '111' ? [phone] : [])

@@ -90,6 +90,11 @@ async function answer(path: string): Promise<Response> {
       })
     case '/api/backups/status':
       return Response.json({ lastSuccessAt: null, problem: null, reason: null })
+    case '/api/checks':
+      return Response.json({
+        books: { checkedAt: '2026-12-27T06:00:00Z', failed: false, differences: [] },
+        clock: { now: new Date().toISOString(), lastOperationAt: null, behind: false },
+      })
     case '/api/auth/logout':
       if (server.logout === 204) server.user = null
       return new Response(null, { status: server.logout })
