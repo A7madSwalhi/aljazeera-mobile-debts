@@ -207,7 +207,7 @@ function CodeStep({ run, busy, code }: StepProps & { code: NonNullable<GoogleDri
         </li>
         <li>
           اكتب هذا الرمز:
-          <strong dir="ltr" className="mt-2 block text-start text-[28px] tracking-wider select-all">
+          <strong dir="ltr" className="mt-2 block text-end text-[28px] tracking-wider select-all">
             {code.userCode}
           </strong>
         </li>
@@ -261,7 +261,10 @@ function PasswordStep({ run, busy, password }: StepProps & { password: string | 
         وافقت Google. بقيت خطوة واحدة: هذه كلمة سر التشفير، ومن دونها لا تُفتح النسخ التي في Google
         Drive أبدًا.
       </p>
-      <strong dir="ltr" className="border border-line p-4 text-start text-[22px] select-all">
+      <strong
+        dir="ltr"
+        className="border border-line p-4 text-end text-lg whitespace-nowrap select-all tablet:text-[22px]"
+      >
         {password}
       </strong>
       <Alert tone="warn">
