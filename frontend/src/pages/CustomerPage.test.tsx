@@ -132,6 +132,11 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (input, init) => {
     const { pathname, search } = new URL(String(input), 'http://shop')
     if (pathname === '/api/auth/me') return Response.json(user)
+    if (pathname === '/api/checks')
+      return Response.json({
+        books: { checkedAt: '2026-12-27T06:00:00Z', failed: false, differences: [] },
+        clock: { now: new Date().toISOString(), lastOperationAt: null, behind: false },
+      })
     if (pathname === '/api/auth/csrf')
       return Response.json({ headerName: 'X-CSRF-TOKEN', token: 't' })
     if (init?.method === 'POST') {
