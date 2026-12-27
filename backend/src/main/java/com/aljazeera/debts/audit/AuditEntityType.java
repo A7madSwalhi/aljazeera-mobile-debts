@@ -15,5 +15,7 @@ public enum AuditEntityType {
   /** Also logins and passwords. */
   USER,
   SETTINGS,
-  BACKUP
+  BACKUP,
+  /** The connection of the backups to a Google account. It has no row, and so no number. */
+  GOOGLE_DRIVE
 }

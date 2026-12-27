@@ -11,6 +11,7 @@ import com.aljazeera.debts.products.ImageStore;
 import com.aljazeera.debts.settings.Settings;
 import com.aljazeera.debts.users.User;
 import java.io.BufferedReader;
+import java.io.Console;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
@@ -57,6 +58,10 @@ public final class RestoreCommand {
   private static final String UNCHANGED = "\nلم تُستبدل بياناتك الحالية.";
   private static final int LISTED = 20;
 
+  /** One for all the questions: a second reader would miss what the first one read ahead. */
+  private static final BufferedReader INPUT =
+      new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+
   private RestoreCommand() {}
 
   public static void main(String[] args) {
@@ -65,7 +70,8 @@ public final class RestoreCommand {
 
   private static int run(String[] args) {
     boolean confirmed = args.length == 2 && args[1].equals("--yes");
-    if (args.length > 1 && !confirmed) {
+    boolean onlyOpen = args.length == 2 && args[0].equals("--open");
+    if (args.length > 1 && !confirmed && !onlyOpen) {
       return failed("اكتب اسم ملف واحدًا بعد الأمر.");
     }
     SpringApplication application = new SpringApplication(Beans.class);
@@ -75,10 +81,21 @@ public final class RestoreCommand {
       if (args.length == 0) {
         return list(context.getBean(BackupFiles.class));
       }
+      String name = onlyOpen ? args[1] : args[0];
+      if (onlyOpen || name.endsWith(EncryptedBackup.EXTENSION)) {
+        name =
+            context
+                .getBean(RestoreService.class)
+                .open(name, RestoreCommand::password, System.out::println);
+      }
+      if (onlyOpen) {
+        System.out.println("فُتح الملف المشفر:\n" + name);
+        return 0;
+      }
       Restored restored =
           context
               .getBean(RestoreService.class)
-              .restore(args[0], file -> confirmed || confirm(file), System.out::println);
+              .restore(name, file -> confirmed || confirm(file), System.out::println);
       if (restored == null) {
         return failed("أُلغيت الاستعادة." + UNCHANGED);
       }
@@ -99,6 +116,25 @@ public final class RestoreCommand {
                   : "لم يكتمل الأمر بسبب خطأ غير متوقع. أعد المحاولة. نوع الخطأ:\n"
                       + CommandErrors.rootCause(e))
               + UNCHANGED);
+    }
+  }
+
+  /**
+   * Never an argument, which other programs of the computer can see. In a terminal it is not shown
+   * while it is typed. scripts/import-backup.sh asks for it itself and sends it as the first line.
+   */
+  private static String password() {
+    System.out.println("اكتب كلمة سر التشفير ثم اضغط Enter. لا تظهر أثناء الكتابة:");
+    Console terminal = System.console();
+    if (terminal != null && terminal.isTerminal()) {
+      char[] typed = terminal.readPassword();
+      return typed == null ? "" : new String(typed);
+    }
+    try {
+      String line = INPUT.readLine();
+      return line == null ? "" : line;
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
   }
 
@@ -126,8 +162,7 @@ public final class RestoreCommand {
         file.totalDebt(),
         DAY.format(made));
     try {
-      String answer =
-          new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)).readLine();
+      String answer = INPUT.readLine();
       return answer != null && digits(answer).equals(DAY.format(made));
     } catch (IOException e) {
       throw new UncheckedIOException(e);

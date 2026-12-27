@@ -77,7 +77,7 @@ class AuditLogController {
       case INVOICE, INVOICE_DRAFT -> Permission.INVOICES_VIEW;
       case PAYMENT -> Permission.PAYMENTS_VIEW;
       // No choice of the owner closes these, and the design shows them to a VIEWER
-      case USER, SETTINGS, BACKUP -> Permission.AUDIT_LOGS_VIEW;
+      case USER, SETTINGS, BACKUP, GOOGLE_DRIVE -> Permission.AUDIT_LOGS_VIEW;
     };
   }
 }

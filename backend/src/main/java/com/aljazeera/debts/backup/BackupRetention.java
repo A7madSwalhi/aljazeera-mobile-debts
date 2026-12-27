@@ -1,11 +1,13 @@
 package com.aljazeera.debts.backup;
 
 import com.aljazeera.debts.common.ClockConfiguration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Which copies are no longer needed. Kept are the automatic copies of the last days that have one,
@@ -24,12 +26,19 @@ final class BackupRetention {
    * @param days from the settings
    */
   static List<Backup> unneeded(List<Backup> copies, int days) {
+    return unneeded(
+        copies.stream().filter(copy -> copy.getKind() == BackupKind.AUTO).toList(),
+        Backup::getCreatedAt,
+        days);
+  }
+
+  /** The same for copies of any kind, all of which may go. */
+  static <T> List<T> unneeded(List<T> copies, Function<T, Instant> createdAt, int days) {
     Set<LocalDate> seenDays = new HashSet<>();
     Set<YearMonth> seenMonths = new HashSet<>();
     return copies.stream()
-        .filter(copy -> copy.getKind() == BackupKind.AUTO)
         .filter(copy -> {
-          LocalDate day = LocalDate.ofInstant(copy.getCreatedAt(), ClockConfiguration.ZONE);
+          LocalDate day = LocalDate.ofInstant(createdAt.apply(copy), ClockConfiguration.ZONE);
           seenDays.add(day);
           boolean lastOfMonth = seenMonths.add(YearMonth.from(day));
           boolean daily = seenDays.size() <= days;

@@ -21,5 +21,8 @@ public enum AuditAction {
   LOCK,
   PASSWORD_CHANGE,
   /** A backup was restored. */
-  RESTORE
+  RESTORE,
+  /** Google Drive was connected, or its permission was renewed. */
+  CONNECT,
+  DISCONNECT
 }
