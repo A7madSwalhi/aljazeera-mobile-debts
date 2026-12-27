@@ -125,6 +125,7 @@ class AccessIT {
       PUT  /api/brand-names       ADMIN
       GET  /api/backups           ADMIN
       GET  /api/backups/status    ADMIN
+      GET  /api/checks            ADMIN
       POST /api/backups           ADMIN
       GET  /api/backups/{id}/file ADMIN
       GET  /api/google-drive      ADMIN
