@@ -17,11 +17,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.aljazeera.debts.TestcontainersConfiguration;
 import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.users.Role;
+import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -102,7 +105,7 @@ class CategoryIT {
         .andExpect(jsonPath("$[0].card").value(false))
         .andExpect(jsonPath("$[1].card").value(true))
         .andExpect(jsonPath("$[-2:].name", contains("شواحن", "بطاقات ألعاب")))
-        .andExpect(jsonPath(line.formatted(chargers), contains(aMapWithSize(4))))
+        .andExpect(jsonPath(line.formatted(chargers), contains(aMapWithSize(5))))
         .andExpect(jsonPath(line.formatted(chargers) + ".productCount").value(0))
         .andExpect(jsonPath(line.formatted(cards) + ".productCount").value(2));
   }
@@ -151,7 +154,9 @@ class CategoryIT {
     String body = request.equals("LONG") ? body("ش".repeat(101), false) : request;
     long id = insert("شواحن", false);
     for (ResultActions answer :
-        List.of(send(post("/api/categories"), body), send(put("/api/categories/{id}", id), body))) {
+        List.of(
+            send(post("/api/categories"), body),
+            send(put("/api/categories/{id}", id), withSeen(body, seen(id))))) {
       answer
           .andExpect(status().isUnprocessableContent())
           .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
@@ -174,7 +179,7 @@ class CategoryIT {
     for (ResultActions answer :
         List.of(
             send(post("/api/categories"), "{\"name\": \"شواحن\"}"),
-            send(put("/api/categories/{id}", id), "{\"name\": \"شواحن\"}"))) {
+            send(put("/api/categories/{id}", id), withSeen("{\"name\": \"شواحن\"}", seen(id))))) {
       answer
           .andExpect(status().isBadRequest())
           .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
@@ -259,6 +264,65 @@ class CategoryIT {
     assertThat(category(id).isCard()).isEqualTo(!card);
     assertThat(category(id).getName()).isEqualTo("شواحن");
     assertThat(logs(id)).hasSize(1);
+  }
+
+  /** #151: both opened the same category. */
+  @Test
+  void ofTwoEditsAtOnceTheSecondErasesNothing() throws Exception {
+    long id = insert("شواحن", false);
+    String seen = seen(id);
+
+    List<Integer> answers =
+        together(
+            categories::lockTable,
+            List.of(
+                () -> code(update(id, "شواحن سريعة", false, seen)),
+                () -> code(update(id, "شواحن", true, seen))));
+
+    assertThat(answers).containsExactlyInAnyOrder(204, 409);
+    boolean firstWon = answers.getFirst() == 204;
+    assertThat(category(id).getName()).isEqualTo(firstWon ? "شواحن سريعة" : "شواحن");
+    assertThat(category(id).isCard()).isEqualTo(!firstWon);
+    assertThat(logs(id)).hasSize(1);
+  }
+
+  @Test
+  void aRefusedEditShowsThePresentValuesAndIsThenSavedOnPurpose() throws Exception {
+    long id = insert("شواحن", false);
+    String seen = seen(id);
+    update(id, "شواحن سريعة", true, seen).andExpect(status().isNoContent());
+
+    update(id, "كوابل", false, seen)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("CATEGORY_CHANGED"))
+        .andExpect(jsonPath("$.data.current").value(aMapWithSize(3)))
+        .andExpect(jsonPath("$.data.current.name").value("شواحن سريعة"))
+        .andExpect(jsonPath("$.data.current.card").value(true))
+        .andExpect(jsonPath("$.data.current.updatedAt").value(seen(id)));
+    assertThat(category(id).getName()).isEqualTo("شواحن سريعة");
+
+    update(id, "كوابل", false).andExpect(status().isNoContent());
+    assertThat(category(id).getName()).isEqualTo("كوابل");
+  }
+
+  /** The answer to the first was lost. */
+  @Test
+  void theSameEditAgainSucceedsAndIsLoggedOnce() throws Exception {
+    long id = insert("شواحن", false);
+    String seen = seen(id);
+    for (int i = 0; i < 2; i++) {
+      update(id, "كوابل", false, seen).andExpect(status().isNoContent());
+    }
+    assertThat(logs(id)).hasSize(1);
+  }
+
+  @Test
+  void anEditWithoutWhatTheUserSawIsMalformed() throws Exception {
+    long id = insert("شواحن", false);
+    update(id, "كوابل", false, null)
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    assertThat(category(id).getName()).isEqualTo("شواحن");
   }
 
   // ---- delete
@@ -399,7 +463,28 @@ class CategoryIT {
   }
 
   private ResultActions update(long id, String name, boolean card) throws Exception {
-    return send(put("/api/categories/{id}", id), body(name, card));
+    return update(id, name, card, seen(id));
+  }
+
+  private ResultActions update(long id, String name, boolean card, String seen) throws Exception {
+    return send(put("/api/categories/{id}", id), withSeen(body(name, card), seen));
+  }
+
+  /** The moment that the list gives to the form. */
+  private String seen(long id) throws Exception {
+    String list =
+        mvc.perform(get("/api/categories").with(authentication(token())))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    List<String> found = JsonPath.read(list, "$[?(@.id == %d)].updatedAt".formatted(id));
+    return found.isEmpty() ? Instant.EPOCH.toString() : found.getFirst();
+  }
+
+  private static String withSeen(String body, String seen) {
+    Map<String, Object> edit = new HashMap<>(JsonPath.<Map<String, Object>>read(body, "$"));
+    edit.put("updatedAt", seen);
+    return new JsonMapper().writeValueAsString(edit);
   }
 
   private ResultActions remove(long id) throws Exception {
@@ -421,7 +506,7 @@ class CategoryIT {
   }
 
   private static String body(String name, boolean card) {
-    return new JsonMapper().writeValueAsString(new CategoryRequest(name, card));
+    return new JsonMapper().writeValueAsString(new CategoryRequest(name, card, null));
   }
 
   private static int code(ResultActions answer) {

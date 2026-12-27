@@ -80,9 +80,15 @@ beforeEach(() => {
   total = 2
   // The name of a category says nothing about its cards
   categories = [
-    { id: 1, name: 'أجهزة خلوية', card: false, productCount: 1 },
-    { id: 2, name: 'ألعاب', card: true, productCount: 1 },
-    { id: 3, name: 'بطاقات ذاكرة', card: false, productCount: 0 },
+    { id: 1, name: 'أجهزة خلوية', card: false, productCount: 1, updatedAt: '2026-12-27T08:00:00Z' },
+    { id: 2, name: 'ألعاب', card: true, productCount: 1, updatedAt: '2026-12-27T08:00:00Z' },
+    {
+      id: 3,
+      name: 'بطاقات ذاكرة',
+      card: false,
+      productCount: 0,
+      updatedAt: '2026-12-27T08:00:00Z',
+    },
   ]
   changeAnswer = savedAnswer
   vi.stubGlobal('URL', PreviewUrl)

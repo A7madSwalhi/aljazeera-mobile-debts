@@ -22,6 +22,7 @@ import com.aljazeera.debts.users.Role;
 import jakarta.servlet.http.Cookie;
 import java.net.URI;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -449,7 +450,14 @@ class AuditLogIT {
         """;
     send(post("/api/users"), body.formatted(username, first)).andExpect(status().isNoContent());
     long id = jdbc.queryForObject("SELECT id FROM users WHERE username = ?", Long.class, username);
-    send(put("/api/users/" + id), body.formatted(username, second))
+    String seen =
+        jdbc.queryForObject("SELECT updated_at FROM users WHERE id = ?", OffsetDateTime.class, id)
+            .toInstant()
+            .toString();
+    send(
+            put("/api/users/" + id),
+            body.formatted(username, second)
+                .replace("}", ", \"updatedAt\": \"%s\"}".formatted(seen)))
         .andExpect(status().isNoContent());
     login(username, "Wrong-pass-2026").andExpect(status().isUnprocessableContent());
     // Some type the password in the box of the name

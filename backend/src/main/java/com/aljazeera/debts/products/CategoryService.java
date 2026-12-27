@@ -7,7 +7,10 @@ import com.aljazeera.debts.audit.AuditService;
 import com.aljazeera.debts.audit.AuditValues;
 import com.aljazeera.debts.common.ApiException;
 import com.aljazeera.debts.common.FieldErrors;
+import com.aljazeera.debts.common.SeenValues;
 import com.aljazeera.debts.products.CategoryController.CategoryView;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -22,12 +25,17 @@ class CategoryService {
 
   private static final int MAX_NAME = 100;
 
+  /** Of an edit that was refused, with the moment that lets the next one through. */
+  private record Current(String name, boolean card, Instant updatedAt) {}
+
   private final CategoryRepository categories;
   private final AuditService auditService;
+  private final Clock clock;
 
-  CategoryService(CategoryRepository categories, AuditService auditService) {
+  CategoryService(CategoryRepository categories, AuditService auditService, Clock clock) {
     this.categories = categories;
     this.auditService = auditService;
+    this.clock = clock;
   }
 
   @Transactional(readOnly = true)
@@ -39,19 +47,30 @@ class CategoryService {
   void create(Long actorId, CategoryRequest request) {
     String name = checkName(request);
     categories.lockTable();
-    Category category = save(new Category(name, request.card()));
+    Category category = save(new Category(name, request.card(), clock.instant()));
     record(actorId, AuditAction.CREATE, category, AuditValues.none(), describe(category));
   }
 
   @Transactional
   void update(Long actorId, Long id, CategoryRequest request) {
+    SeenValues.require(request.updatedAt());
     String name = checkName(request);
     Category category = lock(id);
+    // First, so that a retry after a lost answer succeeds
+    if (category.getName().equals(name) && category.isCard() == request.card()) {
+      return;
+    }
+    SeenValues.refuseIfChanged(
+        request.updatedAt(),
+        category.getUpdatedAt(),
+        "CATEGORY_CHANGED",
+        "عدّل مستخدم آخر هذا التصنيف بعد أن فتحته، ولم يُحفظ تعديلك.",
+        new Current(category.getName(), category.isCard(), category.getUpdatedAt()));
     if (category.isCard() != request.card()) {
       refuseWithProducts(id, "لا يتغير خيار بطاقات الشحن لتصنيف فيه سلع");
     }
     AuditValues before = describe(category);
-    category.edit(name, request.card());
+    category.edit(name, request.card(), clock.instant());
     save(category);
     record(actorId, AuditAction.UPDATE, category, before, describe(category));
   }

@@ -56,6 +56,12 @@ public class User {
   @Column(name = "created_at", nullable = false, updatable = false)
   private Instant createdAt;
 
+  /**
+   * Of the fields of {@link #edit} and the permissions. A login, a password or the status is not.
+   */
+  @Column(name = "updated_at", nullable = false)
+  private Instant updatedAt;
+
   /** For JPA. */
   protected User() {}
 
@@ -65,6 +71,7 @@ public class User {
     this.fullName = fullName;
     this.role = role;
     this.createdAt = createdAt;
+    this.updatedAt = createdAt;
   }
 
   /** The account of the first setup. Its owner chose the password, so it is not temporary. */
@@ -111,11 +118,12 @@ public class User {
     lockedUntil = null;
   }
 
-  /** Lock the row first. */
-  void edit(String username, String fullName, Role role) {
+  /** Lock the row first. Also when only the permissions change, for the moment. */
+  void edit(String username, String fullName, Role role, Instant updatedAt) {
     this.username = username;
     this.fullName = fullName;
     this.role = role;
+    this.updatedAt = updatedAt;
   }
 
   /** Lock the row first. */
@@ -161,5 +169,9 @@ public class User {
 
   public Instant getCreatedAt() {
     return createdAt;
+  }
+
+  public Instant getUpdatedAt() {
+    return updatedAt;
   }
 }

@@ -13,9 +13,9 @@ public interface CategoryRepository extends JpaRepository<Category, Long> {
   @Query(
       """
       SELECT new com.aljazeera.debts.products.CategoryController$CategoryView(
-        c.id, c.name, c.card, COUNT(p))
+        c.id, c.name, c.card, COUNT(p), c.updatedAt)
       FROM Category c LEFT JOIN Product p ON p.category = c
-      GROUP BY c.id, c.name, c.card
+      GROUP BY c.id, c.name, c.card, c.updatedAt
       ORDER BY c.id
       """)
   List<CategoryView> findAllWithProductCount();

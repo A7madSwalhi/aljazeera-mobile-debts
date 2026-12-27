@@ -1,10 +1,11 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { User } from './UserForm.tsx'
 import { UsersPage } from './UsersPage.tsx'
 
+const SEEN = '2026-12-27T08:00:00.123456Z'
 const owner: User = {
   id: 1,
   username: 'owner',
@@ -12,6 +13,7 @@ const owner: User = {
   role: 'ADMIN',
   active: true,
   permissions: [],
+  updatedAt: SEEN,
 }
 const sales: User = {
   id: 2,
@@ -20,6 +22,7 @@ const sales: User = {
   role: 'CUSTOM',
   active: true,
   permissions: ['CUSTOMERS:view', 'CUSTOMERS:create', 'PRODUCTS:view'],
+  updatedAt: SEEN,
 }
 const former: User = {
   id: 3,
@@ -28,6 +31,7 @@ const former: User = {
   role: 'VIEWER',
   active: false,
   permissions: [],
+  updatedAt: SEEN,
 }
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -145,9 +149,78 @@ it('edits a user and their permissions without a new password', async () => {
         password: null,
         role: 'CUSTOM',
         permissions: ['PRODUCTS:view', 'PAYMENTS:view', 'PAYMENTS:edit'],
+        updatedAt: SEEN,
       },
     },
   ])
+})
+
+const CHANGED = 'عدّل مستخدم آخر هذا الحساب بعد أن فتحته، ولم يُحفظ تعديلك.'
+/** Another ADMIN took a permission away. Every edit from an older moment is refused. */
+function changedByOthers(change: Partial<User> = {}) {
+  const current = {
+    fullName: sales.fullName,
+    username: sales.username,
+    role: sales.role,
+    permissions: ['CUSTOMERS:view'],
+    updatedAt: '2026-12-27T09:00:00Z',
+    ...change,
+  }
+  changeAnswer = () =>
+    (sent.at(-1)!.body as User).updatedAt === current.updatedAt
+      ? new Response(null, { status: 204 })
+      : Response.json({ code: 'USER_CHANGED', detail: CHANGED, data: { current } }, { status: 409 })
+}
+const differences = (message: HTMLElement) =>
+  within(message.closest<HTMLElement>('[role=alert]')!)
+    .getAllByRole('listitem')
+    .map((line) => line.textContent)
+
+it('keeps a refused edit, shows the permissions saved now, and then saves on purpose', async () => {
+  changedByOthers()
+  await open()
+  await click('تعديل موظف المبيعات')
+  await userEvent.type(field('الاسم'), ' الأول')
+  await save()
+  const message = await screen.findByText(CHANGED)
+  expect(message.closest('[tabindex]')).toHaveFocus()
+  expect(field('الاسم')).toHaveValue('موظف المبيعات الأول')
+  expect(differences(message)).toEqual([
+    'الاسم: المحفوظ الآن موظف المبيعات، وفي نموذجك موظف المبيعات الأول',
+    'صلاحيات الزبائن: المحفوظ الآن مشاهدة، وفي نموذجك مشاهدة وإضافة',
+    'صلاحيات السلع والتصنيفات: المحفوظ الآن لا شيء، وفي نموذجك مشاهدة',
+  ])
+  // Neither Enter on the message nor the rest of a double click saves it unread
+  await userEvent.keyboard('{Enter}')
+  fireEvent.click(button('حفظ ما في النموذج'), { detail: 2 })
+  await act(async () => {})
+  expect(sent).toHaveLength(1)
+
+  await click('حفظ ما في النموذج')
+  expect(await screen.findByText('حُفظ حساب موظف المبيعات الأول')).toBeInTheDocument()
+  expect(sent[1].body).toMatchObject({
+    fullName: 'موظف المبيعات الأول',
+    permissions: sales.permissions,
+    updatedAt: '2026-12-27T09:00:00Z',
+  })
+})
+
+it('takes the saved account instead of the typed one', async () => {
+  changedByOthers({ username: 'sales.2', role: 'VIEWER', permissions: [] })
+  await open()
+  await click('تعديل موظف المبيعات')
+  await userEvent.type(field('كلمة سر جديدة (اختياري)'), 'Temporary-2026')
+  await save()
+  expect(differences(await screen.findByText(CHANGED))).toEqual([
+    'اسم المستخدم: المحفوظ الآن sales.2، وفي نموذجك sales',
+    'نوع الحساب: المحفوظ الآن مشاهدة فقط، وفي نموذجك صلاحيات مخصصة',
+  ])
+  await click('أخذ البيانات المحفوظة')
+  expect(field('الاسم')).toHaveFocus()
+  expect(field('اسم المستخدم')).toHaveValue('sales.2')
+  expect(field('كلمة سر جديدة (اختياري)')).toHaveValue('')
+  expect(screen.getByRole('radio', { name: 'مشاهدة فقط' })).toBeChecked()
+  expect(screen.getByText('ما في نموذجك يطابق المحفوظ الآن.')).toBeInTheDocument()
 })
 
 it('starts again when another user is opened', async () => {

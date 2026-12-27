@@ -8,8 +8,10 @@ import com.aljazeera.debts.audit.AuditValues;
 import com.aljazeera.debts.auth.UserSessions;
 import com.aljazeera.debts.common.ApiException;
 import com.aljazeera.debts.common.FieldErrors;
+import com.aljazeera.debts.common.SeenValues;
 import com.aljazeera.debts.users.UserController.UserView;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -31,6 +33,10 @@ class UserService {
 
   /** The checked fields of a request. */
   private record Account(String fullName, String username, Role role, List<String> permissions) {}
+
+  /** Of an edit that was refused, with the moment that lets the next one through. */
+  private record Current(
+      String fullName, String username, Role role, List<String> permissions, Instant updatedAt) {}
 
   private final UserRepository users;
   private final UserPermissions permissions;
@@ -67,7 +73,8 @@ class UserService {
                 user.getFullName(),
                 user.getRole(),
                 user.isActive(),
-                permissions.namesOf(user)))
+                permissions.namesOf(user),
+                user.getUpdatedAt()))
         .toList();
   }
 
@@ -99,23 +106,41 @@ class UserService {
   }
 
   void update(Long actorId, Long id, UserRequest request) {
+    SeenValues.require(request.updatedAt());
     boolean newPassword = request.password() != null && !request.password().isEmpty();
     Account account = check(request, newPassword);
     String passwordHash = newPassword ? passwordEncoder.encode(request.password()) : null;
     transaction.executeWithoutResult(status -> {
       User user = lock(id);
-      if (account.role() != Role.ADMIN && isLastAdmin(user)) {
-        throw lastAdmin("هذا آخر حساب بصلاحية كاملة، ولا يمكن تغيير نوعه");
-      }
       String oldUsername = user.getUsername();
       Role oldRole = user.getRole();
       List<String> oldPermissions = permissions.namesOf(user);
-      AuditValues before = describe(user);
+      boolean edited =
+          !oldUsername.equals(account.username())
+              || !user.getFullName().equals(account.fullName())
+              || oldRole != account.role()
+              || !oldPermissions.equals(account.permissions());
+      // The values that are saved already erase nothing, so a retry after a lost answer succeeds
+      if (edited) {
+        SeenValues.refuseIfChanged(
+            request.updatedAt(),
+            user.getUpdatedAt(),
+            "USER_CHANGED",
+            "عدّل مستخدم آخر هذا الحساب بعد أن فتحته، ولم يُحفظ تعديلك.",
+            new Current(
+                user.getFullName(), oldUsername, oldRole, oldPermissions, user.getUpdatedAt()));
+      }
+      if (account.role() != Role.ADMIN && isLastAdmin(user)) {
+        throw lastAdmin("هذا آخر حساب بصلاحية كاملة، ولا يمكن تغيير نوعه");
+      }
 
-      user.edit(account.username(), account.fullName(), account.role());
-      save(user);
-      permissions.replace(user, account.permissions());
-      record(actorId, AuditAction.UPDATE, user, before, describe(user));
+      if (edited) {
+        AuditValues before = describe(user);
+        user.edit(account.username(), account.fullName(), account.role(), clock.instant());
+        save(user);
+        permissions.replace(user, account.permissions());
+        record(actorId, AuditAction.UPDATE, user, before, describe(user));
+      }
       if (newPassword) {
         AuditValues temporaryBefore =
             AuditValues.of("mustChangePassword", user.isMustChangePassword());
