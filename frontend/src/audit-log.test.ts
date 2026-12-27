@@ -492,3 +492,60 @@ it('has a name for every action of the server', () => {
     PASSWORD_CHANGE RESTORE`
   expect(Object.keys(auditActions).sort()).toEqual(actions.split(/\s+/).sort())
 })
+
+// ---- the drafts of the invoices (S-44)
+
+const draftValues = {
+  customerId: 5,
+  customerName: 'محمد العلي',
+  dueDate: '2027-01-25',
+  firstPayment: { amount: '60', method: 'CLIQ' },
+  items: [{ ...lamp, quantity: '٢', unitPrice: '23', listPrice: '25.000' }],
+}
+
+it('describes a new draft with the texts as typed, and no total', () => {
+  const draft: Partly = {
+    action: 'CREATE',
+    entityType: 'INVOICE_DRAFT',
+    subject: { name: 'محمد العلي' },
+    newValues: draftValues,
+  }
+  expect(subject(draft)).toBe('مسودة فاتورة: محمد العلي')
+  const words = lines(draft)
+  expect(words).toContain('الدفعة الأولى: 60، كليك')
+  expect(words.join()).toContain('شاحن سريع')
+  expect(words.join()).not.toContain('المجموع')
+})
+
+it('says whose draft was deleted, and the invoice that it became', () => {
+  const words = lines({
+    action: 'DELETE',
+    entityType: 'INVOICE_DRAFT',
+    subject: { name: 'محمد العلي' },
+    oldValues: { ...draftValues, ownerName: 'سارة' },
+    newValues: { invoiceNo: 1043 },
+  })
+  expect(words).toContain('صاحب المسودة: سارة')
+  expect(words).toContain('حُفظت فاتورة برقم: 1043')
+  expect(words.join()).not.toContain('>')
+})
+
+it('shows only the changed part of a first payment', () => {
+  const words = lines({
+    entityType: 'INVOICE_DRAFT',
+    oldValues: { firstPayment: { amount: '60' } },
+    newValues: { firstPayment: { amount: '70' } },
+  })
+  expect(words).toEqual(['الدفعة الأولى: 60 > 70'])
+})
+
+it('describes the names of a brand', () => {
+  const names: Partly = {
+    entityType: 'BRAND',
+    subject: { name: 'Samsung' },
+    oldValues: { searchNames: null },
+    newValues: { searchNames: 'سامسونج، جالكسي' },
+  }
+  expect(subject(names)).toBe('أسماء شركة: Samsung')
+  expect(lines(names)).toEqual(['أسماء البحث: لا أسماء > سامسونج، جالكسي'])
+})

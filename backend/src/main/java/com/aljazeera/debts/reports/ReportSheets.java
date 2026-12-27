@@ -2,11 +2,21 @@ package com.aljazeera.debts.reports;
 
 import static com.aljazeera.debts.pdf.TextLine.isolated;
 import static com.aljazeera.debts.pdf.TextLine.leftToRight;
+import static com.aljazeera.debts.printing.PrintedWords.DAY;
+import static com.aljazeera.debts.printing.PrintedWords.method;
+import static com.aljazeera.debts.printing.PrintedWords.money;
+import static com.aljazeera.debts.printing.PrintedWords.receipt;
 
 import com.aljazeera.debts.common.TypedText;
 import com.aljazeera.debts.customers.CustomerChoice;
 import com.aljazeera.debts.invoices.InvoiceType;
-import com.aljazeera.debts.payments.PaymentMethod;
+import com.aljazeera.debts.printing.Sheet;
+import com.aljazeera.debts.printing.Sheet.Column;
+import com.aljazeera.debts.printing.Sheet.Heading;
+import com.aljazeera.debts.printing.Sheet.Section;
+import com.aljazeera.debts.printing.Sheet.Style;
+import com.aljazeera.debts.printing.Sheet.Table;
+import com.aljazeera.debts.printing.Sheet.Total;
 import com.aljazeera.debts.reports.Report.AgeingLine;
 import com.aljazeera.debts.reports.Report.AgeingTotals;
 import com.aljazeera.debts.reports.Report.CollectionTotals;
@@ -18,16 +28,7 @@ import com.aljazeera.debts.reports.Report.InvoiceWithDetails;
 import com.aljazeera.debts.reports.Report.Item;
 import com.aljazeera.debts.reports.Report.PaidPart;
 import com.aljazeera.debts.reports.Report.PaymentLine;
-import com.aljazeera.debts.reports.ReportSheet.Column;
-import com.aljazeera.debts.reports.ReportSheet.Heading;
-import com.aljazeera.debts.reports.ReportSheet.Section;
-import com.aljazeera.debts.reports.ReportSheet.Style;
-import com.aljazeera.debts.reports.ReportSheet.Table;
-import com.aljazeera.debts.reports.ReportSheet.Total;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -38,15 +39,13 @@ import java.util.stream.Collectors;
  */
 final class ReportSheets {
 
-  static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/uuuu");
-
   private static final String OF_INVOICES =
       "الفترة محسوبة على تاريخ الفاتورة، والمدفوع والمتبقي حتى يوم الإصدار.";
   private static final String SUM = "المجموع";
 
   private ReportSheets() {}
 
-  static ReportSheet customers(Report<CustomerTotals, CustomerLine> report) {
+  static Sheet customers(Report<CustomerTotals, CustomerLine> report) {
     CustomerTotals totals = report.totals();
     return oneTable(
         report,
@@ -83,7 +82,7 @@ final class ReportSheets {
         OF_INVOICES);
   }
 
-  static ReportSheet invoices(Report<InvoiceTotals, InvoiceLine> report) {
+  static Sheet invoices(Report<InvoiceTotals, InvoiceLine> report) {
     InvoiceTotals totals = report.totals();
     List<Total> boxes = invoiceCounts(report);
     boxes.add(new Total("المجموع (د.أ)", money(totals.totalAmount())));
@@ -125,7 +124,7 @@ final class ReportSheets {
         OF_INVOICES);
   }
 
-  static ReportSheet collection(Report<CollectionTotals, PaymentLine> report) {
+  static Sheet collection(Report<CollectionTotals, PaymentLine> report) {
     CollectionTotals totals = report.totals();
     List<Total> boxes = new ArrayList<>();
     boxes.add(new Total("مجموع التحصيل (د.أ)", money(totals.amount())));
@@ -169,9 +168,9 @@ final class ReportSheets {
   /**
    * @param today the day that the ages are counted to
    */
-  static ReportSheet ageing(Report<AgeingTotals, AgeingLine> report, LocalDate today) {
+  static Sheet ageing(Report<AgeingTotals, AgeingLine> report, LocalDate today) {
     AgeingTotals totals = report.totals();
-    ReportSheet sheet =
+    Sheet sheet =
         oneTable(
             report,
             "تقرير أعمار الديون",
@@ -206,9 +205,10 @@ final class ReportSheets {
                 money(totals.remaining())),
             "العمر محسوب من تاريخ الفاتورة، على المتبقي منها فقط.");
     // On paper "today" says nothing
-    return new ReportSheet(
+    return new Sheet(
         sheet.fileName(),
         sheet.title(),
+        sheet.number(),
         "حتى تاريخ " + DAY.format(today),
         sheet.subtitle(),
         sheet.totals(),
@@ -219,8 +219,7 @@ final class ReportSheets {
   /**
    * @param address of the customer, which may be null
    */
-  static ReportSheet customerDetails(
-      Report<InvoiceTotals, InvoiceWithDetails> report, String address) {
+  static Sheet customerDetails(Report<InvoiceTotals, InvoiceWithDetails> report, String address) {
     InvoiceTotals totals = report.totals();
     List<Total> boxes = invoiceCounts(report);
     boxes.add(new Total("المجموع (د.أ)", money(totals.totalAmount())));
@@ -229,9 +228,10 @@ final class ReportSheets {
     CustomerChoice customer = report.customer();
     String name = TypedText.clean(customer.fullName());
     String place = TypedText.clean(address);
-    return new ReportSheet(
+    return new Sheet(
         "تفاصيل " + name,
         name,
+        "",
         report.filters().getFirst(),
         "تفاصيل حساب الزبون، الهاتف "
             + leftToRight(TypedText.clean(customer.phone()))
@@ -297,7 +297,7 @@ final class ReportSheets {
 
   // ---- what the reports share
 
-  private static ReportSheet oneTable(
+  private static Sheet oneTable(
       Report<?, ?> report,
       String title,
       List<Total> totals,
@@ -306,9 +306,10 @@ final class ReportSheets {
       List<String> sums,
       String note) {
     List<String> filters = report.filters().subList(1, report.filters().size());
-    return new ReportSheet(
+    return new Sheet(
         title,
         title,
+        "",
         report.filters().getFirst(),
         "الفلاتر: "
             + (filters.isEmpty()
@@ -334,22 +335,5 @@ final class ReportSheets {
 
   private static String customer(String fullName, boolean late) {
     return isolated(TypedText.clean(fullName)) + (late ? " (متأخر)" : "");
-  }
-
-  private static String receipt(Long receiptNo) {
-    return "R-" + receiptNo;
-  }
-
-  private static String method(PaymentMethod method) {
-    return switch (method) {
-      case CASH -> "نقدًا";
-      case CLIQ -> "كليك";
-      case OTHER -> "أخرى";
-    };
-  }
-
-  /** As on the page, always with three decimals. */
-  private static String money(BigDecimal amount) {
-    return amount.setScale(3, RoundingMode.UNNECESSARY).toPlainString();
   }
 }

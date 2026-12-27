@@ -17,6 +17,26 @@ class ClockConfigurationTest {
     assertThat(clock.getZone()).isEqualTo(ZoneId.of("Asia/Amman"));
   }
 
+  /** Many times, because one moment may have no nanoseconds by chance. */
+  @Test
+  void theClockIsNotMoreExactThanTheDatabase() {
+    Clock clock = new ClockConfiguration().clock();
+
+    for (int i = 0; i < 1000; i++) {
+      assertThat(clock.instant().getNano() % 1000).isZero();
+    }
+  }
+
+  @Test
+  void nanosecondsAreLeftOut() {
+    Instant moment = Instant.parse("2026-12-26T15:30:59.617447895Z");
+    Clock clock =
+        ClockConfiguration.exactAsTheDatabase(Clock.fixed(moment, ClockConfiguration.ZONE));
+
+    assertThat(clock.instant()).isEqualTo("2026-12-26T15:30:59.617447Z");
+    assertThat(clock.getZone()).isEqualTo(ClockConfiguration.ZONE);
+  }
+
   @Test
   void todayStartsAtMidnightInAmman() {
     assertThat(todayAt("2026-12-24T20:59:59Z")).isEqualTo("2026-12-24");

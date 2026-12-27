@@ -1,11 +1,14 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createRoutes } from '../routes.tsx'
+import { saveFile } from '../save-file.ts'
 import { sectionGroups } from '../sections.ts'
 import type { CurrentUser } from '../session.ts'
 import type { Invoice } from './use-invoice.ts'
+
+vi.mock('../save-file.ts', () => ({ saveFile: vi.fn() }))
 
 const admin: CurrentUser = {
   id: 1,
@@ -131,6 +134,7 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   fetchMock.mockReset()
+  vi.mocked(saveFile).mockReset()
 })
 
 async function open(invoice: Invoice | (() => Response), as = admin) {
@@ -172,10 +176,60 @@ it('shows the items, the payments and what remains', async () => {
     ['سماعات سلكية', 'إكسسوارات', '2', '12.000', '24.000'],
   ])
   expect(cells('الدفعات')).toEqual([
-    ['الإيصال', 'التاريخ', 'طريقة الدفع', 'القيمة (د.أ)', 'المتبقي بعدها (د.أ)'],
-    ['R-2094', '15/11/2026', 'نقدًا، دفعة أولى', '30.000', '40.000'],
-    ['R-2101', '25/12/2026', 'كليك', '20.000', '20.000'],
+    ['الإيصال', 'التاريخ', 'طريقة الدفع', 'القيمة (د.أ)', 'المتبقي بعدها (د.أ)', 'الإجراء'],
+    ['R-2094', '15/11/2026', 'نقدًا، دفعة أولى', '30.000', '40.000', 'تنزيل PDF للإيصال R-2094'],
+    ['R-2101', '25/12/2026', 'كليك', '20.000', '20.000', 'تنزيل PDF للإيصال R-2101'],
   ])
+})
+
+// ---- printing
+
+const printButton = () => screen.queryByRole('button', { name: 'تنزيل PDF للطباعة' })
+
+it('prints the invoice and each of its payments, also for a VIEWER', async () => {
+  await open(partial, { ...admin, role: 'VIEWER' })
+  await heading('فاتورة 1036')
+  const normal = fetchMock.getMockImplementation()!
+  const printed: string[] = []
+  fetchMock.mockImplementation(async (input, init) => {
+    if (!String(input).endsWith('/pdf')) return normal(input, init)
+    printed.push(String(input))
+    return new Response('%PDF', {
+      headers: { 'Content-Disposition': "attachment; filename*=UTF-8''file.pdf" },
+    })
+  })
+  await userEvent.click(printButton()!)
+  await userEvent.click(screen.getByRole('button', { name: 'تنزيل PDF للإيصال R-2101' }))
+  await waitFor(() => expect(screen.getAllByText('نُزّل الملف.')).toHaveLength(2))
+  expect(printed).toEqual(['/api/invoices/36/pdf', '/api/payments/9/pdf'])
+  expect(saveFile).toHaveBeenCalledTimes(2)
+})
+
+it('shows why the server prints nothing, when someone voided it meanwhile', async () => {
+  await open(partial)
+  await heading('فاتورة 1036')
+  const normal = fetchMock.getMockImplementation()!
+  const detail = 'هذه الفاتورة ملغاة، فلا تُطبع للزبون.'
+  fetchMock.mockImplementation(async (input, init) =>
+    String(input).endsWith('/pdf')
+      ? Response.json({ code: 'INVOICE_ALREADY_VOIDED', detail }, { status: 409 })
+      : normal(input, init),
+  )
+  await userEvent.click(printButton()!)
+  expect(await screen.findByRole('alert')).toHaveTextContent(detail)
+})
+
+it('has nothing to print for a voided invoice', async () => {
+  await open(voided)
+  await screen.findByText('سعر خاطئ')
+  expect(printButton()).not.toBeInTheDocument()
+})
+
+it('prints the invoice for whoever may only see invoices', async () => {
+  await open({ ...partial, payments: null, voidedPayments: null }, custom('INVOICES:view'))
+  await heading('فاتورة 1036')
+  expect(printButton()).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /الإيصال/ })).not.toBeInTheDocument()
 })
 
 it.each([

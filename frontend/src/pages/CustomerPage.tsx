@@ -51,7 +51,6 @@ export function CustomerPage() {
 function CustomerView({ id }: { id: string }) {
   const [pages, setPages] = useState<AccountPages>({ invoicesPage: 0, paymentsPage: 0 })
   const { account, failure, reload } = useCustomer(id, pages)
-  const canEditPayments = usePermission('PAYMENTS:edit')
   const noticeBox = useRef<HTMLDivElement>(null)
   const oldDebtButton = useRef<HTMLButtonElement>(null)
   const [isAddingDebt, setAddingDebt] = useState(false)
@@ -163,7 +162,7 @@ function CustomerView({ id }: { id: string }) {
           title="كل الدفعات"
           list={payments}
           columns={
-            canEditPayments && payments.items.some((line) => line.voidReason === null)
+            payments.items.some((line) => line.voidReason === null)
               ? [...paymentColumns, actionColumn(startChange)]
               : paymentColumns
           }

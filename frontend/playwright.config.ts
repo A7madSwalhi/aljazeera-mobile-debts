@@ -7,6 +7,8 @@ if (!baseURL)
 
 const chromium = { browserName: 'chromium', locale: 'ar', timezoneId: 'Asia/Amman' } as const
 
+const SCREENS = /screens\.spec\.ts$/
+
 export default defineConfig({
   testDir: './e2e',
   // In a folder that Git and Prettier already leave out
@@ -30,12 +32,14 @@ export default defineConfig({
     {
       name: 'desktop',
       testMatch: /\.spec\.ts$/,
+      testIgnore: SCREENS,
       dependencies: ['setup'],
       use: { viewport: { width: 1280, height: 800 } },
     },
     {
       name: 'mobile',
       testMatch: /\.spec\.ts$/,
+      testIgnore: SCREENS,
       dependencies: ['setup'],
       use: {
         viewport: { width: 360, height: 800 },
@@ -44,5 +48,7 @@ export default defineConfig({
         hasTouch: true,
       },
     },
+    // Once: it goes through all the sizes by itself
+    { name: 'screens', testMatch: SCREENS, dependencies: ['setup'] },
   ],
 })

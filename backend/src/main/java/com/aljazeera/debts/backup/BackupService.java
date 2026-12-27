@@ -28,7 +28,6 @@ import java.time.LocalTime;
 import java.time.Period;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -169,7 +168,7 @@ class BackupService {
             null,
             null,
             actorId == null ? null : users.findById(actorId).orElseThrow(),
-            clock.instant().truncatedTo(ChronoUnit.MICROS)));
+            clock.instant()));
   }
 
   /** The row and its line in the audit log together. Without them the file does not stay. */

@@ -45,7 +45,7 @@ export class Api {
     return this.request.fetch(path, { method, data, headers: { [csrf.headerName]: csrf.token } })
   }
 
-  private async change<T = void>(path: string, data: unknown, method?: string): Promise<T> {
+  async change<T = void>(path: string, data: unknown, method?: string): Promise<T> {
     const answer = await this.send(path, data, method)
     const text = await answer.text()
     expect(answer.ok(), `${path}: ${text}`).toBe(true)
@@ -72,11 +72,12 @@ export class Api {
     return category
   }
 
-  async addProduct(name: string, price: string): Promise<Product> {
+  async addProduct(name: string, price: string, brand?: string): Promise<Product> {
     const product = {
       name: newProductName(name),
       categoryId: (await this.ordinaryCategory()).id,
       defaultPrice: price,
+      brand,
     }
     const { id } = await this.change<{ id: number }>('/api/products', product)
     return { id, name: product.name, price }

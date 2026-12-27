@@ -203,11 +203,13 @@ class BackupIT {
 
     try (Restored restored = restore(file)) {
       Map<String, String> after = tables(restored.jdbc);
-      assertThat(after).isEqualTo(before).containsKeys("customers", "invoices", "audit_logs");
+      assertThat(after)
+          .isEqualTo(before)
+          .containsKeys("customers", "invoices", "invoice_drafts", "brand_names", "audit_logs");
       assertThat(debts(restored.jdbc)).isEqualTo(debts(jdbc)).containsExactly("190.000");
       Manifest manifest = BackupArchive.verify(file);
       assertThat(manifest.totalDebt()).isEqualTo("190.000");
-      assertThat(manifest.schemaVersion()).isEqualTo("3");
+      assertThat(manifest.schemaVersion()).isEqualTo("5");
       assertThat(manifest.missingImages()).isEmpty();
       for (Map.Entry<String, Long> table : manifest.rows().entrySet()) {
         assertThat(count(restored.jdbc, table.getKey()))

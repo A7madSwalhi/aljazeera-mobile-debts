@@ -1,6 +1,6 @@
 package com.aljazeera.debts.reports;
 
-import static com.aljazeera.debts.reports.PdfText.keep;
+import static com.aljazeera.debts.printing.PdfText.keep;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.aljazeera.debts.TestcontainersConfiguration;
 import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.common.MovableClock;
+import com.aljazeera.debts.printing.PdfText;
 import com.aljazeera.debts.users.Role;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;

@@ -6,13 +6,14 @@ import { Card } from '../components/Card.tsx'
 import { ErrorState, LoadingState } from '../components/states.tsx'
 import { Page } from '../layout/Page.tsx'
 import { BackupCard } from './BackupCard.tsx'
+import { BrandNamesCard } from './BrandNamesCard.tsx'
 import { BackupForm } from './BackupForm.tsx'
 import { ShopForm } from './ShopForm.tsx'
 import type { Settings } from './use-settings-form.ts'
 
 type FormName = 'shop' | 'backup'
 
-/** The shop details, the late days and the backups. Only for ADMIN. */
+/** The shop details, the late days, the backups and the names of the brands. Only for ADMIN. */
 export function SettingsPage({ title }: { title: string }) {
   const { settings, setSettings, failure, reloadedBy, reload } = useSettings()
   const [message, setMessage] = useState('')
@@ -69,6 +70,7 @@ export function SettingsPage({ title }: { title: string }) {
       <p className="text-muted">
         استرجاع نسخة يستبدل كل البيانات الحالية، لذلك يتم من جهاز المحل نفسه وليس من هذه الصفحة.
       </p>
+      <BrandNamesCard onEdit={() => setMessage('')} onSaved={() => show('حُفظت أسماء الشركات')} />
     </Page>
   )
 }

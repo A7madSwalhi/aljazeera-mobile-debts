@@ -20,9 +20,11 @@ import org.springframework.web.bind.annotation.RestController;
 class PaymentController {
 
   private final PaymentService payments;
+  private final ReceiptPdfService pdfs;
 
-  PaymentController(PaymentService payments) {
+  PaymentController(PaymentService payments, ReceiptPdfService pdfs) {
     this.payments = payments;
+    this.pdfs = pdfs;
   }
 
   /** 201 for a new payment, and 200 when the same request had saved it before (NFR-08). */
@@ -47,5 +49,12 @@ class PaymentController {
   @Access(Permission.PAYMENTS_VIEW)
   PaymentReceipt read(@PathVariable Long id, @AuthenticationPrincipal CurrentUser user) {
     return payments.read(user, id);
+  }
+
+  /** To print for the customer. A voided payment has none. */
+  @GetMapping("/{id}/pdf")
+  @Access(Permission.PAYMENTS_VIEW)
+  ResponseEntity<byte[]> pdf(@PathVariable Long id, @AuthenticationPrincipal CurrentUser reader) {
+    return pdfs.print(id, reader).toResponse();
   }
 }

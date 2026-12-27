@@ -1,4 +1,4 @@
-import { methodNames } from './payment-methods.ts'
+import { methodNames, type PaymentMethod } from './payment-methods.ts'
 import { actionNames as permissionNames, permissionSections } from './pages/user-permissions.ts'
 import { backupKinds } from './backups.ts'
 import { roleNames } from './permissions.ts'
@@ -78,12 +78,16 @@ export function subjectOf({ action, entityType, entityId, subject }: AuditEntry)
   switch (entityType) {
     case 'INVOICE':
       return numbered(invoiceType === 'OPENING_BALANCE' ? 'دين قديم' : 'فاتورة', `${number}`)
+    case 'INVOICE_DRAFT':
+      return `مسودة فاتورة: ${called}`
     case 'PAYMENT':
       return numbered('دفعة', receipt(number))
     case 'CUSTOMER':
       return `زبون: ${called}`
     case 'PRODUCT':
       return `سلعة: ${called}`
+    case 'BRAND':
+      return `أسماء شركة: ${called}`
     case 'CATEGORY':
       return `تصنيف: ${called}`
     case 'USER':
@@ -119,8 +123,8 @@ export function changesOf(entry: AuditEntry): Change[] {
     const text = typeof label === 'string' ? label : label(entry)
 
     // A new thing, a deleted one, or what was written about the operation itself
-    if (!oldValues || !newValues || details.has(name)) {
-      const value = newValues ? after : before
+    if (!oldValues || !newValues || entry.action === 'DELETE' || details.has(name)) {
+      const value = isEmpty(after) ? before : after
       return isEmpty(value) || isInSubject(name, value, entry)
         ? []
         : [{ field: name, label: text, after: words(value, entry) }]
@@ -154,6 +158,7 @@ const isEmpty = (value: unknown) =>
 const emptyWords = (name: string) => emptyNames[name] ?? EMPTY
 const emptyNames: Record<string, string | undefined> = {
   image: 'دون صورة',
+  searchNames: 'لا أسماء',
   // Only a CUSTOM user has a list
   permissions: 'حسب الدور',
   // A voided invoice or payment does not count any more
@@ -228,6 +233,8 @@ const statuses: Record<string, [ofInvoice: string, ofDebt: string]> = {
 
 /** BR-20: the original price beside the price of the sale, when they differ. */
 function item({ description, quantity, unitPrice, listPrice, lineTotal, ...others }: Values) {
+  // A draft has the texts as typed, and no total
+  const total = lineTotal === undefined ? [] : [`المجموع ${inline(lineTotal)}`]
   const price =
     isEmpty(listPrice) || listPrice === unitPrice
       ? inline(unitPrice)
@@ -236,9 +243,17 @@ function item({ description, quantity, unitPrice, listPrice, lineTotal, ...other
     inline(description),
     `الكمية ${inline(quantity)}`,
     `السعر ${price}`,
-    `المجموع ${inline(lineTotal)}`,
+    ...total,
     ...rest(others),
   ].join('، ')
+}
+
+/** In a draft. A change of one of them has only that one. */
+function firstPayment(value: unknown): Words {
+  if (value === null || typeof value !== 'object') return plain(value)
+  const { amount, method, ...others } = value as Values
+  const name = isEmpty(method) ? [] : [methodNames[method as PaymentMethod] ?? inline(method)]
+  return [...(isEmpty(amount) ? [] : [inline(amount)]), ...name, ...rest(others)].join('، ')
 }
 
 function allocation({ invoiceNo, amount, ...others }: Values) {
@@ -273,13 +288,17 @@ function permissions(value: unknown): Words {
 const hidden = new Set(['customerId', 'productId', 'invoiceId', 'replacementId', 'replacesId'])
 
 /** Stored with an operation, and never a value that it changed. */
-const details = new Set(['reason', 'replacementNo', 'replacesNo'])
+const details = new Set(['reason', 'replacementNo', 'replacesNo', 'ownerName'])
 
 const text = (label: Field['label']): Field => ({ label, words: plain })
 
 /** In the order they are shown. */
 const fields: Record<string, Field> = {
-  invoiceNo: text('رقم الفاتورة'),
+  // A draft that became an invoice
+  invoiceNo: text(({ entityType }) =>
+    entityType === 'INVOICE_DRAFT' ? 'حُفظت فاتورة برقم' : 'رقم الفاتورة',
+  ),
+  ownerName: text('صاحب المسودة'),
   receiptNo: { label: 'رقم الإيصال', words: (value) => isolate(receipt(value)) },
   type: { label: 'النوع', words: oneOf({ SALE: 'فاتورة', OPENING_BALANCE: 'دين قديم' }) },
   customerName: text('الزبون'),
@@ -292,6 +311,8 @@ const fields: Record<string, Field> = {
   card: text('بطاقات شحن'),
   brand: text('الشركة'),
   barcode: text('الباركود'),
+  // Other names of a brand, for the search
+  searchNames: text('أسماء البحث'),
   defaultPrice: text('السعر'),
   faceValue: text('قيمة الرصيد'),
   // The name of the file says nothing to people
@@ -314,6 +335,7 @@ const fields: Record<string, Field> = {
   invoiceDate: text((entry) => (isOldDebt(entry) ? 'تاريخ الدين' : 'تاريخ الفاتورة')),
   dueDate: text('تاريخ الاستحقاق'),
   items: { label: 'البنود', words: listOf(item) },
+  firstPayment: { label: 'الدفعة الأولى', words: firstPayment },
   totalAmount: text('المجموع'),
   amount: text('المبلغ'),
   method: { label: 'طريقة الدفع', words: oneOf(methodNames) },

@@ -12,7 +12,6 @@ import com.aljazeera.debts.settings.SettingsController.SettingsView;
 import java.time.Clock;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -79,15 +78,8 @@ class SettingsService {
           "تغيّرت الإعدادات بعد أن فتحت الصفحة، ولم يُحفظ تعديلك. اعرض الإعدادات الحالية ثم عدّلها.");
     }
     AuditValues before = describe(current);
-    // As exact as the column, because the page sends it back
     current.edit(
-        shopName,
-        shopPhone,
-        shopAddress,
-        lateDays,
-        backupTime,
-        backupKeep,
-        clock.instant().truncatedTo(ChronoUnit.MICROS));
+        shopName, shopPhone, shopAddress, lateDays, backupTime, backupKeep, clock.instant());
     auditService.record(
         AuditActor.user(actorId),
         AuditAction.UPDATE,

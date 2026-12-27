@@ -2,6 +2,7 @@ package com.aljazeera.debts.customers;
 
 import com.aljazeera.debts.common.BaseRepository;
 import com.aljazeera.debts.common.TypedText;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -80,6 +81,8 @@ public interface CustomerRepository extends BaseRepository<Customer, Long> {
               + " order by c.fullName, c.id",
       countQuery = "select count(c) from Customer c " + MATCHES + OWES)
   Page<CustomerChoice> searchOwing(String name, String phone, Boolean active, Pageable page);
+
+  List<Customer> findByIdIn(List<Long> ids);
 
   /** The first other customer with this phone. */
   Optional<Customer> findFirstByPhoneAndIdNotOrderById(String phone, Long id);

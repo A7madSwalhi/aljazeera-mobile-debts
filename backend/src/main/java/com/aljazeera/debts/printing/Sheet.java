@@ -1,50 +1,52 @@
-package com.aljazeera.debts.reports;
+package com.aljazeera.debts.printing;
 
 import java.util.List;
 
 /**
- * A report as it is printed, all in words. {@link ReportSheets} fills it and {@link
- * ReportPdfWriter} draws it.
+ * A report, an invoice or a receipt as it is printed, all in words. {@link SheetWriter} draws it.
  *
  * @param fileName without the day and the extension
- * @param period beside the title
+ * @param number of an invoice or a receipt, after the title. Empty for a report
+ * @param period beside the title, or the day of an invoice or a receipt
  * @param subtitle under the title
  */
-record ReportSheet(
+public record Sheet(
     String fileName,
     String title,
+    String number,
     String period,
     String subtitle,
     List<Total> totals,
     List<Section> sections,
     String note) {
 
-  record Total(String label, String value) {}
+  public record Total(String label, String value) {}
 
   /**
    * @param heading above the tables, and again on each page that they continue on. Null for none
    */
-  record Section(Heading heading, List<Table> tables) {
+  public record Section(Heading heading, List<Table> tables) {
 
     int rowCount() {
       return tables.stream().mapToInt(table -> table.rows().size()).sum();
     }
   }
 
-  record Heading(String name, String day, List<Total> amounts) {}
+  public record Heading(String name, String day, List<Total> amounts) {}
 
   /**
    * @param sums the last line of the table, or empty
    * @param note instead of a table without rows
    */
-  record Table(List<Column> columns, List<List<String>> rows, List<String> sums, String note) {}
+  public record Table(
+      List<Column> columns, List<List<String>> rows, List<String> sums, String note) {}
 
   /**
    * @param width in millimetres, all together 180
    */
-  record Column(String name, float width, Style style) {}
+  public record Column(String name, float width, Style style) {}
 
-  enum Style {
+  public enum Style {
     /** Breaks into lines. */
     TEXT,
     BOLD_TEXT,
@@ -52,7 +54,7 @@ record ReportSheet(
     NUMBER
   }
 
-  int rowCount() {
+  public int rowCount() {
     return sections.stream().mapToInt(Section::rowCount).sum();
   }
 }

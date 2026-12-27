@@ -25,6 +25,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -58,6 +59,11 @@ import tools.jackson.databind.json.JsonMapper;
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
 class ProductIT {
+
+  private static final List<String> BRANDS =
+      List.of(
+          "Apple", "Samsung", "Xiaomi", "Honor", "Oppo", "Realme", "Tecno", "Infinix", "Zain",
+          "Orange", "Umniah");
 
   private static final String NAME_TAKEN = "PRODUCT_NAME_TAKEN";
 
@@ -160,6 +166,113 @@ class ProductIT {
     } else {
       answer.andExpect(jsonPath("$.items[*].name", contains(name)));
     }
+  }
+
+  /** #84: every Arabic name, also in another spelling, with other words, and in any order. */
+  @ParameterizedTest
+  @CsvSource({
+    "ابل, Apple",
+    "أبل, Apple",
+    "ايفون, Apple",
+    "آيفون, Apple",
+    "إيفون, Apple",
+    "سامسونج, Samsung",
+    "جالكسي, Samsung",
+    "شاومي, Xiaomi",
+    "ريدمي, Xiaomi",
+    "هونر, Honor",
+    "اوبو, Oppo",
+    "أوبو, Oppo",
+    "ريلمي, Realme",
+    "تكنو, Tecno",
+    "انفنكس, Infinix",
+    "إنفنكس, Infinix",
+    "زين, Zain",
+    "اورنج, Orange",
+    "أورنج, Orange",
+    "اورانج, Orange",
+    "أورانج, Orange",
+    "امنية, Umniah",
+    "أمنيه, Umniah",
+  })
+  void aBrandIsFoundByItsArabicName(String arabic, String brand) throws Exception {
+    for (String other : BRANDS) {
+      insert(chargers, "X1 " + other, other, null, null, "9", true);
+    }
+    insert(chargers, "X1 small", brand.toLowerCase(Locale.ROOT), "6251", null, "9", true);
+    insert(chargers, "X1 none", null, null, null, "9", true);
+    insert(chargers, "X2 other", "Anker", null, null, "9", true);
+
+    String category = "" + chargers;
+    search("categoryId", category, "q", arabic).andExpect(namesAre("X1 " + brand, "X1 small"));
+    search("categoryId", category, "q", "SMALL " + arabic + " x١").andExpect(namesAre("X1 small"));
+    search("categoryId", category, "q", arabic + " 6251").andExpect(namesAre("X1 small"));
+    search("categoryId", category, "q", arabic + " X2").andExpect(jsonPath("$.total").value(0));
+    // The filter of the brand stays exact
+    search("categoryId", category, "q", arabic, "brand", brand).andExpect(namesAre("X1 " + brand));
+    search("categoryId", category, "brand", arabic).andExpect(jsonPath("$.total").value(0));
+    search("categoryId", category, "barcode", arabic).andExpect(jsonPath("$.total").value(0));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        // The start of the name, as while typing it
+        "سامس       | Galaxy",
+        // Two brands never belong to one product
+        "سامسونج زين |",
+        // In the middle of امنية, ايفون, شاومي and اورنج
+        "من         |",
+        "فون        |",
+        "ومي        |",
+        "رنج        |",
+        "سامسونجات  |",
+        // A name that has the word is found whatever its brand, as before
+        "زين        | بطاقة زين;Voice;خزين",
+        "ابل        | كابل",
+        "كابل       | كابل",
+        // Brands that are not in the list
+        "anker      | كابل",
+        "انكر       |",
+        "نوكيا      | N1",
+        "nokia      |",
+        "Zain Plus  | خزين",
+      })
+  void anArabicNameFindsNoOtherBrand(String q, String names) throws Exception {
+    insert(chargers, "Galaxy", "Samsung", null, null, "9", true);
+    insert(chargers, "بطاقة زين", null, null, null, "9", true);
+    insert(chargers, "Voice", "Zain", null, null, "9", true);
+    insert(chargers, "خزين", "Zain Plus", null, null, "9", true);
+    insert(chargers, "كابل", "Anker", null, null, "9", true);
+    insert(chargers, "SIM", "Umniah", null, null, "9", true);
+    insert(chargers, "N1", "نوكيا", null, null, "9", true);
+    insert(chargers, "Mi", "Xiaomi", null, null, "9", true);
+    insert(chargers, "Net", "Orange", null, null, "9", true);
+
+    ResultActions answer = search("categoryId", "" + chargers, "q", q);
+    if (names == null) {
+      answer.andExpect(jsonPath("$.total").value(0)).andExpect(jsonPath("$.items").isEmpty());
+    } else {
+      answer.andExpect(namesAre(names.split(";")));
+    }
+  }
+
+  @Test
+  void theProductsOfAnArabicBrandNameAreCountedAndPaged() throws Exception {
+    for (int i = 1; i <= 5; i++) {
+      insert(chargers, "S" + i, "Samsung", null, null, "9", true);
+      // Found by the name and by the brand, and counted once
+      insert(chargers, "سامسونج " + i, "samsung", null, null, "9", true);
+      insert(chargers, "A" + i, "Apple", null, null, "9", true);
+    }
+    String category = "" + chargers;
+    search("categoryId", category, "q", "سامسونج", "size", "4")
+        .andExpect(jsonPath("$.total").value(10))
+        .andExpect(namesAre("S1", "سامسونج 1", "S2", "سامسونج 2"));
+    search("categoryId", category, "q", "سامسونج", "size", "4", "page", "2")
+        .andExpect(jsonPath("$.total").value(10))
+        .andExpect(namesAre("S5", "سامسونج 5"));
   }
 
   /** The name itself stays as it was typed. */
