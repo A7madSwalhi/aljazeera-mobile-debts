@@ -1,0 +1,29 @@
+# HTTPS for the phones and devices of the shop's network. compose.lan.yaml turns it on, and
+# docker compose exec -u root app network-certificate <address> makes the file
+server:
+  port: 8443
+  ssl:
+    bundle: shop
+
+spring:
+  ssl:
+    bundle:
+      pem:
+        shop:
+          # A renewed certificate is used without a restart
+          reload-on-update: true
+          keystore:
+            # One file, so the certificate and its key always change together
+            certificate: ${app.https-file}
+            private-key: ${app.https-file}
+
+app:
+  https-file: /data/https/server.pem
+  # Beside HTTPS, for the shop computer itself
+  http-port: 8080
+
+management:
+  health:
+    ssl:
+      # An expired certificate must not look like a broken application: an update would be rolled back
+      enabled: false

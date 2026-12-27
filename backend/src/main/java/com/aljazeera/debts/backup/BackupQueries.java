@@ -31,7 +31,9 @@ class BackupQueries {
     /** The last attempt failed, or its file is damaged. */
     LAST_FAILED,
     /** No good copy for two days, or none at all. */
-    TOO_OLD
+    TOO_OLD,
+    /** The copies are good, but for two days none reached the folder outside the computer. */
+    NOT_COPIED
   }
 
   /**
@@ -105,7 +107,12 @@ class BackupQueries {
       return new StatusView(lastSuccess, Problem.LAST_FAILED, last.get().error());
     }
     boolean tooOld = lastSuccess == null || !lastSuccess.plus(BackupService.TOO_OLD).isAfter(now);
-    return new StatusView(lastSuccess, tooOld ? Problem.TOO_OLD : null, null);
+    if (tooOld) {
+      return new StatusView(lastSuccess, Problem.TOO_OLD, null);
+    }
+    Instant copied = files.lastCopiedOutside();
+    boolean notCopied = copied != null && !copied.plus(BackupService.TOO_OLD).isAfter(now);
+    return new StatusView(lastSuccess, notCopied ? Problem.NOT_COPIED : null, null);
   }
 
   /** The file of a good copy, after reading it whole: what leaves the computer must be usable. */

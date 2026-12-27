@@ -8,10 +8,12 @@ import java.nio.channels.FileChannel;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -33,6 +35,9 @@ class BackupFiles {
 
   private static final Logger LOG = LoggerFactory.getLogger(BackupFiles.class);
   private static final String UNFINISHED = ".part";
+
+  /** scripts/copy-backup.sh touches it. */
+  private static final String COPIED_OUTSIDE = "last-copy";
 
   /**
    * Stays free on the disk. PostgreSQL usually writes to the same disk and stops without space, and
@@ -155,6 +160,21 @@ class BackupFiles {
           && Long.valueOf(Files.size(resolve(backup.getFileName()))).equals(backup.getSizeBytes());
     } catch (IOException e) {
       return false;
+    }
+  }
+
+  /**
+   * When scripts/copy-backup.sh last found the newest file safe outside the computer. Null while
+   * nobody has set that up.
+   */
+  Instant lastCopiedOutside() {
+    try {
+      return Files.getLastModifiedTime(directory.resolve(COPIED_OUTSIDE)).toInstant();
+    } catch (NoSuchFileException e) {
+      return null;
+    } catch (IOException e) {
+      LOG.warn("The time of the last copy outside the computer cannot be read", e);
+      return null;
     }
   }
 

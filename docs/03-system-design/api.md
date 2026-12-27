@@ -598,6 +598,6 @@
 ```
 
 - `kind`: ‏`AUTO` أو `MANUAL`. `status`: ‏`RUNNING` أو `DONE` أو `FAILED` أو `DAMAGED`، والأخيرة نسخة نجحت ثم نقص ملفها أو اختفى. النسخ الفاشلة تظهر 30 يومًا.
-- `problem`: ‏`null` أو `LAST_FAILED` أو `TOO_OLD`. المعنى في [backup.md](backup.md).
+- `problem`: ‏`null` أو `LAST_FAILED` أو `TOO_OLD` أو `NOT_COPIED`. المعنى في [backup.md](backup.md).
 - `POST /api/backups` ينتظر حتى تكتمل النسخة، ويعيد 201 وشكل `GET` نفسه. أثناء نسخة أخرى 409 `BACKUP_RUNNING`. إذا فشلت 500 `BACKUP_FAILED` والسبب في `detail`. لا يحتاج `requestKey`، لأن نسخة زائدة لا تضر.
 - `GET /api/backups/{id}/file` يفحص الملف كاملًا ثم يرسله، مع `Cache-Control: no-store`. رقم غير موجود 404 `BACKUP_NOT_FOUND`، وملف ناقص أو مفقود 409 `BACKUP_DAMAGED`. الواجهة ترسل `HEAD` أولًا لتعرض الخطأ في الصفحة.

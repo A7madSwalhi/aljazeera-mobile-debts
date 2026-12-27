@@ -1,0 +1,108 @@
+#!/bin/sh
+# Inside the running container: docker compose exec -u root app network-certificate <address>
+# Makes the HTTPS certificate for the shop's network, or renews it. Without an address it shows the
+# present one. The first run also makes the shop's own authority, whose certificate (ca.crt) goes on
+# the phones. Its key is readable by root only, so the application cannot use it.
+set -eu
+umask 077
+
+dir=/data/https
+# iPhone refuses a server certificate of more than 825 days
+server_days=800
+authority_days=3650
+
+fail() { echo "$1" >&2; exit 1; }
+day() { openssl x509 -in "$1" -noout -enddate -dateopt iso_8601 | sed -E 's#.*=([0-9]+)-([0-9]+)-([0-9]+).*#\3/\2/\1#'; }
+show() {
+  echo "العنوان: $(openssl x509 -in "$dir/server.pem" -noout -ext subjectAltName | sed -n 's/.*IP Address://p')"
+  echo "شهادة الجهاز صالحة حتى: $(day "$dir/server.pem")"
+  echo "شهادة المحل على الموبايلات صالحة حتى: $(day "$dir/ca.crt")"
+  echo "بصمة شهادة المحل (SHA-256):"
+  openssl x509 -in "$dir/ca.crt" -noout -fingerprint -sha256 | sed 's/.*=//'
+}
+
+[ "$(id -u)" = 0 ] || fail "أضف -u root:  docker compose exec -u root app network-certificate <العنوان>"
+[ $# -le 1 ] || fail "اكتب عنوانًا واحدًا، مثل 192.168.1.50"
+if [ $# = 0 ]; then
+  [ -f "$dir/server.pem" ] || fail "لا توجد شهادة بعد. اكتب عنوان الجهاز على الشبكة، مثل 192.168.1.50"
+  show
+  exit 0
+fi
+
+address=$1
+# Private networks only, as the limits of the authority below
+echo "$address" | awk -F. '
+  NF != 4 { exit 1 }
+  { for (i = 1; i <= 4; i++) if ($i !~ /^(0|[1-9][0-9]?[0-9]?)$/ || $i > 255) exit 1 }
+  !($1 == 10 || ($1 == 172 && $2 >= 16 && $2 <= 31) || ($1 == 192 && $2 == 168)) { exit 1 }
+' || fail "هذا ليس عنوان جهاز على شبكة محلية: $address
+العنوان مثل 192.168.1.50، ويبدأ بـ 192.168 أو 10 أو 172.16 إلى 172.31"
+
+mkdir -p "$dir"
+chmod 755 "$dir"
+work=$(mktemp -d "$dir/.new.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' INT TERM
+
+# Everything is made aside, checked, and only then takes its name
+if [ -f "$dir/ca.key" ] && [ -f "$dir/ca.crt" ]; then
+  cp "$dir/ca.key" "$dir/ca.crt" "$work/"
+  new_authority=false
+else
+  new_authority=true
+  cat > "$work/ca.cnf" <<'CNF'
+[req]
+distinguished_name = name
+prompt = no
+x509_extensions = authority
+[name]
+CN = Aljazeera Mobile Shop CA
+[authority]
+basicConstraints = critical, CA:TRUE, pathlen:0
+keyUsage = critical, keyCertSign, cRLSign
+subjectKeyIdentifier = hash
+# Addresses of private networks, and no name of any site: .invalid never exists
+nameConstraints = critical, @limits
+[limits]
+permitted;IP.1 = 192.168.0.0/255.255.0.0
+permitted;IP.2 = 10.0.0.0/255.0.0.0
+permitted;IP.3 = 172.16.0.0/255.240.0.0
+permitted;DNS.1 = aljazeera-shop.invalid
+CNF
+  openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -sha256 \
+    -days "$authority_days" -config "$work/ca.cnf" -keyout "$work/ca.key" -out "$work/ca.crt" 2>/dev/null \
+    || fail "لم تُنشأ شهادة المحل. لم يتغير شيء"
+fi
+
+cat > "$work/server.ext" <<EXT
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature
+extendedKeyUsage = serverAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+subjectAltName = IP:$address
+EXT
+# No CN: some programs read it as the name of a site, and the limits of the authority refuse every name
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -subj "/O=Aljazeera Mobile" \
+  -keyout "$work/server.key" -out "$work/server.csr" 2>/dev/null \
+  && openssl x509 -req -in "$work/server.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -sha256 \
+    -days "$server_days" -extfile "$work/server.ext" -out "$work/server.crt" 2>/dev/null \
+  && openssl verify -x509_strict -purpose sslserver -verify_ip "$address" -CAfile "$work/ca.crt" \
+    "$work/server.crt" > /dev/null \
+  || fail "لم تُنشأ شهادة الجهاز. لم يتغير شيء. إذا انتهت شهادة المحل نفسها فراجع الدليل"
+
+cat "$work/server.crt" "$work/ca.crt" "$work/server.key" > "$work/server.pem"
+chown app "$work/server.pem"
+chmod 400 "$work/server.pem"
+chmod 644 "$work/ca.crt"
+if $new_authority; then
+  mv "$work/ca.key" "$work/ca.crt" "$dir/"
+fi
+mv "$work/server.pem" "$dir/server.pem"
+
+show
+if $new_authority; then
+  echo "شهادة المحل جديدة. ثبّت ملفها على كل موبايل وجهاز."
+else
+  echo "شهادة المحل لم تتغير. لا تحتاج الموبايلات شيئًا."
+fi

@@ -8,3 +8,4 @@ backups/
 .DS_Store
 .idea/
 .claude/settings.local.json
+/aljazeera-ca.crt

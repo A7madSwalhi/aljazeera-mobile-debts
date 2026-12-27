@@ -31,11 +31,13 @@ services:
       APP_IMAGES_DIR: /data/images
       APP_BACKUPS_DIR: /data/backups
     ports:
-      # 127.0.0.1 = هذا الجهاز فقط
-      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8080"
+      # HTTP لهذا الجهاز فقط، ولا يتغير بإعداد. فتح النظام للشبكة بـ HTTPS من compose.lan.yaml
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
     volumes:
       - images:/data/images
       - backups:/data/backups
+      # شهادة شبكة المحل ومفتاحها، ينشئهما network-certificate
+      - https:/data/https
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
       interval: 5s
@@ -47,3 +49,4 @@ volumes:
   db:
   images:
   backups:
+  https:

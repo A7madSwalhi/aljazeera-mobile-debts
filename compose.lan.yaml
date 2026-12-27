@@ -1,0 +1,9 @@
+# يفتح النظام لأجهزة شبكة المحل بـ HTTPS. لا يعمل إلا إذا ذُكر في COMPOSE_FILE داخل .env
+# الشهادة أولًا، والخطوات في docs/07-deployment/shop-installation.md
+services:
+  app:
+    environment:
+      SPRING_PROFILES_ACTIVE: lan
+    ports:
+      # على كل عناوين الجهاز، لأن عنوان الشبكة قد لا يكون جاهزًا عندما يبدأ Docker مع الجهاز
+      - "${LAN_BIND:-0.0.0.0}:${LAN_PORT:-8443}:8443"
