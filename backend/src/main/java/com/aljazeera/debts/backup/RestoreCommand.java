@@ -124,9 +124,9 @@ public final class RestoreCommand {
    * while it is typed. scripts/import-backup.sh asks for it itself and sends it as the first line.
    */
   private static String password() {
-    System.out.println("اكتب كلمة سر التشفير ثم اضغط Enter. لا تظهر أثناء الكتابة:");
     Console terminal = System.console();
     if (terminal != null && terminal.isTerminal()) {
+      System.out.println("اكتب كلمة سر التشفير ثم اضغط Enter. لا تظهر أثناء الكتابة:");
       char[] typed = terminal.readPassword();
       return typed == null ? "" : new String(typed);
     }

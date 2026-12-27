@@ -33,6 +33,8 @@ const good: BackupList = {
   ],
 }
 
+const noDrive = { state: 'NONE', problem: null, failure: null, code: null, password: null }
+
 const brands: BrandNames[] = [
   { brand: 'Apple', names: 'ابل، ايفون', version: 1, used: true },
   { brand: 'OnePlus', names: '', version: 0, used: true },
@@ -58,6 +60,7 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (input, init) => {
     if (String(input) === '/api/auth/csrf')
       return Response.json({ headerName: 'X-CSRF-TOKEN', token: 't' })
+    if (input === '/api/google-drive') return Response.json(noDrive)
     if (String(input).startsWith('/api/backups'))
       return backupAnswer(init?.method ?? '', String(input))
     if (input === '/api/brand-names') {

@@ -8,6 +8,7 @@ import { Page } from '../layout/Page.tsx'
 import { BackupCard } from './BackupCard.tsx'
 import { BrandNamesCard } from './BrandNamesCard.tsx'
 import { BackupForm } from './BackupForm.tsx'
+import { GoogleDriveCard } from './GoogleDriveCard.tsx'
 import { ShopForm } from './ShopForm.tsx'
 import type { Settings } from './use-settings-form.ts'
 
@@ -67,6 +68,7 @@ export function SettingsPage({ title }: { title: string }) {
         }
         onDone={show}
       />
+      <GoogleDriveCard onDone={show} />
       <p className="text-muted">
         استرجاع نسخة يستبدل كل البيانات الحالية، لذلك يتم من جهاز المحل نفسه وليس من هذه الصفحة.
       </p>

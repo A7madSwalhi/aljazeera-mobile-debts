@@ -1,5 +1,11 @@
 import { formatMoment } from './shop-date.ts'
 
+/**
+ * DRIVE_ENDED: an ADMIN has to connect again. DRIVE_LATE: two days without an upload. While Google
+ * Drive is connected these take the place of NOT_COPIED.
+ */
+export type DriveProblem = 'DRIVE_ENDED' | 'DRIVE_FULL' | 'DRIVE_LATE'
+
 export type BackupStatus = {
   /** Null without any good copy. */
   lastSuccessAt: string | null
@@ -7,7 +13,7 @@ export type BackupStatus = {
    * LAST_FAILED: the last attempt, or its file is damaged. TOO_OLD: two days without a good one.
    * NOT_COPIED: two days without a copy on the USB disk or folder outside the computer.
    */
-  problem: 'LAST_FAILED' | 'TOO_OLD' | 'NOT_COPIED' | null
+  problem: 'LAST_FAILED' | 'TOO_OLD' | 'NOT_COPIED' | DriveProblem | null
   /** With LAST_FAILED, in Arabic. */
   reason: string | null
 }
@@ -49,6 +55,12 @@ export function describeProblem({ problem, reason, lastSuccessAt }: BackupStatus
         : 'لا توجد نسخة احتياطية ناجحة بعد.'
     case 'NOT_COPIED':
       return 'مر يومان أو أكثر دون نسخ البيانات خارج جهاز المحل. تأكد أن الفلاشة موصولة به.'
+    case 'DRIVE_ENDED':
+      return 'انتهى الربط مع Google Drive، والنسخ لا تُرفع إليه. اربطه من جديد من الإعدادات.'
+    case 'DRIVE_FULL':
+      return 'مساحة حساب Google ممتلئة، والنسخ لا تُرفع إليه. فرّغ مساحة منه.'
+    case 'DRIVE_LATE':
+      return 'مر يومان أو أكثر دون رفع نسخة إلى Google Drive. تأكد من الإنترنت على جهاز المحل.'
     default:
       return ''
   }
