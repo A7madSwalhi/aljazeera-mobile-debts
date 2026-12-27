@@ -489,7 +489,7 @@ it('shows a known field of an unexpected kind', () => {
 it('has a name for every action of the server', () => {
   // As in AuditAction.java
   const actions = `CREATE UPDATE DEACTIVATE ACTIVATE DELETE VOID CORRECT LOGIN LOGIN_FAILED LOCK
-    PASSWORD_CHANGE RESTORE`
+    PASSWORD_CHANGE RESTORE CONNECT DISCONNECT`
   expect(Object.keys(auditActions).sort()).toEqual(actions.split(/\s+/).sort())
 })
 

@@ -95,7 +95,8 @@ export function BackupCard({ form, onDone }: BackupCardProps) {
         ) : null,
     },
   ]
-  const problem = list && describeProblem(list.status)
+  // Those of Google Drive are in its own card
+  const problem = list && !list.status.problem?.startsWith('DRIVE_') && describeProblem(list.status)
   const rows = list?.backups ?? []
 
   return (

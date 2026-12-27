@@ -52,6 +52,8 @@
 | TC-46 | `InvoiceSearchIT.theOrderIsTheNumberThenTheAmountThenTheRest` | |
 | TC-47 | `InvoiceSearchIT.aPhoneFindsNothingForAReaderWhoMayNotSeeCustomers` | |
 | TC-54 | `BrandNamesIT.aBrandOfANewProductAppearsByItselfAndItsNameWorksAtOnce` | `brand-names.spec.ts` |
+| TC-55 | `GoogleDriveIT.eachAutomaticBackupIsUploadedOnceAndRestoresTheSameFile` و`EncryptedBackupTest` | |
+| TC-56 | `GoogleDriveIT.anInterruptedUploadGoesOnAndEndsWithOneGoodCopy` و`GoogleDriveIT.aFullAccountAndAnEndedPermissionAreSaidAtOnce` و`GoogleDriveIT.aSlowUploadHoldsNothing` | |
 
 ## TC-17: سجل كل عملية
 
@@ -87,3 +89,5 @@
 | BACKUP | نسخة ناجحة | `BackupIT.theListShowsTheNewestFirst` |
 | BACKUP | حذف نسخة قديمة | `BackupIT.onlyOldCopiesOfOursAreDeletedAndOnlyAfterANewGoodOne` |
 | BACKUP | استعادة | `RestoreIT.allTheDataComesBackAndTheWayBackWorksToo` |
+| GOOGLE_DRIVE | ربط | `GoogleDriveIT.theConnectionIsCompleteOnlyAfterThePasswordIsSaved` |
+| GOOGLE_DRIVE | فصل | `GoogleDriveIT.disconnectingForgetsTheKeysAndLeavesTheCopies` |

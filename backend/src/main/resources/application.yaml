@@ -33,6 +33,11 @@ app:
   images-dir: target/images
   # The backup files. compose.yaml sets APP_BACKUPS_DIR to a volume
   backups-dir: target/backups
+  # The connection to Google Drive, with its keys. compose.yaml sets APP_GOOGLE_DIR to a volume
+  google-dir: target/google
+  # Nothing is asked there before an ADMIN connects an account. The tests have a server of their own
+  google-oauth-url: https://oauth2.googleapis.com
+  google-api-url: https://www.googleapis.com
   # The daily backup. The tests turn it off
   backup-schedule: true
   # The programs that read and restore the database. The Dockerfile installs them

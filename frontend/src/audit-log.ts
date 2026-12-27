@@ -57,6 +57,8 @@ export const auditActions: Record<
   LOCK: { name: 'قفل الحساب', tone: 'danger' },
   PASSWORD_CHANGE: { name: 'تغيير كلمة السر', tone: 'ink' },
   RESTORE: { name: 'استعادة نسخة', tone: 'warn' },
+  CONNECT: { name: 'ربط', tone: 'ok' },
+  DISCONNECT: { name: 'فصل', tone: 'warn' },
 }
 
 const accountActions = ['LOGIN', 'LOGIN_FAILED', 'LOCK', 'PASSWORD_CHANGE']
@@ -98,6 +100,8 @@ export function subjectOf({ action, entityType, entityId, subject }: AuditEntry)
       return 'إعدادات المحل'
     case 'BACKUP':
       return 'نسخة احتياطية'
+    case 'GOOGLE_DRIVE':
+      return 'النسخ إلى Google Drive'
     default:
       return `${entityType}: ${called}`
   }
@@ -365,6 +369,8 @@ const fields: Record<string, Field> = {
   kind: { label: 'نوع النسخة', words: oneOf(backupKinds) },
   backupCreatedAt: text('تاريخ النسخة'),
   previousFileName: text('ملف البيانات السابقة'),
+  // The connection to Google Drive
+  googleAccount: text('حساب Google'),
 }
 
 /** Not one of the names every object has, such as constructor. */

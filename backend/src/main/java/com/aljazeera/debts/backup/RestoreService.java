@@ -6,9 +6,13 @@ import com.aljazeera.debts.backup.BackupArchive.Contents;
 import com.aljazeera.debts.backup.BackupArchive.Manifest;
 import com.aljazeera.debts.backup.BackupArchive.Part;
 import com.aljazeera.debts.products.ImageStore;
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -22,6 +26,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.zip.ZipFile;
 import org.flywaydb.core.Flyway;
@@ -75,6 +80,38 @@ class RestoreService {
    * @param cleaned false if the old database is still on the disk. The next restore deletes it
    */
   record Restored(Manifest manifest, String previous, boolean cleaned) {}
+
+  /**
+   * Makes the backup file from an encrypted one of Google Drive, whose copy in the folder then
+   * goes. A wrong password or a changed file leaves everything as it was.
+   *
+   * @param password asked when the file is there
+   * @return the name to restore
+   */
+  String open(String encrypted, Supplier<String> password, Consumer<String> progress)
+      throws IOException {
+    Path source = files.resolveEncrypted(encrypted);
+    refuseUnreadable(source);
+    if (files.freeSpace() < Files.size(source) + BackupFiles.RESERVE) {
+      throw new BackupException("القرص ممتلئ");
+    }
+    String typed = password.get();
+    progress.accept("يجري فتح الملف المشفر…");
+    Path plain = files.scratch("restore-open");
+    try {
+      try (InputStream in = new BufferedInputStream(Files.newInputStream(source));
+          OutputStream out = files.openScratch(plain)) {
+        EncryptedBackup.decrypt(in, out, typed);
+      }
+      BackupArchive.verify(plain);
+      String name = files.plainName(encrypted);
+      files.adopt(plain, name);
+      Files.delete(source);
+      return name;
+    } finally {
+      Files.deleteIfExists(plain);
+    }
+  }
 
   /**
    * @param confirm asked when the file is good, and before anything changes
@@ -149,17 +186,21 @@ class RestoreService {
   // ---- before anything changes
 
   private Path find(String name) throws IOException {
-    if (!files.exists(name)) {
+    Path file = files.resolve(name);
+    refuseUnreadable(file);
+    return file;
+  }
+
+  private static void refuseUnreadable(Path file) throws BackupException {
+    if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
       throw new BackupException("لا يوجد في مجلد النسخ ملف بهذا الاسم");
     }
-    Path file = files.resolve(name);
     if (!Files.isReadable(file)) {
       throw new BackupException(
           "لا يستطيع النظام قراءة الملف. نفّذ هذا الأمر ثم أعد المحاولة:\n"
               + "docker compose exec -u root app chown app /data/backups/"
-              + name);
+              + file.getFileName());
     }
-    return file;
   }
 
   private void refuseNewer(Manifest manifest) throws BackupException {

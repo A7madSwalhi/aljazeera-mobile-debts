@@ -22,7 +22,7 @@ RUN ./mvnw -B -ntp package -DskipTests && cp target/*.jar /app.jar
 FROM eclipse-temurin:${JAVA_VERSION}-jre-alpine
 # pg_dump للنسخ الاحتياطي، وpg_restore للاستعادة. رقمه لا يقل عن رقم postgres في compose.yaml
 # openssl لشهادة شبكة المحل
-RUN apk add --no-cache tzdata postgresql18-client openssl && adduser -D -u 10001 app && mkdir -p /data/images /data/backups /data/https && chmod 700 /data/backups && chown -R app /data && chown root /data/https
+RUN apk add --no-cache tzdata postgresql18-client openssl && adduser -D -u 10001 app && mkdir -p /data/images /data/backups /data/google /data/https && chmod 700 /data/backups /data/google && chown -R app /data && chown root /data/https
 ENV TZ=Asia/Amman JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70"
 WORKDIR /app
 COPY --from=backend /app.jar app.jar
