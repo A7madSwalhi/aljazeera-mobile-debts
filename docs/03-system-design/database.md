@@ -1,6 +1,6 @@
 # قاعدة البيانات
 
-الـ migrations في `backend/src/main/resources/db/migration`: `V1` إلى `V5`، ويشغّلها Flyway عند تشغيل التطبيق. فحص القيود في `database/checks.sql`، ويعمل ضمن اختبارات الـ backend وفي الـ pipeline.
+الـ migrations في `backend/src/main/resources/db/migration`: `V1` إلى `V6`، ويشغّلها Flyway عند تشغيل التطبيق. فحص القيود في `database/checks.sql`، ويعمل ضمن اختبارات الـ backend وفي الـ pipeline.
 
 ```mermaid
 erDiagram
@@ -45,6 +45,7 @@ erDiagram
     varchar notes
     boolean is_active
     timestamptz created_at
+    timestamptz updated_at
   }
   categories {
     bigint id PK
@@ -62,6 +63,7 @@ erDiagram
     varchar image_path
     boolean is_active
     timestamptz created_at
+    timestamptz updated_at
   }
   brand_names {
     bigint id PK
@@ -230,6 +232,7 @@ erDiagram
 | settings.backup_keep | integer | > 0. عدد الأيام التي تبقى نسختها التلقائية، ومعها 12 نسخة شهرية. التفاصيل في [backup.md](backup.md) |
 | backups.file_name | varchar(200) | اسم الملف فقط، في `APP_BACKUPS_DIR`. الاسم من الخادم |
 | backups.error | varchar(500) | سبب الفشل بالعربية، من نصوصنا وليس رسالة الخطأ |
+| customers.updated_at, products.updated_at | timestamptz | وقت آخر تعديل لحقول النموذج (الاسم والهاتف والعنوان، أو بيانات السلعة وسعرها). الحفظ يقارنه بما رآه المستخدم، كالإعدادات. لا يتغير مع فاتورة أو دفعة أو صورة أو إيقاف أو تفعيل. الصفوف السابقة لـ `V6` أخذت وقت الترقية، وكذلك صفوف نسخة احتياطية أقدم عند استرجاعها |
 | settings.updated_at | timestamptz | وقت آخر تعديل. الحفظ يقارنه بما رآه المستخدم، فلا يمحو تعديل مستخدم آخر |
 
 ## رقم الفاتورة ورقم الإيصال

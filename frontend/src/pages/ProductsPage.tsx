@@ -125,6 +125,7 @@ export function ProductsPage({ title }: { title: string }) {
             canChangePhoto={canEdit}
             onCategoriesChanged={reloadCategories}
             onSavedWithoutPhoto={reload}
+            onOutdated={reload}
             onClose={close}
             onSaved={saved}
           />

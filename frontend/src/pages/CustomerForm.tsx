@@ -6,11 +6,13 @@ import { Button } from '../components/Button.tsx'
 import { Card } from '../components/Card.tsx'
 import { toAmountText } from '../components/digits.ts'
 import { Field } from '../components/Field.tsx'
+import { Phone } from '../components/Phone.tsx'
 import { checkAddress, checkCustomerName, checkPhone, normalizePhone } from '../customer-rules.ts'
 import { checkOptionalDebt } from '../old-debt-rules.ts'
 import { newRequestKey } from '../request-key.ts'
 import { todayInShop } from '../shop-date.ts'
 import { CustomerStatus } from './CustomerStatus.tsx'
+import { EditConflict, type Difference } from './EditConflict.tsx'
 
 /** A line of GET /api/customers. */
 export type Customer = {
@@ -23,7 +25,12 @@ export type Customer = {
   invoiceCount: number
   /** Text, such as "150.000". */
   remaining: string
+  /** Sent back with an edit, so that the server notices one that was saved since. */
+  updatedAt: string
 }
+
+/** The fields of the form as they are saved now, with a refused edit. */
+type Current = Pick<Customer, 'fullName' | 'phone' | 'address' | 'updatedAt'>
 
 /** Named as in the errors of the server. */
 type FieldName =
@@ -58,6 +65,7 @@ export function CustomerForm({
 }: CustomerFormProps) {
   const form = useRef<HTMLFormElement>(null)
   const warningBox = useRef<HTMLDivElement>(null)
+  const conflictBox = useRef<HTMLDivElement>(null)
   const saving = useRef(false)
   // For the old debt. One for the life of the form: an answer that was lost may have been a save
   const [requestKey] = useState(newRequestKey)
@@ -73,6 +81,8 @@ export function CustomerForm({
   const [failure, setFailure] = useState('')
   /** What the server asked about, and its text. Saving again accepts it. */
   const [warning, setWarning] = useState<{ name: string; text: string } | null>(null)
+  /** Someone else saved first. Saving again replaces what is shown, and nothing newer. */
+  const [conflict, setConflict] = useState<{ text: string; current: Current } | null>(null)
   const [busy, setBusy] = useState(false)
 
   const field = (name: FieldName) => ({
@@ -87,6 +97,17 @@ export function CustomerForm({
       setWarning(null)
     },
   })
+
+  function takeCurrent({ fullName, phone, address }: Current) {
+    flushSync(() => {
+      setValues((typed) => ({ ...typed, fullName, phone, address: address ?? '' }))
+      setErrors({})
+      setFailure('')
+      setWarning(null)
+    })
+    // The button that was pressed may be far from the fields
+    form.current?.querySelector('input')?.focus()
+  }
 
   function showErrors(found: Errors) {
     flushSync(() => setErrors(found))
@@ -145,7 +166,8 @@ export function CustomerForm({
       try {
         const details = { fullName, phone: body.phone }
         if (customer) {
-          await api.put(`/api/customers/${customer.id}`, body)
+          const { updatedAt } = conflict?.current ?? customer
+          await api.put(`/api/customers/${customer.id}`, { ...body, updatedAt })
           onSaved({ id: customer.id, ...details })
         } else {
           const { id } = await api.post<{ id: number }>('/api/customers', body)
@@ -153,6 +175,16 @@ export function CustomerForm({
         }
       } catch (error) {
         if (!(error instanceof ApiError)) throw error
+        if (error.code === 'CUSTOMER_CHANGED') {
+          const current = error.data.current as Current
+          flushSync(() => {
+            setConflict({ text: error.message, current })
+            setWarning(null)
+          })
+          // As for a warning
+          conflictBox.current?.focus()
+          return
+        }
         if (error.warning) {
           const asked = { name: error.warning, text: error.message }
           flushSync(() => setWarning(asked))
@@ -203,6 +235,14 @@ export function CustomerForm({
             </>
           )}
         </div>
+        {conflict && (
+          <EditConflict
+            ref={conflictBox}
+            message={conflict.text}
+            differences={differences(conflict.current, values)}
+            onTakeCurrent={() => takeCurrent(conflict.current)}
+          />
+        )}
         {failure && <Alert tone="danger">{failure}</Alert>}
         {warning && (
           <div ref={warningBox} tabIndex={-1} className="outline-none">
@@ -218,7 +258,7 @@ export function CustomerForm({
               if (event.detail > 1) event.preventDefault()
             }}
           >
-            {warning ? 'حفظ رغم التكرار' : 'حفظ الزبون'}
+            {warning ? 'حفظ رغم التكرار' : conflict ? 'حفظ ما في النموذج' : 'حفظ الزبون'}
           </Button>
           <Button variant="secondary" busy={busy} onClick={onClose}>
             رجوع
@@ -236,4 +276,33 @@ export function CustomerForm({
       )}
     </Card>
   )
+}
+
+function differences(
+  current: Current,
+  typed: Pick<Record<FieldName, string>, 'fullName' | 'phone' | 'address'>,
+): Difference[] {
+  const found: Difference[] = []
+  const name = typed.fullName.trim()
+  const phone = normalizePhone(typed.phone)
+  const address = typed.address.trim()
+  if (name !== current.fullName)
+    found.push({
+      label: 'اسم الزبون',
+      current: <bdi>{current.fullName}</bdi>,
+      typed: name && <bdi>{name}</bdi>,
+    })
+  if (phone !== current.phone)
+    found.push({
+      label: 'رقم الهاتف',
+      current: <Phone number={current.phone} />,
+      typed: phone && <Phone number={phone} />,
+    })
+  if (address !== (current.address ?? ''))
+    found.push({
+      label: 'العنوان',
+      current: current.address && <bdi>{current.address}</bdi>,
+      typed: address && <bdi>{address}</bdi>,
+    })
+  return found
 }

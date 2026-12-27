@@ -3,6 +3,7 @@ package com.aljazeera.debts.products;
 import com.aljazeera.debts.auth.Access;
 import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.auth.Permission;
+import com.aljazeera.debts.products.ProductService.Saved;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -44,18 +45,17 @@ class ProductController {
   @PostMapping
   @Access(Permission.PRODUCTS_CREATE)
   @ResponseStatus(HttpStatus.CREATED)
-  Created create(@RequestBody ProductRequest request, @AuthenticationPrincipal CurrentUser actor) {
-    return new Created(products.create(actor.id(), request));
+  Saved create(@RequestBody ProductRequest request, @AuthenticationPrincipal CurrentUser actor) {
+    return products.create(actor.id(), request);
   }
 
   @PutMapping("/{id}")
   @Access(Permission.PRODUCTS_EDIT)
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  void update(
+  Saved update(
       @PathVariable Long id,
       @RequestBody ProductRequest request,
       @AuthenticationPrincipal CurrentUser actor) {
-    products.update(actor.id(), id, request);
+    return products.update(actor.id(), id, request);
   }
 
   @PostMapping("/{id}/status")
@@ -75,8 +75,6 @@ class ProductController {
    */
   record ProductPage(
       List<ProductView> items, int page, int size, long total, List<String> brands) {}
-
-  record Created(Long id) {}
 
   record StatusRequest(boolean active) {}
 }

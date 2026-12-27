@@ -16,12 +16,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.aljazeera.debts.TestcontainersConfiguration;
 import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.users.Role;
+import com.jayway.jsonpath.JsonPath;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -109,7 +112,7 @@ class CustomerManagementIT {
                      "page": 0, "size": 20, "total": 2}
                     """
                         .formatted(id)))
-        .andExpect(jsonPath("$.items[0]").value(aMapWithSize(7)));
+        .andExpect(jsonPath("$.items[0]").value(aMapWithSize(8)));
   }
 
   @ParameterizedTest
@@ -343,6 +346,87 @@ class CustomerManagementIT {
         .containsExactly(
             "UPDATE {\"phone\": \"0790000101\", \"address\": \"ماركا\"}"
                 + " {\"phone\": \"0770000107\", \"address\": null}");
+  }
+
+  /** #145: both opened the same customer. */
+  @Test
+  void ofTwoEditsAtOnceTheSecondErasesNothing() throws Exception {
+    long id = insert("محمد العلي", PHONE);
+    String seen = seen(id);
+
+    List<Integer> answers =
+        together(
+            List.of(
+                () -> code(update(id, body("محمد العلي", PHONE, "ماركا", "null"), seen)),
+                () -> code(update(id, body("محمد علي", PHONE, "", "null"), seen))));
+
+    assertThat(answers).containsExactly(204, 409);
+    assertThat(customer(id).getFullName()).isEqualTo("محمد العلي");
+    assertThat(customer(id).getAddress()).isEqualTo("ماركا");
+    assertThat(logs(id)).hasSize(1);
+  }
+
+  @Test
+  void aRefusedEditShowsThePresentValuesAndIsThenSavedOnPurpose() throws Exception {
+    long id = insert("محمد العلي", PHONE);
+    // It is about what changed, and not about the phone of another customer
+    insert("سارة", "0780000102");
+    String seen = seen(id);
+    update(id, body("محمد العلي", "0770000107", "ماركا", "null"), seen)
+        .andExpect(status().isNoContent());
+    String mine = body("محمد", "0780000102", "", "null");
+
+    String refusal =
+        update(id, mine, seen)
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("CUSTOMER_CHANGED"))
+            .andExpect(jsonPath("$.data.current.fullName").value("محمد العلي"))
+            .andExpect(jsonPath("$.data.current.phone").value("0770000107"))
+            .andExpect(jsonPath("$.data.current.address").value("ماركا"))
+            .andExpect(jsonPath("$.data.current.updatedAt").value(seen(id)))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    String now = JsonPath.read(refusal, "$.data.current.updatedAt");
+    update(id, mine, now)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.warning").value("DUPLICATE_PHONE"));
+    update(id, body("محمد", "0780000102", "", CONFIRMED), now).andExpect(status().isNoContent());
+    assertThat(customer(id).getFullName()).isEqualTo("محمد");
+  }
+
+  /** The answer to the first was lost. */
+  @Test
+  void theSameEditAgainSucceedsAndIsLoggedOnce() throws Exception {
+    long id = insert("محمد العلي", PHONE);
+    String seen = seen(id);
+    for (int i = 0; i < 2; i++) {
+      update(id, body("محمد", PHONE, "ماركا", "null"), seen).andExpect(status().isNoContent());
+    }
+    assertThat(logs(id)).hasSize(1);
+  }
+
+  /** None of them changes a field of the form. */
+  @Test
+  void anInvoiceAPaymentAndTheStatusAreNotAnEdit() throws Exception {
+    long id = insert("محمد العلي", PHONE);
+    String seen = seen(id);
+    pay(id, insertInvoice(id, "SALE", "150"), "150");
+    setActive(id, false).andExpect(status().isNoContent());
+
+    update(id, body("محمد", PHONE, "", "null"), seen).andExpect(status().isNoContent());
+    assertThat(customer(id).getFullName()).isEqualTo("محمد");
+    assertThat(customer(id).isActive()).isFalse();
+  }
+
+  @Test
+  void anEditWithoutWhatTheUserSawIsMalformed() throws Exception {
+    long id = insert("محمد العلي", PHONE);
+    update(id, body("محمد", PHONE, "", "null"), null)
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    assertThat(customer(id).getFullName()).isEqualTo("محمد العلي");
   }
 
   @Test
@@ -580,8 +664,22 @@ class CustomerManagementIT {
     return send(post("/api/customers").content(body));
   }
 
+  /** From the values as they are now. */
   private ResultActions update(long id, String body) throws Exception {
-    return send(put("/api/customers/{id}", id).content(body));
+    return update(id, body, seen(id));
+  }
+
+  private ResultActions update(long id, String body, String seen) throws Exception {
+    Map<String, Object> edit = new HashMap<>(JsonPath.<Map<String, Object>>read(body, "$"));
+    edit.put("updatedAt", seen);
+    return send(put("/api/customers/{id}", id).content(new JsonMapper().writeValueAsString(edit)));
+  }
+
+  /** The moment that the list gives to the form. */
+  private String seen(long id) throws Exception {
+    String list = list("", 0).andReturn().getResponse().getContentAsString();
+    List<String> found = JsonPath.read(list, "$.items[?(@.id == %d)].updatedAt".formatted(id));
+    return found.isEmpty() ? Instant.EPOCH.toString() : found.getFirst();
   }
 
   private ResultActions setActive(long id, boolean active) throws Exception {

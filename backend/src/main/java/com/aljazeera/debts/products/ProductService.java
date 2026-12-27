@@ -8,12 +8,15 @@ import com.aljazeera.debts.audit.AuditValues;
 import com.aljazeera.debts.common.ApiException;
 import com.aljazeera.debts.common.FieldErrors;
 import com.aljazeera.debts.common.PageView;
+import com.aljazeera.debts.common.SeenValues;
 import com.aljazeera.debts.common.TypedAmount;
 import com.aljazeera.debts.common.TypedText;
 import com.aljazeera.debts.products.ProductController.ProductPage;
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -33,6 +36,11 @@ class ProductService {
 
   /** No row has it: the numbers start from 1. */
   private static final long NOT_SAVED_YET = 0;
+
+  /**
+   * @param updatedAt for the next edit from the same form, which may stay open for its photo
+   */
+  record Saved(Long id, Instant updatedAt) {}
 
   /** The checked values of a request. An empty optional field is null. */
   private record Details(
@@ -92,11 +100,11 @@ class ProductService {
         filter, PageRequest.of(request.getPageNumber(), request.getPageSize(), Sort.by("id")));
   }
 
-  /** Returns the number of the new product. */
   @Transactional
-  Long create(Long actorId, ProductRequest request) {
+  Saved create(Long actorId, ProductRequest request) {
     products.lockTable();
-    Details details = check(request, NOT_SAVED_YET);
+    Details details = check(request);
+    refuseIfTaken(details, NOT_SAVED_YET);
     Product product =
         products.save(
             new Product(
@@ -113,13 +121,25 @@ class ProductService {
         product,
         AuditValues.none(),
         describe(product).with("active", product.isActive()));
-    return product.getId();
+    return new Saved(product.getId(), product.getUpdatedAt());
   }
 
   @Transactional
-  void update(Long actorId, Long id, ProductRequest request) {
+  Saved update(Long actorId, Long id, ProductRequest request) {
+    SeenValues.require(request.updatedAt());
     Product product = lock(id);
-    Details details = check(request, id);
+    Details details = check(request);
+    // First, so that a retry after a lost answer succeeds
+    if (isSaved(details, product)) {
+      return new Saved(id, product.getUpdatedAt());
+    }
+    SeenValues.refuseIfChanged(
+        request.updatedAt(),
+        product.getUpdatedAt(),
+        "PRODUCT_CHANGED",
+        "عدّل مستخدم آخر هذه السلعة بعد أن فتحتها، ولم يُحفظ تعديلك.",
+        ProductView.of(product));
+    refuseIfTaken(details, id);
     AuditValues before = describe(product);
     product.edit(
         details.category(),
@@ -127,8 +147,10 @@ class ProductService {
         details.brand(),
         details.barcode(),
         details.faceValue(),
-        details.defaultPrice());
+        details.defaultPrice(),
+        clock.instant());
     record(actorId, AuditAction.UPDATE, product, before, describe(product));
+    return new Saved(id, product.getUpdatedAt());
   }
 
   /** Asking for the status that the product already has changes nothing. */
@@ -191,8 +213,7 @@ class ProductService {
             () -> new ApiException(HttpStatus.NOT_FOUND, "PRODUCT_NOT_FOUND", "السلعة غير موجودة"));
   }
 
-  /** Only after the lock of the table, or another product could take the name after the check. */
-  private Details check(ProductRequest request, long id) {
+  private Details check(ProductRequest request) {
     String name = TypedText.clean(request.name());
     String brand = TypedText.clean(request.brand());
     String barcode = TypedText.toNumberText(request.barcode());
@@ -209,12 +230,6 @@ class ProductService {
             "faceValue", card ? ProductRules.checkFaceValue(request.faceValue()) : Optional.empty())
         .add("barcode", ProductRules.checkBarcode(barcode))
         .throwIfAny();
-    if (products.existsByNameAndIdNot(name, id)) {
-      throw taken("PRODUCT_NAME_TAKEN", "name", "توجد سلعة بهذا الاسم");
-    }
-    if (!barcode.isEmpty() && products.existsByBarcodeAndIdNot(barcode, id)) {
-      throw taken("BARCODE_TAKEN", "barcode", "هذا الباركود مستخدم لسلعة أخرى");
-    }
     return new Details(
         category.orElseThrow(),
         name,
@@ -222,6 +237,30 @@ class ProductService {
         barcode.isEmpty() ? null : barcode,
         card ? TypedAmount.parse(request.faceValue()).orElseThrow() : null,
         TypedAmount.parse(request.defaultPrice()).orElseThrow());
+  }
+
+  /** Only after the lock of the table, or another product could take the name after the check. */
+  private void refuseIfTaken(Details details, long id) {
+    if (products.existsByNameAndIdNot(details.name(), id)) {
+      throw taken("PRODUCT_NAME_TAKEN", "name", "توجد سلعة بهذا الاسم");
+    }
+    if (details.barcode() != null && products.existsByBarcodeAndIdNot(details.barcode(), id)) {
+      throw taken("BARCODE_TAKEN", "barcode", "هذا الباركود مستخدم لسلعة أخرى");
+    }
+  }
+
+  private static boolean isSaved(Details details, Product product) {
+    return details.category().getId().equals(product.getCategory().getId())
+        && details.name().equals(product.getName())
+        && Objects.equals(details.brand(), product.getBrand())
+        && Objects.equals(details.barcode(), product.getBarcode())
+        && sameAmount(details.faceValue(), product.getFaceValue())
+        && sameAmount(details.defaultPrice(), product.getDefaultPrice());
+  }
+
+  /** Not equals, for which 5 and 5.000 differ. */
+  private static boolean sameAmount(BigDecimal one, BigDecimal other) {
+    return one == null || other == null ? one == other : one.compareTo(other) == 0;
   }
 
   private static Optional<String> checkCategory(

@@ -384,7 +384,7 @@ class OpeningBalanceIT {
   @Test
   void anEditNeverSavesADebt() throws Exception {
     String body = customerBody("محمد", PHONE, debt(key(), "40", "2025-03-10", null), "");
-    perform(put("/api/customers/{id}", customer).content(body), admin)
+    perform(put("/api/customers/{id}", customer).content(edit(body)), admin)
         .andExpect(status().isNoContent());
     assertThat(count("invoices")).isZero();
   }
@@ -572,7 +572,8 @@ class OpeningBalanceIT {
       work.add(() -> code(add(customer, shared)));
       work.add(() -> code(create("سارة", phone, shared)));
       work.add(() -> code(create("سارة", phone, shared)));
-      work.add(() -> code(perform(put("/api/customers/{id}", customer).content(edit), admin)));
+      work.add(
+          () -> code(perform(put("/api/customers/{id}", customer).content(edit(edit)), admin)));
       work.add(() -> code(setActive(customer, false)));
     }
     List<Integer> answers = new ArrayList<>();
@@ -608,6 +609,15 @@ class OpeningBalanceIT {
   private static String customerBody(String name, String phone, String debt, String confirmed) {
     return "{\"fullName\": \"%s\", \"phone\": \"%s\", \"openingBalance\": %s, \"confirmed\": [%s]}"
         .formatted(name, phone, debt, confirmed);
+  }
+
+  /** The body with the moment of the values as they are now. */
+  private String edit(String body) {
+    Instant seen =
+        jdbc.queryForObject(
+                "SELECT updated_at FROM customers WHERE id = ?", Timestamp.class, customer)
+            .toInstant();
+    return body.replaceFirst("\\{", "{\"updatedAt\": \"" + seen + "\", ");
   }
 
   private ResultActions add(long customerId, String debt) throws Exception {
