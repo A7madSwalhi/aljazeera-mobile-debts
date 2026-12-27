@@ -3,8 +3,11 @@ import { formatMoment } from './shop-date.ts'
 export type BackupStatus = {
   /** Null without any good copy. */
   lastSuccessAt: string | null
-  /** LAST_FAILED: the last attempt, or its file is damaged. TOO_OLD: two days without a good one. */
-  problem: 'LAST_FAILED' | 'TOO_OLD' | null
+  /**
+   * LAST_FAILED: the last attempt, or its file is damaged. TOO_OLD: two days without a good one.
+   * NOT_COPIED: two days without a copy on the USB disk or folder outside the computer.
+   */
+  problem: 'LAST_FAILED' | 'TOO_OLD' | 'NOT_COPIED' | null
   /** With LAST_FAILED, in Arabic. */
   reason: string | null
 }
@@ -44,6 +47,8 @@ export function describeProblem({ problem, reason, lastSuccessAt }: BackupStatus
       return lastSuccessAt
         ? `مر يومان أو أكثر دون نسخة احتياطية ناجحة. ${last}`
         : 'لا توجد نسخة احتياطية ناجحة بعد.'
+    case 'NOT_COPIED':
+      return 'مر يومان أو أكثر دون نسخ البيانات خارج جهاز المحل. تأكد أن الفلاشة موصولة به.'
     default:
       return ''
   }

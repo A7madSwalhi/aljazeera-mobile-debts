@@ -52,6 +52,14 @@ it('tells an ADMIN on any page what is wrong, and where to look', async () => {
   expect(screen.getByRole('link')).toHaveAttribute('href', '/settings')
 })
 
+it('says when the copies no longer leave the computer', async () => {
+  status = { ...status, problem: 'NOT_COPIED', reason: null }
+  await open('ADMIN')
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'مر يومان أو أكثر دون نسخ البيانات خارج جهاز المحل. تأكد أن الفلاشة موصولة به.',
+  )
+})
+
 it('goes away with the next page once a copy succeeded', async () => {
   status = { ...status, problem: 'TOO_OLD', reason: null }
   const router = await open('ADMIN')

@@ -24,7 +24,11 @@ name=$(grep -E '^debts-[0-9]{8}-[0-9]{4}-[0-9a-f]{8}\.zip$' <<< "$names" | sort 
 sum=$(app sha256sum "/data/backups/$name" | cut -d' ' -f1) && [ -n "$sum" ] || fail "لا يمكن قراءة $name"
 same() { [ -f "$1" ] && [ "$(sha256sum < "$1" | cut -d' ' -f1)" = "$sum" ]; }
 
+# النظام يحذّر ADMIN إذا مر يومان دون هذه العلامة
+mark() { app touch /data/backups/last-copy || fail "نُسخت $name، لكن النظام لم يسجل ذلك"; }
+
 if same "$folder/$name"; then
+  mark
   echo "موجودة وسليمة: $name"
   exit 0
 fi
@@ -35,4 +39,5 @@ app cat "/data/backups/$name" > "$part" || fail "لم تكتمل. هل الفل�
 sync "$part" 2>/dev/null || sync || fail "لم تُحفظ على الفلاشة: $name"
 same "$part" || fail "الملف المنسوخ لا يطابق الأصل: $name"
 mv -f "$part" "$folder/$name"
+mark
 say "✓ نُسخت $name"
