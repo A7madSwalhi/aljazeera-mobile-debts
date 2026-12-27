@@ -563,6 +563,16 @@ test('TC-37 the log, the users, the settings and the password', async ({
   await page.goto('/settings')
   await look('copies of every kind', table(page, 'النسخ الاحتياطية'))
 
+  // Google is never asked here: every state of its card comes from the test
+  for (const [name, state] of driveStates) {
+    await page.route('**/api/google-drive', (route) =>
+      route.fulfill({ json: { ...noDrive, ...state } }),
+    )
+    await page.goto('/settings')
+    await look(`Google Drive: ${name}`, page.getByRole('region', { name: 'Google Drive' }))
+    await page.unroute('**/api/google-drive')
+  }
+
   await page.goto('/settings')
   await look('the names of the brands', field(page, LONG_BRAND))
   const saveNames = button(page, 'حفظ أسماء الشركات')
@@ -592,6 +602,44 @@ test('TC-37 the log, the users, the settings and the password', async ({
   await page.goto('/password')
   await look('the password', button(page, 'حفظ كلمة السر'))
 })
+
+const noDrive = {
+  state: 'NONE',
+  account: null,
+  connectedAt: null,
+  uploadedAt: null,
+  uploadedBackupAt: null,
+  uploading: false,
+  problem: null,
+  failure: null,
+  code: null,
+  password: null,
+}
+const drive = {
+  state: 'CONNECTED',
+  account: 'a.very.long.name.of.the.shop.and.its.owner@example.com',
+  connectedAt: '2026-12-20T20:00:00Z',
+  uploadedAt: '2026-12-26T20:01:00Z',
+}
+const driveStates: [string, object][] = [
+  [
+    'the code',
+    {
+      state: 'CODE',
+      code: {
+        userCode: 'GQVQ-JKEC',
+        address: 'https://www.google.com/device',
+        expiresAt: '2026-12-26T21:00:00Z',
+      },
+    },
+  ],
+  ['the password', { state: 'PASSWORD', password: 'k7mw-p3xd-9hta-re4n-x2fb' }],
+  ['the password was already shown', { state: 'PASSWORD' }],
+  ['connected', drive],
+  ['no internet', { ...drive, failure: LONG_REASON }],
+  ['ended', { ...drive, problem: 'DRIVE_ENDED' }],
+  ['full', { ...drive, problem: 'DRIVE_FULL' }],
+]
 
 const copies = {
   status: { lastSuccessAt: '2026-12-25T20:00:00Z', problem: 'LAST_FAILED', reason: LONG_REASON },
