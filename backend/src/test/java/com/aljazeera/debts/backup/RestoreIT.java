@@ -316,7 +316,7 @@ class RestoreIT {
     }
     Files.createSymbolicLink(folder().resolve("link.zip"), folder().resolve(good));
     rewrite(good, "format.zip", text -> text.replace("\"format\" : 1", "\"format\" : 2"));
-    rewrite(good, "schema.zip", text -> text.replace("\"6\"", "\"5.1\""));
+    rewrite(good, "schema.zip", text -> text.replace("\"6\"", "\"6.1\""));
     rewrite(good, "words.zip", text -> text.replace("\"6\"", "\"x\""));
     rewrite(good, "nothing.zip", _ -> "null");
 
