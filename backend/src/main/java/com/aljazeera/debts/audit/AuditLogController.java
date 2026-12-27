@@ -62,7 +62,7 @@ class AuditLogController {
 
   /**
    * A section that was closed to a CUSTOM user stays closed here, or the log would show its names
-   * and amounts. ADMIN and VIEWER see everything.
+   * and amounts. A VIEWER sees everything except the Google account of the owner.
    */
   private static Set<AuditEntityType> visibleTo(CurrentUser reader) {
     Set<AuditEntityType> types = EnumSet.allOf(AuditEntityType.class);
@@ -77,7 +77,9 @@ class AuditLogController {
       case INVOICE, INVOICE_DRAFT -> Permission.INVOICES_VIEW;
       case PAYMENT -> Permission.PAYMENTS_VIEW;
       // No choice of the owner closes these, and the design shows them to a VIEWER
-      case USER, SETTINGS, BACKUP, GOOGLE_DRIVE -> Permission.AUDIT_LOGS_VIEW;
+      case USER, SETTINGS, BACKUP -> Permission.AUDIT_LOGS_VIEW;
+      // Its lines name the Google account of the owner
+      case GOOGLE_DRIVE -> Permission.ADMIN;
     };
   }
 }

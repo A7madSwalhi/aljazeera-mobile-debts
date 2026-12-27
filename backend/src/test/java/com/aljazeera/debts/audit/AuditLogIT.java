@@ -514,16 +514,17 @@ class AuditLogIT {
       log("CREATE", type.name(), null, null, "{\"name\": \"قسم مغلق\"}");
     }
     List<String> all = Stream.of(AuditEntityType.values()).map(Enum::name).sorted().toList();
-    assertThat(typesSeenBy(Role.VIEWER)).isEqualTo(all);
+    assertThat(typesSeenBy(Role.ADMIN)).isEqualTo(all);
+    assertThat(typesSeenBy(Role.VIEWER))
+        .isEqualTo(all.stream().filter(type -> !type.equals("GOOGLE_DRIVE")).toList());
     assertThat(typesSeenBy(Role.CUSTOM, "AUDIT_LOGS:view"))
-        .containsExactly("BACKUP", "GOOGLE_DRIVE", "SETTINGS", "USER");
+        .containsExactly("BACKUP", "SETTINGS", "USER");
     assertThat(typesSeenBy(Role.CUSTOM, "AUDIT_LOGS:view", "PRODUCTS:view"))
-        .containsExactly(
-            "BACKUP", "BRAND", "CATEGORY", "GOOGLE_DRIVE", "PRODUCT", "SETTINGS", "USER");
+        .containsExactly("BACKUP", "BRAND", "CATEGORY", "PRODUCT", "SETTINGS", "USER");
     assertThat(typesSeenBy(Role.CUSTOM, "AUDIT_LOGS:view", "CUSTOMERS:view", "PAYMENTS:view"))
-        .containsExactly("BACKUP", "CUSTOMER", "GOOGLE_DRIVE", "PAYMENT", "SETTINGS", "USER");
+        .containsExactly("BACKUP", "CUSTOMER", "PAYMENT", "SETTINGS", "USER");
     assertThat(typesSeenBy(Role.CUSTOM, "AUDIT_LOGS:view", "INVOICES:view"))
-        .containsExactly("BACKUP", "GOOGLE_DRIVE", "INVOICE", "INVOICE_DRAFT", "SETTINGS", "USER");
+        .containsExactly("BACKUP", "INVOICE", "INVOICE_DRAFT", "SETTINGS", "USER");
   }
 
   @Test
