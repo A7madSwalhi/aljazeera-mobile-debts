@@ -328,14 +328,20 @@ function InvoiceNumber({ id, invoiceNo, type, link }: InvoiceNumberProps) {
   const text: ReactNode = (
     <>
       <span className="font-semibold tabular-nums">{invoiceNo}</span>
-      {isOldDebt && <span className="text-sm text-muted">دين قديم</span>}
+      {isOldDebt && (
+        <>
+          {' '}
+          <span className="text-sm text-muted">دين قديم</span>
+        </>
+      )}
     </>
   )
   const layout = 'inline-flex flex-wrap items-center gap-x-2'
   return link ? (
     <Link
       to={`/invoices/${id}`}
-      aria-label={`${isOldDebt ? 'دين قديم' : 'فاتورة'} ${invoiceNo}`}
+      // In the order of the text, so that who speaks what they see also opens it
+      aria-label={isOldDebt ? `${invoiceNo} دين قديم` : `فاتورة ${invoiceNo}`}
       className={`${layout} min-h-11 min-w-11`}
     >
       {text}

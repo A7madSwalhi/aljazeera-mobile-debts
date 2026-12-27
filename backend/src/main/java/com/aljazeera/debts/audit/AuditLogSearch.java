@@ -41,6 +41,7 @@ class AuditLogSearch {
           "fullName",
           "username",
           "customerName",
+          "searchNames",
           "invoiceNo",
           "receiptNo",
           "replacementNo",
@@ -59,6 +60,7 @@ class AuditLogSearch {
       SELECT 'CUSTOMER' AS type, id FROM customers WHERE %1$s
       UNION ALL SELECT 'PRODUCT', id FROM products WHERE %2$s
       UNION ALL SELECT 'CATEGORY', id FROM categories WHERE %2$s
+      UNION ALL SELECT 'BRAND', id FROM brand_names WHERE %9$s
       UNION ALL SELECT 'CATEGORY', entity_id FROM audit_logs
         WHERE entity_type = 'CATEGORY' AND action = 'DELETE' AND %3$s
       UNION ALL SELECT 'USER', id FROM users WHERE %1$s OR %4$s
@@ -78,7 +80,8 @@ class AuditLogSearch {
               // As the receipt is shown and printed
               contains("'R-' || receipt_no"),
               contains("new_values ->> 'customerName'"),
-              contains("old_values ->> 'customerName'"));
+              contains("old_values ->> 'customerName'"),
+              contains("brand"));
 
   private static final String MATCHES =
       """
@@ -106,7 +109,7 @@ class AuditLogSearch {
       SELECT a.id, a.created_at, a.action, a.entity_type, a.entity_id, a.old_values, a.new_values,
              a.user_id, actor.full_name AS actor_name,
              coalesce(i.invoice_no, p.receipt_no) AS number,
-             coalesce(c.full_name, product.name, category.name, u.full_name, deleted.name,
+             coalesce(c.full_name, product.name, category.name, brand.brand, u.full_name, deleted.name,
                CASE WHEN a.entity_type = 'INVOICE_DRAFT' THEN
                  coalesce(a.new_values ->> 'customerName', a.old_values ->> 'customerName',
                    draft.name) END) AS name,
@@ -120,6 +123,7 @@ class AuditLogSearch {
                        ELSE coalesce(i.customer_id, p.customer_id) END
       LEFT JOIN products product ON a.entity_type = 'PRODUCT' AND product.id = a.entity_id
       LEFT JOIN categories category ON a.entity_type = 'CATEGORY' AND category.id = a.entity_id
+      LEFT JOIN brand_names brand ON a.entity_type = 'BRAND' AND brand.id = a.entity_id
       LEFT JOIN users u ON a.entity_type = 'USER' AND u.id = a.entity_id
       LEFT JOIN LATERAL (
         SELECT d.old_values ->> 'name' AS name FROM audit_logs d

@@ -489,7 +489,7 @@ it('shows a known field of an unexpected kind', () => {
 it('has a name for every action of the server', () => {
   // As in AuditAction.java
   const actions = `CREATE UPDATE DEACTIVATE ACTIVATE DELETE VOID CORRECT LOGIN LOGIN_FAILED LOCK
-    PASSWORD_CHANGE RESTORE`
+    PASSWORD_CHANGE RESTORE CONNECT DISCONNECT`
   expect(Object.keys(auditActions).sort()).toEqual(actions.split(/\s+/).sort())
 })
 
@@ -537,4 +537,15 @@ it('shows only the changed part of a first payment', () => {
     newValues: { firstPayment: { amount: '70' } },
   })
   expect(words).toEqual(['الدفعة الأولى: 60 > 70'])
+})
+
+it('describes the names of a brand', () => {
+  const names: Partly = {
+    entityType: 'BRAND',
+    subject: { name: 'Samsung' },
+    oldValues: { searchNames: null },
+    newValues: { searchNames: 'سامسونج، جالكسي' },
+  }
+  expect(subject(names)).toBe('أسماء شركة: Samsung')
+  expect(lines(names)).toEqual(['أسماء البحث: لا أسماء > سامسونج، جالكسي'])
 })

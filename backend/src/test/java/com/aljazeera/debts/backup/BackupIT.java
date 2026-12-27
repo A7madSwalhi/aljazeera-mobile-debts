@@ -30,6 +30,7 @@ import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -205,11 +206,11 @@ class BackupIT {
       Map<String, String> after = tables(restored.jdbc);
       assertThat(after)
           .isEqualTo(before)
-          .containsKeys("customers", "invoices", "invoice_drafts", "audit_logs");
+          .containsKeys("customers", "invoices", "invoice_drafts", "brand_names", "audit_logs");
       assertThat(debts(restored.jdbc)).isEqualTo(debts(jdbc)).containsExactly("190.000");
       Manifest manifest = BackupArchive.verify(file);
       assertThat(manifest.totalDebt()).isEqualTo("190.000");
-      assertThat(manifest.schemaVersion()).isEqualTo("4");
+      assertThat(manifest.schemaVersion()).isEqualTo("5");
       assertThat(manifest.missingImages()).isEmpty();
       for (Map.Entry<String, Long> table : manifest.rows().entrySet()) {
         assertThat(count(restored.jdbc, table.getKey()))
@@ -567,6 +568,23 @@ class BackupIT {
     create();
     CLOCK.now = NOW.plus(Duration.ofDays(2)).minusSeconds(1);
     problem(NOW, null, null);
+    CLOCK.now = NOW.plus(Duration.ofDays(2));
+    problem(NOW, "TOO_OLD", null);
+  }
+
+  @Test
+  void twoDaysWithoutACopyOutsideTheComputerIsAProblem() throws Exception {
+    create();
+    problem(NOW, null, null);
+
+    Path mark = folder().resolve("last-copy");
+    Files.createFile(mark);
+    Files.setLastModifiedTime(mark, FileTime.from(NOW.minus(Duration.ofDays(2)).plusSeconds(1)));
+    problem(NOW, null, null);
+    CLOCK.now = NOW.plusSeconds(1);
+    problem(NOW, "NOT_COPIED", null);
+
+    // Without a good copy there is nothing to carry out, and that is the first thing to say
     CLOCK.now = NOW.plus(Duration.ofDays(2));
     problem(NOW, "TOO_OLD", null);
   }

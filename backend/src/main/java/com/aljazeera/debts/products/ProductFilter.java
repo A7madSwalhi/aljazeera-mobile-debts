@@ -6,6 +6,7 @@ import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.data.jpa.domain.Specification;
@@ -13,7 +14,8 @@ import org.springframework.data.jpa.domain.Specification;
 /**
  * Which products a search finds.
  *
- * @param q words as typed, each a part of the name, brand or barcode. Empty means all the products
+ * @param q words as typed, each a part of the name, brand or barcode, or the start of a word in the
+ *     {@link BrandNames} of the brand. Empty means all the products
  * @param categoryId null for every category
  * @param brand exactly, or empty for every brand
  * @param barcode exactly as it is saved, for a scanner. Empty means every product
@@ -34,7 +36,10 @@ record ProductFilter(String q, Long categoryId, String brand, String barcode, Bo
       Expression<String> text = searchedText(product, builder);
       for (String word : words.split(" ", MAX_WORDS)) {
         // Not LIKE, so that % and _ mean themselves
-        conditions.add(builder.greaterThan(builder.locate(text, word), 0));
+        conditions.add(
+            builder.or(
+                builder.greaterThan(builder.locate(text, word), 0),
+                builder.lower(product.get("brand")).in(brandsCalled(word, query, builder))));
       }
     }
     if (categoryId != null) {
@@ -52,6 +57,17 @@ record ProductFilter(String q, Long categoryId, String brand, String barcode, Bo
     return builder.and(conditions.toArray(Predicate[]::new));
   }
 
+  /** Only the start of a word in the names, or "مي" would find "ريدمي" and "ريلمي" too. */
+  private static Subquery<String> brandsCalled(
+      String word, CriteriaQuery<?> query, CriteriaBuilder builder) {
+    Subquery<String> brands = query.subquery(String.class);
+    Root<BrandNames> brand = brands.from(BrandNames.class);
+    Expression<String> names = searchable(builder.concat(" ", brand.get("names")), builder);
+    return brands
+        .select(builder.lower(brand.get("brand")))
+        .where(builder.greaterThan(builder.locate(names, " " + word), 0));
+  }
+
   /**
    * Changed as {@link TypedText#toSearchText} changes the words. No word has a space, so none
    * matches across fields.
@@ -62,6 +78,10 @@ record ProductFilter(String q, Long categoryId, String brand, String barcode, Bo
       Expression<String> value = builder.coalesce(product.<String>get(optional), "");
       text = builder.concat(builder.concat(text, " "), value);
     }
+    return searchable(text, builder);
+  }
+
+  private static Expression<String> searchable(Expression<String> text, CriteriaBuilder builder) {
     return builder.lower(
         builder.function(
             "translate",

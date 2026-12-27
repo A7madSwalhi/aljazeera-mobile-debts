@@ -57,6 +57,8 @@ export const auditActions: Record<
   LOCK: { name: 'قفل الحساب', tone: 'danger' },
   PASSWORD_CHANGE: { name: 'تغيير كلمة السر', tone: 'ink' },
   RESTORE: { name: 'استعادة نسخة', tone: 'warn' },
+  CONNECT: { name: 'ربط', tone: 'ok' },
+  DISCONNECT: { name: 'فصل', tone: 'warn' },
 }
 
 const accountActions = ['LOGIN', 'LOGIN_FAILED', 'LOCK', 'PASSWORD_CHANGE']
@@ -86,6 +88,8 @@ export function subjectOf({ action, entityType, entityId, subject }: AuditEntry)
       return `زبون: ${called}`
     case 'PRODUCT':
       return `سلعة: ${called}`
+    case 'BRAND':
+      return `أسماء شركة: ${called}`
     case 'CATEGORY':
       return `تصنيف: ${called}`
     case 'USER':
@@ -96,6 +100,8 @@ export function subjectOf({ action, entityType, entityId, subject }: AuditEntry)
       return 'إعدادات المحل'
     case 'BACKUP':
       return 'نسخة احتياطية'
+    case 'GOOGLE_DRIVE':
+      return 'النسخ إلى Google Drive'
     default:
       return `${entityType}: ${called}`
   }
@@ -156,6 +162,7 @@ const isEmpty = (value: unknown) =>
 const emptyWords = (name: string) => emptyNames[name] ?? EMPTY
 const emptyNames: Record<string, string | undefined> = {
   image: 'دون صورة',
+  searchNames: 'لا أسماء',
   // Only a CUSTOM user has a list
   permissions: 'حسب الدور',
   // A voided invoice or payment does not count any more
@@ -308,6 +315,8 @@ const fields: Record<string, Field> = {
   card: text('بطاقات شحن'),
   brand: text('الشركة'),
   barcode: text('الباركود'),
+  // Other names of a brand, for the search
+  searchNames: text('أسماء البحث'),
   defaultPrice: text('السعر'),
   faceValue: text('قيمة الرصيد'),
   // The name of the file says nothing to people
@@ -360,6 +369,8 @@ const fields: Record<string, Field> = {
   kind: { label: 'نوع النسخة', words: oneOf(backupKinds) },
   backupCreatedAt: text('تاريخ النسخة'),
   previousFileName: text('ملف البيانات السابقة'),
+  // The connection to Google Drive
+  googleAccount: text('حساب Google'),
 }
 
 /** Not one of the names every object has, such as constructor. */

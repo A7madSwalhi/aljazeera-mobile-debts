@@ -38,7 +38,7 @@ class MigrationIT {
             "SELECT version || ' ' || success FROM flyway_schema_history ORDER BY installed_rank",
             String.class);
 
-    assertThat(applied).containsExactly("1 true", "2 true", "3 true", "4 true");
+    assertThat(applied).containsExactly("1 true", "2 true", "3 true", "4 true", "5 true");
   }
 
   @Test

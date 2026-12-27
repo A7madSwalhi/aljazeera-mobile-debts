@@ -288,7 +288,7 @@ it('shows the invoices, with the old debts apart from their number', async () =>
     'href',
     '/invoices/36',
   )
-  expect(screen.getByRole('link', { name: 'دين قديم 1012' })).toHaveAttribute(
+  expect(screen.getByRole('link', { name: '1012 دين قديم' })).toHaveAttribute(
     'href',
     '/invoices/12',
   )
@@ -316,7 +316,7 @@ it('shows a payment once with all its invoices', async () => {
   expect(await cells(/R-2094/)).toEqual([
     'R-2094',
     '25/12/2026',
-    '1012دين قديم1036',
+    '1012 دين قديم1036',
     'نقدًا',
     '70.000',
   ])
@@ -649,7 +649,7 @@ it('has names without links for who may not see customers', async () => {
 
 it('has invoice numbers without links for who may not open them', async () => {
   open('?report=collection', custom('REPORTS:view', 'PAYMENTS:view'))
-  expect((await cells(/R-2094/))[2]).toBe('1012دين قديم1036')
+  expect((await cells(/R-2094/))[2]).toBe('1012 دين قديم1036')
   expect(screen.queryByRole('link')).not.toBeInTheDocument()
 })
 

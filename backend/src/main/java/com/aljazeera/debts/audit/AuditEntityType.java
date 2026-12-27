@@ -5,6 +5,8 @@ public enum AuditEntityType {
   CUSTOMER,
   CATEGORY,
   PRODUCT,
+  /** The names that find the products of a brand. Its row is in brand_names. */
+  BRAND,
   /** Also an opening balance: its type field is OPENING_BALANCE. */
   INVOICE,
   /** An invoice that is not finished. Only its user and an ADMIN read these lines (BR-26). */
@@ -13,5 +15,7 @@ public enum AuditEntityType {
   /** Also logins and passwords. */
   USER,
   SETTINGS,
-  BACKUP
+  BACKUP,
+  /** The connection of the backups to a Google account. It has no row, and so no number. */
+  GOOGLE_DRIVE
 }

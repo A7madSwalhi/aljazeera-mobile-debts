@@ -4,7 +4,7 @@
 
 - **الخادم**: صنف JUnit ثم اسم الدالة، في `backend/src/test/java`. يعمل على كل PR.
 - **الواجهة**: ملف في `frontend/src`. يعمل على كل PR.
-- **E2E**: ملف في `frontend/e2e`، واسم الاختبار يبدأ برقم الحالة. يعمل على PR إلى `master`، بعرض 1280 و360.
+- **E2E**: ملف في `frontend/e2e`، واسم الاختبار يبدأ برقم الحالة. يعمل على PR إلى `master`، بعرض 1280 و360، و`screens.spec.ts` بكل المقاسات.
 
 | الرقم | الاختبار الأساسي | E2E |
 | --- | --- | --- |
@@ -51,6 +51,9 @@
 | TC-45 | `ResetAdminIT.theTemporaryPasswordOpensALockedAccount` و`ResetAdminIT.anotherAccountIsRefused` | |
 | TC-46 | `InvoiceSearchIT.theOrderIsTheNumberThenTheAmountThenTheRest` | |
 | TC-47 | `InvoiceSearchIT.aPhoneFindsNothingForAReaderWhoMayNotSeeCustomers` | |
+| TC-54 | `BrandNamesIT.aBrandOfANewProductAppearsByItselfAndItsNameWorksAtOnce` | `brand-names.spec.ts` |
+| TC-55 | `GoogleDriveIT.eachAutomaticBackupIsUploadedOnceAndRestoresTheSameFile` و`EncryptedBackupTest` | |
+| TC-56 | `GoogleDriveIT.anInterruptedUploadGoesOnAndEndsWithOneGoodCopy` و`GoogleDriveIT.aFullAccountAndAnEndedPermissionAreSaidAtOnce` و`GoogleDriveIT.aSlowUploadHoldsNothing` | |
 
 ## TC-17: سجل كل عملية
 
@@ -86,3 +89,5 @@
 | BACKUP | نسخة ناجحة | `BackupIT.theListShowsTheNewestFirst` |
 | BACKUP | حذف نسخة قديمة | `BackupIT.onlyOldCopiesOfOursAreDeletedAndOnlyAfterANewGoodOne` |
 | BACKUP | استعادة | `RestoreIT.allTheDataComesBackAndTheWayBackWorksToo` |
+| GOOGLE_DRIVE | ربط | `GoogleDriveIT.theConnectionIsCompleteOnlyAfterThePasswordIsSaved` |
+| GOOGLE_DRIVE | فصل | `GoogleDriveIT.disconnectingForgetsTheKeysAndLeavesTheCopies` |

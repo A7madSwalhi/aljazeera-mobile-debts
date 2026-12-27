@@ -54,11 +54,13 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 - تصحيح فاتورة يكتب سطرين. `CORRECT` على القديمة، وفيه ما تغيّر من حقول الفاتورة وبنودها قبل وبعد، و`replacementId` و`replacementNo` و`reason`. ثم `CREATE` على البديلة كأي فاتورة، ومعه `replacesId` و`replacesNo`.
 - إلغاء دفعة `VOID` وفيه `status` من `ACTIVE` إلى `VOIDED`، و`amount` من قيمتها إلى `null`، و`reason`.
 - تصحيح دفعة يكتب سطرين مثل الفاتورة: `CORRECT` على القديمة وفيه `amount` و`allocations` قبل وبعد، و`replacementId` و`replacementNo` و`reason`، و`CREATE` على البديلة ومعه `replacesId` و`replacesNo`. إذا كانت البديلة محصورة بفواتير القديمة، ومنها فاتورة الدفعة الأولى، فهي في `chosenInvoices`.
+- أسماء الشركة `UPDATE` على `BRAND`، وفيه `searchNames` فقط قبل وبعد، و`null` يعني دون أسماء. أول أسماء لشركة `UPDATE` أيضًا. يراها من يملك مشاهدة السلع.
 - `LOGIN` و`LOGIN_FAILED` دون قيم. المحاولة أثناء القفل أو لمستخدم موقوف تُسجل `LOGIN_FAILED` أيضًا.
 - تعديل مستخدم يُسجل `UPDATE` وفيه `username` و`fullName` و`role` و`permissions`، والمتغير منها فقط. كلمة السر المؤقتة تُسجل وحدها `PASSWORD_CHANGE`، ويظهر أن ADMIN عيّنها لأن من قام بالعملية ليس صاحب الحساب.
 - تعديل الإعدادات `UPDATE` على الصف 1، وفيه المتغير فقط من `shopName` و`shopPhone` و`shopAddress` و`lateDays` و`backupTime` و`backupKeep`.
 - نسخة احتياطية ناجحة `CREATE` وفيه `fileName` و`kind`، وحذف نسخة قديمة `DELETE` بالحقلين نفسيهما ودون مستخدم. النسخة الفاشلة في جدول `backups` فقط، والتنزيل لا يُسجل.
 - استعادة نسخة `RESTORE` دون مستخدم، وفيه `fileName` و`backupCreatedAt` و`previousFileName`، وهو ملف البيانات التي استُبدلت. يكتبه `RestoreService` بـ SQL مباشرة في القاعدة المستعادة قبل أن تصبح الحالية، لأن `AuditService` يكتب في الحالية فقط.
+- ربط Google Drive `CONNECT` على `GOOGLE_DRIVE` وفيه `googleAccount`، ومنه تجديد الربط. الفصل `DISCONNECT` والحساب في القيم القديمة. دون `entity_id`، لأن الربط ليس صفًا في القاعدة. لا يُكتب الإذن ولا كلمة سر التشفير، ولا يُسجل رمز لم يكتمل ربطه. هذه الأسطر يراها ADMIN فقط، لأن فيها بريد صاحب المحل. قرار صاحب المشروع في 27/12/2026.
 - المحاولة الخامسة تُسجل `LOGIN_FAILED` ثم `LOCK` مع `lockedUntil`.
 - كلمة السر الحالية الخاطئة في صفحة تغييرها لا تُسجل وحدها، لأنها ليست دخولًا. إذا قفلت الحساب يُسجل `LOCK` فقط، فقد يظهر القفل وقبله أقل من خمس `LOGIN_FAILED`.
 - الدخول باسم غير موجود يُسجل دون الاسم المكتوب ودون `entity_id`، لأن البعض يكتب كلمة سره في خانة الاسم بالخطأ.
@@ -67,8 +69,8 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 
 | القيمة | المعنى | تُستخدم مع |
 | --- | --- | --- |
-| CREATE | إضافة | كل الأنواع عدا SETTINGS |
-| UPDATE | تعديل، ومنه السعر والصورة والدور والصلاحيات | CUSTOMER, CATEGORY, PRODUCT, INVOICE_DRAFT, USER, SETTINGS |
+| CREATE | إضافة | كل الأنواع عدا SETTINGS وBRAND وGOOGLE_DRIVE |
+| UPDATE | تعديل، ومنه السعر والصورة والدور والصلاحيات | CUSTOMER, CATEGORY, PRODUCT, BRAND, INVOICE_DRAFT, USER, SETTINGS |
 | DEACTIVATE | إيقاف | CUSTOMER, PRODUCT, USER |
 | ACTIVATE | إعادة تفعيل | CUSTOMER, PRODUCT, USER |
 | DELETE | حذف تصنيف فارغ أو نسخة احتياطية قديمة أو مسودة | CATEGORY, BACKUP, INVOICE_DRAFT |
@@ -79,10 +81,12 @@ public void changePrice(Long actorId, Long productId, BigDecimal newPrice) {
 | LOCK | قفل الحساب | USER |
 | PASSWORD_CHANGE | تغيير كلمة السر أو تعيين كلمة مؤقتة | USER |
 | RESTORE | استعادة نسخة | BACKUP |
+| CONNECT | ربط، أو ربط من جديد | GOOGLE_DRIVE |
+| DISCONNECT | فصل | GOOGLE_DRIVE |
 
 ## الأنواع (`AuditEntityType`)
 
-CUSTOMER وCATEGORY وPRODUCT وINVOICE وINVOICE_DRAFT وPAYMENT وUSER وSETTINGS وBACKUP. الرصيد الافتتاحي نوعه INVOICE، ويميّزه الحقل `type`.
+CUSTOMER وCATEGORY وPRODUCT وBRAND وINVOICE وINVOICE_DRAFT وPAYMENT وUSER وSETTINGS وBACKUP وGOOGLE_DRIVE. الرصيد الافتتاحي نوعه INVOICE، ويميّزه الحقل `type`.
 
 القيم مخزنة كنص في سجل لا يُعدّل، فلا يُغيّر اسم قيمة مستخدمة. قيمة جديدة تُضاف في الـ enum وفي هذا الملف.
 

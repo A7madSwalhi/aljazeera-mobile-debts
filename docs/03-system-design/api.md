@@ -227,6 +227,7 @@
 ```
 
 - `q` كلمات بأي ترتيب، وكل كلمة جزء من الاسم أو الشركة أو الباركود، دون تمييز حالة الأحرف. الأرقام العربية مقبولة، والرمزان `%` و`_` حرفان عاديان.
+- الكلمة تجد أيضًا سلع شركة تبدأ بها كلمة من أسمائها (FR-24): `سامسونج A17` تجد Samsung، و`ايفون` تجد Apple. الأسماء من `GET /api/brand-names`، والمحفوظ منها يعمل فورًا. وسط الاسم لا يطابق، حتى لا تجد `مي` سلع ريدمي وريلمي. شركة دون أسماء تُبحث باسمها كما كُتب.
 - `categoryId` و`brand` (مطابق تمامًا) و`barcode` و`active` اختيارية، وتعمل معًا. الفارغ يعني الكل.
 - `barcode` لقارئ الباركود: يطابق الباركود المحفوظ كاملًا مع تمييز حالة الأحرف، بعد حذف المسافات وتحويل الأرقام العربية كما عند الحفظ. الباركود لا يتكرر، فالنتيجة سلعة واحدة أو لا شيء. جزء من الباركود، أو رقم داخل اسم سلعة أخرى، لا يطابق.
 - `brands` كل الشركات المستخدمة، مهما كان البحث، لقائمة الفلترة.
@@ -520,10 +521,18 @@
 | `GET /api/audit-logs/users` | أسماء المستخدمين لفلتر السجل | AUDIT_LOGS مشاهدة | S-32 |
 | `GET /api/settings` | الإعدادات | ADMIN | S-33 |
 | `PUT /api/settings` | تعديل | ADMIN | S-33 |
+| `GET /api/brand-names` | أسماء البحث لكل شركة | ADMIN | #84 |
+| `PUT /api/brand-names` | تعديلها | ADMIN | #84 |
 | `GET /api/backups` | قائمة النسخ وحالتها | ADMIN | S-37 |
 | `GET /api/backups/status` | الحالة وحدها، للتحذير في كل صفحة | ADMIN | S-37 |
 | `POST /api/backups` | نسخة الآن | ADMIN | S-37 |
 | `GET /api/backups/{id}/file` | تنزيل | ADMIN | S-37 |
+| `GET /api/google-drive` | الربط مع Google Drive وآخر رفع | ADMIN | S-46 |
+| `POST /api/google-drive/connection` | بدء الربط، ويعيد الرمز | ADMIN | S-46 |
+| `POST /api/google-drive/connection/check` | هل وافق صاحب الحساب؟ | ADMIN | S-46 |
+| `POST /api/google-drive/connection/confirm` | حُفظت كلمة السر، ويكتمل الربط | ADMIN | S-46 |
+| `DELETE /api/google-drive/connection` | إلغاء ربط لم يكتمل، أو فصل | ADMIN | S-46 |
+| `POST /api/google-drive/upload` | رفع أحدث نسخة الآن | ADMIN | S-46 |
 
 التقارير الخمسة بالشكل نفسه، والمحتوى والفلاتر في [reports.md](../02-requirements/reports.md):
 
@@ -563,6 +572,19 @@
 - مستخدم CUSTOM لا تصله أسطر قسم لا يملك مشاهدته: الزبائن، والسلع والتصنيفات، والفواتير، والدفعات. باقي الأسطر، ومنها المستخدمون والدخول، تظهر لكل من يملك السجل.
 - `GET /api/audit-logs/users` يعيد `[{ "id", "fullName" }]` لكل المستخدمين، ومنهم الموقوف. قائمة `GET /api/users` تبقى لـ ADMIN.
 
+`GET /api/brand-names` يعيد كل شركة لها سلع، بترتيب أسمائها، ثم الشركات التي بقيت لها أسماء دون سلع:
+
+```json
+[{ "brand": "Samsung", "names": "سامسونج، جالكسي", "version": 1, "used": true }, { "brand": "OnePlus", "names": "", "version": 0, "used": true }]
+```
+
+- `samsung` و`Samsung` شركة واحدة، وتظهر بالكتابة الأكثر استخدامًا في سلعها. شركة جديدة في سلعة تظهر وحدها، و`version` لها 0.
+- شركة لم تعد لها سلع تظهر و`used` فيها `false` ما دامت لها أسماء. لا تُحذف أسماؤها وحدها، وتعمل من جديد إذا عادت الشركة. مسحها يزيلها من القائمة.
+- `PUT` يستقبل `{ "brands": [{ "brand", "names", "version" }] }` للشركات التي تغيّرت فقط، ويحفظها كلها أو لا شيء، ويعيد 200 والقائمة كما حُفظت.
+- `names` نص بين أسمائه فاصلة (`،` أو `,` أو `؛` أو `;`)، والفارغ يمسحها. المكرر حسب قاعدة البحث، مثل `ابل، أبل`، يُحفظ مرة واحدة. الاسم الواحد مسموح لأكثر من شركة، والبحث به يجدها كلها.
+- حتى 10 أسماء لكل شركة، وكل اسم 50 حرفًا. الرفض 422 `VALIDATION_FAILED` مع `errors["brands[0].names"]`، والرقم هو ترتيب الشركة في الطلب.
+- `version` من القائمة التي رآها المستخدم. إذا تغيّرت الأسماء بعدها، أو لم تعد الشركة موجودة، يعود 409 `BRAND_NAMES_CHANGED` ولا يُحفظ شيء. دون `version` يعود 400.
+
 `GET /api/settings` يعيد بيانات المحل ومدة التأخير وإعدادات النسخ:
 
 ```json
@@ -582,6 +604,22 @@
 ```
 
 - `kind`: ‏`AUTO` أو `MANUAL`. `status`: ‏`RUNNING` أو `DONE` أو `FAILED` أو `DAMAGED`، والأخيرة نسخة نجحت ثم نقص ملفها أو اختفى. النسخ الفاشلة تظهر 30 يومًا.
-- `problem`: ‏`null` أو `LAST_FAILED` أو `TOO_OLD`. المعنى في [backup.md](backup.md).
+- `problem`: ‏`null` أو `LAST_FAILED` أو `TOO_OLD` أو `NOT_COPIED` أو `DRIVE_ENDED` أو `DRIVE_FULL` أو `DRIVE_LATE`. واحد فقط في كل رد، والمعنى في [backup.md](backup.md).
 - `POST /api/backups` ينتظر حتى تكتمل النسخة، ويعيد 201 وشكل `GET` نفسه. أثناء نسخة أخرى 409 `BACKUP_RUNNING`. إذا فشلت 500 `BACKUP_FAILED` والسبب في `detail`. لا يحتاج `requestKey`، لأن نسخة زائدة لا تضر.
 - `GET /api/backups/{id}/file` يفحص الملف كاملًا ثم يرسله، مع `Cache-Control: no-store`. رقم غير موجود 404 `BACKUP_NOT_FOUND`، وملف ناقص أو مفقود 409 `BACKUP_DAMAGED`. الواجهة ترسل `HEAD` أولًا لتعرض الخطأ في الصفحة.
+
+كل طلبات `/api/google-drive` تعيد الشكل نفسه:
+
+```json
+{ "state": "CONNECTED", "account": "shop@example.com", "connectedAt": "2026-12-26T20:00:00Z",
+  "uploadedAt": "2026-12-26T20:01:00Z", "uploadedBackupAt": "2026-12-26T20:00:00Z", "uploading": false,
+  "problem": null, "failure": null, "code": null, "password": null }
+```
+
+- `state`: ‏`NONE`، ثم `CODE` ومعها `code` ‏(`userCode` و`address` و`expiresAt`)، ثم `PASSWORD`، ثم `CONNECTED`. الربط الذي لم يكتمل يراه من بدأه فقط، ويضيع مع إعادة تشغيل النظام.
+- `problem` أحد `DRIVE_ENDED` و`DRIVE_FULL` و`DRIVE_LATE`. ‏`failure` سبب فشل آخر رفع بالعربية، ولو كان مبكرًا على التحذير.
+- `connection` يستقبل `clientId` و`clientSecret`، أو `{}` للربط من جديد بالمحفوظين. الخطأ في شكلهما 422 `VALIDATION_FAILED`، ورفض Google لهما 409 `GOOGLE_CLIENT_REFUSED`.
+- `check` يسأل Google مرة واحدة. قبل الموافقة يعيد 200 و`state` تبقى `CODE`. `password` تأتي في هذا الرد وحده وفي أول ربط فقط، ولا تعود في أي رد بعده. الربط من جديد يكتمل هنا بكلمة السر السابقة.
+- الرفض 409: ‏`GOOGLE_REFUSED` (رفض صاحب الحساب أو لم يسمح بالملفات)، و`GOOGLE_CODE_OVER` (انتهى الرمز أو بدأ غيره)، و`GOOGLE_DRIVE_OFF` (الـ Drive API غير مفعلة). إذا لم ترد Google ‏502 `GOOGLE_UNAVAILABLE`، ويمكن إعادة `check` بالرمز نفسه.
+- `upload` يرد عند انتهاء الرفع، أو بعد دقيقة و`uploading` فيها `true` والرفع مستمر. فشل الرفع يعود 200 مع `failure`. دون ربط 409 `GOOGLE_NOT_CONNECTED`، ودون نسخة ناجحة 409 `NO_BACKUP`.
+- لا يعيد أي رد الـ client secret أو إذن Google أو مفتاح التشفير.

@@ -31,7 +31,14 @@ class BackupQueries {
     /** The last attempt failed, or its file is damaged. */
     LAST_FAILED,
     /** No good copy for two days, or none at all. */
-    TOO_OLD
+    TOO_OLD,
+    /** The copies are good, but for two days none reached the folder outside the computer. */
+    NOT_COPIED,
+    /** Google Drive takes no more copies until an ADMIN connects it again. */
+    DRIVE_ENDED,
+    DRIVE_FULL,
+    /** Connected, and for two days nothing was uploaded. */
+    DRIVE_LATE
   }
 
   /**
@@ -54,9 +61,11 @@ class BackupQueries {
 
   private final BackupRepository backups;
   private final BackupFiles files;
+  private final GoogleUploads drive;
   private final Clock clock;
 
-  BackupQueries(BackupRepository backups, BackupFiles files, Clock clock) {
+  BackupQueries(BackupRepository backups, BackupFiles files, GoogleUploads drive, Clock clock) {
+    this.drive = drive;
     this.backups = backups;
     this.files = files;
     this.clock = clock;
@@ -105,7 +114,24 @@ class BackupQueries {
       return new StatusView(lastSuccess, Problem.LAST_FAILED, last.get().error());
     }
     boolean tooOld = lastSuccess == null || !lastSuccess.plus(BackupService.TOO_OLD).isAfter(now);
-    return new StatusView(lastSuccess, tooOld ? Problem.TOO_OLD : null, null);
+    if (tooOld) {
+      return new StatusView(lastSuccess, Problem.TOO_OLD, null);
+    }
+    return new StatusView(lastSuccess, outside(now), null);
+  }
+
+  /**
+   * Whether the good copies also leave the computer. One answer for both ways: while Google Drive
+   * is connected it says how that goes, and a USB disk that stays behind is no danger then.
+   */
+  private Problem outside(Instant now) {
+    if (drive.isUsed()) {
+      return drive.problem(now);
+    }
+    Instant copied = files.lastCopiedOutside();
+    return copied != null && !copied.plus(BackupService.TOO_OLD).isAfter(now)
+        ? Problem.NOT_COPIED
+        : null;
   }
 
   /** The file of a good copy, after reading it whole: what leaves the computer must be usable. */
