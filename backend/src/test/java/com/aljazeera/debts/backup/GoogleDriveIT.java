@@ -55,6 +55,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -71,7 +72,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** FR-25 against a Google on this computer. AccessIT tries the permissions. */
 @SpringBootTest
-@AutoConfigureMockMvc
+// The requests of a failed test would be printed with the secret that they send
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @Import({TestcontainersConfiguration.class, RestoreDatabases.class, RestoreService.class})
 @ExtendWith(OutputCaptureExtension.class)
 class GoogleDriveIT {
@@ -483,6 +485,7 @@ class GoogleDriveIT {
     uploads.startIfDue();
     anUploadStarted();
     uploads.cancel();
+    GOOGLE.forgetUploads();
     Files.writeString(folder().resolve("google-upload.part"), "half");
     GOOGLE.slow = false;
 
@@ -499,6 +502,16 @@ class GoogleDriveIT {
     restarted.stop();
     oneGoodCopy();
     assertThat(inFolder()).noneMatch(file -> file.toString().endsWith(".part"));
+
+    // The stopped one can still arrive. The next upload leaves one of the two
+    Stored copy = GOOGLE.copies().getFirst();
+    GOOGLE.store(copy.name(), copy.type(), copy.properties(), copy.content());
+    CLOCK.now = NOW.plus(Duration.ofDays(1));
+    String next = automatic();
+    due();
+    assertThat(GOOGLE.copies())
+        .extracting(Stored::name)
+        .containsExactlyInAnyOrder(copy.name(), next + ".enc");
   }
 
   /** While Google does not answer, the shop sells, backs up and reads its pages. */

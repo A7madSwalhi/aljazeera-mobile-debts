@@ -20,10 +20,13 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -422,9 +425,18 @@ class GoogleUploads {
             .filter(file -> createdAt(file) != null)
             .sorted(Comparator.comparing(GoogleUploads::createdAt).reversed())
             .toList();
+    // A stopped upload can still arrive after its backup was sent again: one of the two is enough
+    Set<String> names = new HashSet<>();
+    List<RemoteFile> unneeded =
+        new ArrayList<>(
+            newestFirst.stream()
+                .filter(file -> !names.add(file.properties().get(BACKUP)))
+                .toList());
+    List<RemoteFile> single =
+        newestFirst.stream().filter(file -> !unneeded.contains(file)).toList();
+    unneeded.addAll(BackupRetention.unneeded(single, GoogleUploads::createdAt, DAYS_KEPT));
     try {
-      for (RemoteFile file :
-          BackupRetention.unneeded(newestFirst, GoogleUploads::createdAt, DAYS_KEPT)) {
+      for (RemoteFile file : unneeded) {
         google.delete(access.token(), file.id());
       }
     } catch (IOException e) {

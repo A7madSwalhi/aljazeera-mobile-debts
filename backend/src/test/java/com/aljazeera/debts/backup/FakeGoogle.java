@@ -116,6 +116,11 @@ final class FakeGoogle implements AutoCloseable {
     return id;
   }
 
+  /** What was sent until now never becomes a file. */
+  synchronized void forgetUploads() {
+    uploads.clear();
+  }
+
   /** Without the folders. */
   synchronized List<Stored> copies() {
     return files.values().stream().filter(file -> !file.type().equals(FOLDER)).toList();
