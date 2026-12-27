@@ -82,8 +82,8 @@ subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid
 subjectAltName = IP:$address
 EXT
-# The address is only in subjectAltName: a CN that looks like a name breaks the limits of the authority
-openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -subj "/CN=Aljazeera Mobile" \
+# No CN: some programs read it as the name of a site, and the limits of the authority refuse every name
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -subj "/O=Aljazeera Mobile" \
   -keyout "$work/server.key" -out "$work/server.csr" 2>/dev/null \
   && openssl x509 -req -in "$work/server.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -sha256 \
     -days "$server_days" -extfile "$work/server.ext" -out "$work/server.crt" 2>/dev/null \
@@ -102,7 +102,7 @@ mv "$work/server.pem" "$dir/server.pem"
 
 show
 if $new_authority; then
-  echo "شهادة المحل جديدة. ثبّت ca.crt على كل موبايل وجهاز."
+  echo "شهادة المحل جديدة. ثبّت ملفها على كل موبايل وجهاز."
 else
   echo "شهادة المحل لم تتغير. لا تحتاج الموبايلات شيئًا."
 fi

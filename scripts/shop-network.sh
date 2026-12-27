@@ -42,8 +42,8 @@ fi
 port=$(get LAN_PORT)
 address="$1:${port:-8443}"
 # الشهادة الجديدة تُستخدم خلال ثوانٍ دون إعادة تشغيل
-for _ in $(seq 20); do
-  if docker compose exec -T app sh -c "echo | openssl s_client -connect $address -CAfile /data/https/ca.crt \
+for _ in $(seq 10); do
+  if docker compose exec -T app sh -c "echo | timeout 3 openssl s_client -connect $address -CAfile /data/https/ca.crt \
       -verify_ip $1 -verify_return_error" > /dev/null 2>&1; then
     echo "✓ العنوان على كل جهاز في الشبكة: https://$address"
     echo "الملف الذي يُثبّت على كل موبايل: $file"

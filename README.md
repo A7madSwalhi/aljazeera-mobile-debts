@@ -18,8 +18,8 @@
 | [4. تصميم الواجهة](docs/04-ui-design/README.md) | مكتملة | 17 شاشة بثلاثة أحجام، والهوية، ونماذج PDF |
 | [5. التنفيذ](docs/05-implementation/README.md) | جارية | 43 story على 8 sprints |
 | [6. الاختبار](docs/06-testing/README.md) | مسودة | 38 حالة اختبار، والحالات الحدّية للنقاش |
-| [7. النشر](docs/07-deployment/README.md) | جاهزة محليًا | Docker على جهازك، والـ [pipeline](docs/07-deployment/pipeline.md) |
-| [8. الصيانة](docs/08-maintenance/README.md) | مسودة | النسخ والتحديث والتحسينات |
+| [7. النشر](docs/07-deployment/README.md) | جاهزة، ولم تُجرّب على جهاز المحل | [تثبيت المحل](docs/07-deployment/shop-installation.md)، وDocker على جهازك، والـ [pipeline](docs/07-deployment/pipeline.md) |
+| [8. الصيانة](docs/08-maintenance/README.md) | مسودة | [النسخة الاحتياطية واستيرادها](docs/08-maintenance/backup-and-import.md)، والتحديث والتحسينات |
 
 ## الملفات
 
@@ -36,6 +36,7 @@
 | `.github/workflows/` | الفحوص والاختبارات والـ Docker image وإغلاق الـ story |
 | `Dockerfile`، `compose.yaml` | بناء التطبيق وتشغيله |
 | `scripts/deploy-local.sh` | النشر على جهازك مع نسخة احتياطية ورجوع |
+| `scripts/update-shop.sh`، `shop-network.sh`، `copy-backup.sh`، `import-backup.sh` | أوامر [جهاز المحل](docs/07-deployment/shop-installation.md): التحديث، والشبكة، والنسخة على فلاشة، والاستيراد |
 | `.claude/commands/` | الأوامر `/story` و`/bug` |
 
 ## البداية
