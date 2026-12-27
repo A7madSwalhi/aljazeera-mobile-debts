@@ -45,12 +45,12 @@ public interface CustomerRepository extends BaseRepository<Customer, Long> {
           select new com.aljazeera.debts.customers.CustomerView(
             c.id, c.fullName, c.phone, c.address, c.active,
             count(b.invoiceId) filter (where b.type = SALE),
-            coalesce(sum(b.remaining), 0))
+            coalesce(sum(b.remaining), 0), c.updatedAt)
           from Customer c left join InvoiceBalance b on b.customerId = c.id
           """
               + MATCHES
               + """
-              group by c.id, c.fullName, c.phone, c.address, c.active
+              group by c.id, c.fullName, c.phone, c.address, c.active, c.updatedAt
               order by coalesce(sum(b.remaining), 0) desc, c.fullName, c.id
               """,
       countQuery = "select count(c) from Customer c " + MATCHES)

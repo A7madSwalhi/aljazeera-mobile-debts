@@ -49,6 +49,10 @@ public class Product {
   @Column(name = "created_at", nullable = false, updatable = false)
   private Instant createdAt;
 
+  /** Of the fields of {@link #edit} only. The status and the photo have their own requests. */
+  @Column(name = "updated_at", nullable = false)
+  private Instant updatedAt;
+
   /** For JPA. */
   protected Product() {}
 
@@ -67,6 +71,7 @@ public class Product {
     this.faceValue = faceValue;
     this.defaultPrice = defaultPrice;
     this.createdAt = createdAt;
+    this.updatedAt = createdAt;
   }
 
   void edit(
@@ -75,13 +80,15 @@ public class Product {
       String brand,
       String barcode,
       BigDecimal faceValue,
-      BigDecimal defaultPrice) {
+      BigDecimal defaultPrice,
+      Instant updatedAt) {
     this.category = category;
     this.name = name;
     this.brand = brand;
     this.barcode = barcode;
     this.faceValue = faceValue;
     this.defaultPrice = defaultPrice;
+    this.updatedAt = updatedAt;
   }
 
   void setActive(boolean active) {
@@ -131,5 +138,9 @@ public class Product {
 
   public Instant getCreatedAt() {
     return createdAt;
+  }
+
+  public Instant getUpdatedAt() {
+    return updatedAt;
   }
 }

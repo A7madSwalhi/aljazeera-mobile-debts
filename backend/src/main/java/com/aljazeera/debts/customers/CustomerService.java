@@ -9,6 +9,7 @@ import com.aljazeera.debts.common.ApiException;
 import com.aljazeera.debts.common.ConfirmationRequiredException;
 import com.aljazeera.debts.common.FieldErrors;
 import com.aljazeera.debts.common.PageView;
+import com.aljazeera.debts.common.SeenValues;
 import com.aljazeera.debts.common.TypedText;
 import com.aljazeera.debts.common.Warning;
 import com.aljazeera.debts.customers.PayingCustomer.OpenInvoice;
@@ -19,6 +20,7 @@ import com.aljazeera.debts.invoices.OpeningBalanceService;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -42,6 +44,9 @@ class CustomerService {
    * @param isNew false when an earlier request with the same key saved it
    */
   record Saved(Long id, boolean isNew) {}
+
+  /** Of an edit that was refused, with the moment that lets the next one through. */
+  private record Current(String fullName, String phone, String address, Instant updatedAt) {}
 
   private final CustomerRepository customers;
   private final InvoiceBalanceRepository balances;
@@ -144,22 +149,41 @@ class CustomerService {
   /** The debt is the same already. A customer who was edited since then counts as another one. */
   private static Long sameOrRefuse(Invoice earlier, CustomerRequest request) {
     Customer saved = earlier.getCustomer();
-    if (saved.getFullName().equals(request.fullName())
-        && saved.getPhone().equals(request.phone())
-        && Objects.equals(saved.getAddress(), request.address())) {
+    if (isSaved(request, saved)) {
       return saved.getId();
     }
     throw OpeningBalanceService.usedKey(earlier);
   }
 
+  private static boolean isSaved(CustomerRequest request, Customer customer) {
+    return customer.getFullName().equals(request.fullName())
+        && customer.getPhone().equals(request.phone())
+        && Objects.equals(customer.getAddress(), request.address());
+  }
+
   @Transactional
   void update(Long actorId, Long id, CustomerRequest request) {
+    SeenValues.require(request.updatedAt());
     CustomerRequest checked = check(request, null);
     Customer customer = lock(id);
+    // First, so that a retry after a lost answer succeeds
+    if (isSaved(checked, customer)) {
+      return;
+    }
+    SeenValues.refuseIfChanged(
+        request.updatedAt(),
+        customer.getUpdatedAt(),
+        "CUSTOMER_CHANGED",
+        "عدّل مستخدم آخر بيانات هذا الزبون بعد أن فتحتها، ولم يُحفظ تعديلك.",
+        new Current(
+            customer.getFullName(),
+            customer.getPhone(),
+            customer.getAddress(),
+            customer.getUpdatedAt()));
     customers.lockTable();
     warnOfDuplicatePhone(checked, id);
     AuditValues before = describe(customer);
-    customer.edit(checked.fullName(), checked.phone(), checked.address());
+    customer.edit(checked.fullName(), checked.phone(), checked.address(), clock.instant());
     record(actorId, AuditAction.UPDATE, customer, before, describe(customer));
   }
 
@@ -223,7 +247,12 @@ class CustomerService {
     }
     errors.throwIfAny();
     return new CustomerRequest(
-        fullName, phone, address.isEmpty() ? null : address, request.confirmed(), oldDebt);
+        fullName,
+        phone,
+        address.isEmpty() ? null : address,
+        request.confirmed(),
+        oldDebt,
+        request.updatedAt());
   }
 
   /** A family may share a phone, so this is a question and not a refusal. */

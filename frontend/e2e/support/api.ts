@@ -85,7 +85,12 @@ export class Api {
 
   async setPrice({ id, name }: Product, defaultPrice: string) {
     const { id: categoryId } = await this.ordinaryCategory()
-    await this.change(`/api/products/${id}`, { name, categoryId, defaultPrice }, 'PUT')
+    const list = await this.get<{ items: { id: number; updatedAt: string }[] }>(
+      `/api/products?q=${encodeURIComponent(name)}`,
+    )
+    // As the form does: the moment of the values that were read
+    const { updatedAt } = list.items.find((product) => product.id === id)!
+    await this.change(`/api/products/${id}`, { name, categoryId, defaultPrice, updatedAt }, 'PUT')
   }
 
   /** One piece, today or on an earlier day, with nothing paid. */
