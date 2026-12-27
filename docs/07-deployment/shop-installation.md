@@ -102,7 +102,7 @@ bash scripts/shop-network.sh 192.168.1.50
 
 ## 5. النسخة على الفلاشة
 
-جهّزها في يوم التثبيت نفسه: [نسخة كل يوم على فلاشة](../08-maintenance/backup-and-import.md#نسخة-كل-يوم-على-فلاشة).
+جهّزها في يوم التثبيت نفسه: [نسخة كل يوم على فلاشة](../08-maintenance/backup-and-import.md#نسخة-كل-يوم-على-فلاشة)، أو [النسخ إلى Google Drive](../08-maintenance/google-drive.md).
 
 ## الشهادة
 

@@ -527,6 +527,12 @@
 | `GET /api/backups/status` | الحالة وحدها، للتحذير في كل صفحة | ADMIN | S-37 |
 | `POST /api/backups` | نسخة الآن | ADMIN | S-37 |
 | `GET /api/backups/{id}/file` | تنزيل | ADMIN | S-37 |
+| `GET /api/google-drive` | الربط مع Google Drive وآخر رفع | ADMIN | S-46 |
+| `POST /api/google-drive/connection` | بدء الربط، ويعيد الرمز | ADMIN | S-46 |
+| `POST /api/google-drive/connection/check` | هل وافق صاحب الحساب؟ | ADMIN | S-46 |
+| `POST /api/google-drive/connection/confirm` | حُفظت كلمة السر، ويكتمل الربط | ADMIN | S-46 |
+| `DELETE /api/google-drive/connection` | إلغاء ربط لم يكتمل، أو فصل | ADMIN | S-46 |
+| `POST /api/google-drive/upload` | رفع أحدث نسخة الآن | ADMIN | S-46 |
 
 التقارير الخمسة بالشكل نفسه، والمحتوى والفلاتر في [reports.md](../02-requirements/reports.md):
 
@@ -598,6 +604,22 @@
 ```
 
 - `kind`: ‏`AUTO` أو `MANUAL`. `status`: ‏`RUNNING` أو `DONE` أو `FAILED` أو `DAMAGED`، والأخيرة نسخة نجحت ثم نقص ملفها أو اختفى. النسخ الفاشلة تظهر 30 يومًا.
-- `problem`: ‏`null` أو `LAST_FAILED` أو `TOO_OLD` أو `NOT_COPIED`. المعنى في [backup.md](backup.md).
+- `problem`: ‏`null` أو `LAST_FAILED` أو `TOO_OLD` أو `NOT_COPIED` أو `DRIVE_ENDED` أو `DRIVE_FULL` أو `DRIVE_LATE`. واحد فقط في كل رد، والمعنى في [backup.md](backup.md).
 - `POST /api/backups` ينتظر حتى تكتمل النسخة، ويعيد 201 وشكل `GET` نفسه. أثناء نسخة أخرى 409 `BACKUP_RUNNING`. إذا فشلت 500 `BACKUP_FAILED` والسبب في `detail`. لا يحتاج `requestKey`، لأن نسخة زائدة لا تضر.
 - `GET /api/backups/{id}/file` يفحص الملف كاملًا ثم يرسله، مع `Cache-Control: no-store`. رقم غير موجود 404 `BACKUP_NOT_FOUND`، وملف ناقص أو مفقود 409 `BACKUP_DAMAGED`. الواجهة ترسل `HEAD` أولًا لتعرض الخطأ في الصفحة.
+
+كل طلبات `/api/google-drive` تعيد الشكل نفسه:
+
+```json
+{ "state": "CONNECTED", "account": "shop@example.com", "connectedAt": "2026-12-26T20:00:00Z",
+  "uploadedAt": "2026-12-26T20:01:00Z", "uploadedBackupAt": "2026-12-26T20:00:00Z", "uploading": false,
+  "problem": null, "failure": null, "code": null, "password": null }
+```
+
+- `state`: ‏`NONE`، ثم `CODE` ومعها `code` ‏(`userCode` و`address` و`expiresAt`)، ثم `PASSWORD`، ثم `CONNECTED`. الربط الذي لم يكتمل يراه من بدأه فقط، ويضيع مع إعادة تشغيل النظام.
+- `problem` أحد `DRIVE_ENDED` و`DRIVE_FULL` و`DRIVE_LATE`. ‏`failure` سبب فشل آخر رفع بالعربية، ولو كان مبكرًا على التحذير.
+- `connection` يستقبل `clientId` و`clientSecret`، أو `{}` للربط من جديد بالمحفوظين. الخطأ في شكلهما 422 `VALIDATION_FAILED`، ورفض Google لهما 409 `GOOGLE_CLIENT_REFUSED`.
+- `check` يسأل Google مرة واحدة. قبل الموافقة يعيد 200 و`state` تبقى `CODE`. `password` تأتي في هذا الرد وحده وفي أول ربط فقط، ولا تعود في أي رد بعده. الربط من جديد يكتمل هنا بكلمة السر السابقة.
+- الرفض 409: ‏`GOOGLE_REFUSED` (رفض صاحب الحساب أو لم يسمح بالملفات)، و`GOOGLE_CODE_OVER` (انتهى الرمز أو بدأ غيره)، و`GOOGLE_DRIVE_OFF` (الـ Drive API غير مفعلة). إذا لم ترد Google ‏502 `GOOGLE_UNAVAILABLE`، ويمكن إعادة `check` بالرمز نفسه.
+- `upload` يرد عند انتهاء الرفع، أو بعد دقيقة و`uploading` فيها `true` والرفع مستمر. فشل الرفع يعود 200 مع `failure`. دون ربط 409 `GOOGLE_NOT_CONNECTED`، ودون نسخة ناجحة 409 `NO_BACKUP`.
+- لا يعيد أي رد الـ client secret أو إذن Google أو مفتاح التشفير.

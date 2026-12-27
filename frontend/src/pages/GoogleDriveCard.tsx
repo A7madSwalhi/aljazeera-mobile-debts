@@ -182,6 +182,12 @@ function ClientForm({
   )
 }
 
+/** As people type it. */
+function shortAddress(address: string) {
+  const { host, pathname } = new URL(address)
+  return host + pathname
+}
+
 function CodeStep({ run, busy, code }: StepProps & { code: NonNullable<GoogleDrive['code']> }) {
   const [waiting, setWaiting] = useState(false)
   return (
@@ -196,7 +202,7 @@ function CodeStep({ run, busy, code }: StepProps & { code: NonNullable<GoogleDri
             dir="ltr"
             className="inline-flex min-h-11 items-center break-all"
           >
-            {code.address.replace('https://', '')}
+            {shortAddress(code.address)}
           </a>
         </li>
         <li>
