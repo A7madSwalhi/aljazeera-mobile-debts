@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -18,6 +18,7 @@ const phone: Product = {
   defaultPrice: '889.000',
   active: true,
   image: 'one.jpg',
+  updatedAt: '2026-12-27T08:00:00.123456Z',
 }
 const card: Product = {
   id: 7,
@@ -30,6 +31,7 @@ const card: Product = {
   defaultPrice: '8.520',
   active: false,
   image: null,
+  updatedAt: '2026-12-26T08:00:00Z',
 }
 const admin: CurrentUser = {
   id: 1,
@@ -61,6 +63,16 @@ let asked: string[]
 let total: number
 let categories: Category[]
 const scrollIntoView = vi.fn()
+const SAVED_AT = '2026-12-27T10:00:00Z'
+/** As the server: the number and the moment after a save, and nothing after another change. */
+function savedAnswer(path: string) {
+  if (path === '/api/products')
+    return Response.json({ id: 251, updatedAt: SAVED_AT }, { status: 201 })
+  const [, id] = /^\/api\/products\/(\d+)$/.exec(path) ?? []
+  return id
+    ? Response.json({ id: Number(id), updatedAt: SAVED_AT })
+    : new Response(null, { status: 204 })
+}
 
 beforeEach(() => {
   sent = []
@@ -68,14 +80,17 @@ beforeEach(() => {
   total = 2
   // The name of a category says nothing about its cards
   categories = [
-    { id: 1, name: 'أجهزة خلوية', card: false, productCount: 1 },
-    { id: 2, name: 'ألعاب', card: true, productCount: 1 },
-    { id: 3, name: 'بطاقات ذاكرة', card: false, productCount: 0 },
+    { id: 1, name: 'أجهزة خلوية', card: false, productCount: 1, updatedAt: '2026-12-27T08:00:00Z' },
+    { id: 2, name: 'ألعاب', card: true, productCount: 1, updatedAt: '2026-12-27T08:00:00Z' },
+    {
+      id: 3,
+      name: 'بطاقات ذاكرة',
+      card: false,
+      productCount: 0,
+      updatedAt: '2026-12-27T08:00:00Z',
+    },
   ]
-  changeAnswer = (path) =>
-    path === '/api/products'
-      ? Response.json({ id: 251 }, { status: 201 })
-      : new Response(null, { status: 204 })
+  changeAnswer = savedAnswer
   vi.stubGlobal('URL', PreviewUrl)
   Element.prototype.scrollIntoView = scrollIntoView
   vi.stubGlobal('fetch', fetchMock)
@@ -266,10 +281,57 @@ it('edits a price and stays at the same place of the list', async () => {
         barcode: '6251',
         faceValue: '6.500',
         defaultPrice: '9',
+        updatedAt: card.updatedAt,
       },
     },
   ])
   await waitFor(() => expect(asked.slice(-2)).toEqual(['||Zain||1', '||Zain||1']))
+})
+
+it('keeps a refused price, shows what is saved now, and then saves on purpose', async () => {
+  const CHANGED = 'عدّل مستخدم آخر هذه السلعة بعد أن فتحتها، ولم يُحفظ تعديلك.'
+  const current = { ...card, defaultPrice: '8.750', barcode: null, updatedAt: SAVED_AT }
+  changeAnswer = (path) =>
+    (sent.at(-1)!.body as Product).updatedAt === SAVED_AT
+      ? savedAnswer(path)
+      : Response.json(
+          { code: 'PRODUCT_CHANGED', detail: CHANGED, data: { current } },
+          { status: 409 },
+        )
+  await open()
+  await edit(card.name)
+  await userEvent.clear(field('سعر البيع (د.أ)'))
+  await userEvent.type(field('سعر البيع (د.أ)'), '٩')
+  await save()
+  const message = await screen.findByText(CHANGED)
+  expect(message.closest('[tabindex]')).toHaveFocus()
+  expect(field('سعر البيع (د.أ)')).toHaveValue('9')
+  const lines = within(message.closest('[role=alert]')!).getAllByRole('listitem')
+  expect(lines.map((line) => line.textContent)).toEqual([
+    'سعر البيع: المحفوظ الآن 8.750، وفي نموذجك 9.000',
+    'الباركود: المحفوظ الآن فارغ، وفي نموذجك 6251',
+  ])
+  fireEvent.click(button('حفظ ما في النموذج'), { detail: 2 })
+  await act(async () => {})
+  expect(sent).toHaveLength(1)
+
+  await click('حفظ ما في النموذج')
+  expect(await screen.findByText(`حُفظ تعديل ${card.name}`)).toBeInTheDocument()
+  expect(sent[1].body).toMatchObject({ defaultPrice: '9', updatedAt: SAVED_AT })
+})
+
+it('takes the saved price instead of the typed one', async () => {
+  const current = { ...card, defaultPrice: '8.750', updatedAt: SAVED_AT }
+  changeAnswer = () =>
+    Response.json({ code: 'PRODUCT_CHANGED', detail: 'تغيّرت', data: { current } }, { status: 409 })
+  await open()
+  await edit(card.name)
+  await userEvent.clear(field('سعر البيع (د.أ)'))
+  await userEvent.type(field('سعر البيع (د.أ)'), '1')
+  await save()
+  await screen.findByText('تغيّرت')
+  await click('أخذ البيانات المحفوظة')
+  expect(field('سعر البيع (د.أ)')).toHaveValue('8.750')
 })
 
 // TC-36: by the option of the category, whatever its name
@@ -400,13 +462,13 @@ it('saves and stops once for two clicks', async () => {
   await click(`إيقاف ${phone.name}`)
   await click(`إيقاف ${phone.name}`)
   await waitFor(() => expect(sent).toHaveLength(1))
-  answer(new Response(null, { status: 204 }))
+  answer(Response.json({ id: 7, updatedAt: SAVED_AT }))
   await screen.findByText(`أُوقفت ${phone.name}`)
   await edit(card.name)
   await save()
   await save()
   await waitFor(() => expect(sent).toHaveLength(2))
-  answer(new Response(null, { status: 204 }))
+  answer(Response.json({ id: 7, updatedAt: SAVED_AT }))
   await screen.findByText(`حُفظ تعديل ${card.name}`)
   expect(sent).toHaveLength(2)
 })

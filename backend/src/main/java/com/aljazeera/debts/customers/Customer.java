@@ -37,6 +37,10 @@ public class Customer {
   @Column(name = "created_at", nullable = false, updatable = false)
   private Instant createdAt;
 
+  /** Of the fields of {@link #edit} only. The status has its own request. */
+  @Column(name = "updated_at", nullable = false)
+  private Instant updatedAt;
+
   /** For JPA. */
   protected Customer() {}
 
@@ -46,13 +50,15 @@ public class Customer {
     this.address = address;
     this.notes = notes;
     this.createdAt = createdAt;
+    this.updatedAt = createdAt;
   }
 
   /** The notes have no field in the form yet, so an edit keeps them. */
-  void edit(String fullName, String phone, String address) {
+  void edit(String fullName, String phone, String address, Instant updatedAt) {
     this.fullName = fullName;
     this.phone = phone;
     this.address = address;
+    this.updatedAt = updatedAt;
   }
 
   void setActive(boolean active) {
@@ -85,5 +91,9 @@ public class Customer {
 
   public Instant getCreatedAt() {
     return createdAt;
+  }
+
+  public Instant getUpdatedAt() {
+    return updatedAt;
   }
 }

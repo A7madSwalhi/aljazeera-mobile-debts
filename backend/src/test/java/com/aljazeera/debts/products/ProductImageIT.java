@@ -29,6 +29,8 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -186,12 +188,19 @@ class ProductImageIT {
 
   @Test
   void theOtherChangesKeepThePhoto() throws Exception {
+    Instant seen =
+        jdbc.queryForObject(
+                "SELECT updated_at FROM products WHERE id = ?", Timestamp.class, product)
+            .toInstant();
     save(PHOTO);
     String name = imagePath();
     long category =
         jdbc.queryForObject("SELECT category_id FROM products WHERE id = ?", Long.class, product);
+    // As it was before the photo, which is not an edit of the product (#145)
     products.update(
-        actor.id(), product, new ProductRequest("سلعة مصورة", category, null, null, null, "6"));
+        actor.id(),
+        product,
+        new ProductRequest("سلعة مصورة", category, null, null, null, "6", seen));
     products.changeStatus(actor.id(), product, false);
     assertThat(imagePath()).isEqualTo(name);
     show("").andExpect(status().isOk());

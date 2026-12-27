@@ -149,6 +149,33 @@ test('TC-37 the debtors, the menu and the messages of the layout', async ({ page
   await look('a warning about the backups', problem(page, 'فشلت آخر نسخة احتياطية'))
   await page.unroute('**/api/backups/status')
 
+  await page.route('**/api/checks', (route) =>
+    route.fulfill({
+      json: {
+        books: {
+          checkedAt: '2026-12-27T06:00:00Z',
+          failed: false,
+          differences: [
+            {
+              kind: 'PAYMENT_ALLOCATIONS',
+              count: 12,
+              first: [{ id: 8, number: 1003, customerId: 5, customerName: 'محمد العلي' }],
+            },
+          ],
+        },
+        // An hour before the clock of the browser
+        clock: {
+          now: new Date(Date.now() - 3_600_000).toISOString(),
+          lastOperationAt: new Date().toISOString(),
+          behind: true,
+        },
+      },
+    }),
+  )
+  await page.goto('/')
+  await look('a warning about the amounts and the clock', page.getByText('R-1003'))
+  await page.unroute('**/api/checks')
+
   await page.goto('/no-such-page')
   await look('no such page', heading(page, 'الصفحة غير موجودة'))
 

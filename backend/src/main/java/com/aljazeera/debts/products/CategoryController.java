@@ -3,6 +3,7 @@ package com.aljazeera.debts.products;
 import com.aljazeera.debts.auth.Access;
 import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.auth.Permission;
+import java.time.Instant;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -57,5 +58,8 @@ class CategoryController {
     categories.delete(actor.id(), id);
   }
 
-  record CategoryView(Long id, String name, boolean card, long productCount) {}
+  /**
+   * @param updatedAt sent back with an edit, to notice one that was saved since
+   */
+  record CategoryView(Long id, String name, boolean card, long productCount, Instant updatedAt) {}
 }

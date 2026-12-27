@@ -121,6 +121,11 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockImplementation(async (input, init) => {
     const path = String(input)
+    if (path === '/api/checks')
+      return Response.json({
+        books: { checkedAt: '2026-12-27T06:00:00Z', failed: false, differences: [] },
+        clock: { now: new Date().toISOString(), lastOperationAt: null, behind: false },
+      })
     if (path === '/api/auth/csrf') return Response.json({ headerName: 'X-CSRF-TOKEN', token: 't' })
     if (path === '/api/invoices/36/void') {
       reasons.push(JSON.parse(String(init?.body)))

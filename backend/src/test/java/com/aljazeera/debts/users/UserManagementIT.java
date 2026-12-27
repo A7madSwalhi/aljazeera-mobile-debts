@@ -13,11 +13,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.aljazeera.debts.TestcontainersConfiguration;
+import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -97,7 +100,7 @@ class UserManagementIT {
     mvc.perform(get("/api/users").cookie(owner))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[?(@.id == %d)].role".formatted(ownerId)).value("ADMIN"))
-        .andExpect(jsonPath(sara, contains(aMapWithSize(6))))
+        .andExpect(jsonPath(sara, contains(aMapWithSize(7))))
         .andExpect(jsonPath(sara + ".username").value("sara"))
         .andExpect(jsonPath(sara + ".fullName").value("sara"))
         .andExpect(jsonPath(sara + ".role").value("CUSTOM"))
@@ -309,7 +312,7 @@ class UserManagementIT {
       throws Exception {
     return stops
         ? send(post("/api/users/{id}/status", id), actor, "{\"active\": false}")
-        : send(put("/api/users/{id}", id), actor, body(username, username, "", "VIEWER", ""));
+        : update(id, actor, body(username, username, "", "VIEWER", ""), seen(id));
   }
 
   // ---- update
@@ -426,6 +429,97 @@ class UserManagementIT {
         .andExpect(jsonPath("$.errors.password").value("كلمة السر 10 أحرف على الأقل"));
   }
 
+  // ---- two admins on the same account (#151)
+
+  @Test
+  void ofTwoEditsAtOnceTheSecondErasesNothing() throws Exception {
+    long id = seller("sara");
+    String seen = seen(id);
+
+    List<Integer> answers =
+        together(
+            List.of(
+                () -> code(update(id, body("سارة", "sara", "", "CUSTOM", SELLER), seen)),
+                () ->
+                    code(
+                        update(id, body("sara", "sara", "", "CUSTOM", "\"REPORTS:view\""), seen))));
+
+    assertThat(answers).containsExactlyInAnyOrder(204, 409);
+    boolean firstWon = answers.getFirst() == 204;
+    assertThat(user(id).getFullName()).isEqualTo(firstWon ? "سارة" : "sara");
+    me(signIn("sara", PASSWORD))
+        .andExpect(jsonPath("$.permissions.length()").value(firstWon ? 2 : 1));
+    assertThat(logs(id)).hasSize(1);
+  }
+
+  /** The other ADMIN only corrects the name, from a form that still has the old rights. */
+  @Test
+  void aRemovedPermissionDoesNotComeBackFromAnOldForm() throws Exception {
+    long id = seller("sara");
+    String list =
+        mvc.perform(get("/api/users").cookie(owner)).andReturn().getResponse().getContentAsString();
+    String seen =
+        JsonPath.<List<String>>read(list, "$[?(@.id == %d)].updatedAt".formatted(id)).getFirst();
+    update(id, body("sara", "sara", "", "CUSTOM", "\"CUSTOMERS:view\""), seen)
+        .andExpect(status().isNoContent());
+    Cookie sara = signIn("sara", PASSWORD);
+    String mine = body("سارة", "sara", TEMPORARY, "CUSTOM", SELLER);
+
+    update(id, mine, seen)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("USER_CHANGED"))
+        .andExpect(jsonPath("$.data.current").value(aMapWithSize(5)))
+        .andExpect(jsonPath("$.data.current.fullName").value("sara"))
+        .andExpect(jsonPath("$.data.current.username").value("sara"))
+        .andExpect(jsonPath("$.data.current.role").value("CUSTOM"))
+        .andExpect(jsonPath("$.data.current.permissions", contains("CUSTOMERS:view")))
+        .andExpect(jsonPath("$.data.current.updatedAt").value(seen(id)));
+    // Nor the password, and the session goes on
+    me(sara)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.mustChangePassword").value(false))
+        .andExpect(jsonPath("$.permissions", contains("CUSTOMERS:view")));
+    assertThat(logs(id)).hasSize(1);
+
+    // On purpose, after seeing the present values
+    update(id, mine).andExpect(status().isNoContent());
+    me(signIn("sara", TEMPORARY)).andExpect(jsonPath("$.permissions.length()").value(2));
+  }
+
+  /** The answer to the first was lost. */
+  @Test
+  void theSameEditAgainSucceedsAndIsLoggedOnce() throws Exception {
+    long id = seller("sara");
+    String seen = seen(id);
+    for (int i = 0; i < 2; i++) {
+      update(id, body("سارة", "sara", "", "VIEWER", ""), seen).andExpect(status().isNoContent());
+    }
+    assertThat(logs(id)).hasSize(1);
+  }
+
+  /** None of them changes what the form sends back. */
+  @Test
+  void aLoginAPasswordAndTheStatusAreNotAnEdit() throws Exception {
+    long id = seller("sara");
+    String seen = seen(id);
+    signIn("sara", PASSWORD);
+    update(id, body("sara", "sara", TEMPORARY, "CUSTOM", SELLER)).andExpect(status().isNoContent());
+    setActive(id, false).andExpect(status().isNoContent());
+
+    update(id, body("سارة", "sara", "", "CUSTOM", SELLER), seen).andExpect(status().isNoContent());
+    assertThat(user(id).getFullName()).isEqualTo("سارة");
+    assertThat(user(id).isActive()).isFalse();
+  }
+
+  @Test
+  void anEditWithoutWhatTheAdminSawIsMalformed() throws Exception {
+    long id = seller("sara");
+    update(id, body("سارة", "sara", "", "VIEWER", ""), null)
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    assertThat(user(id).getRole()).isEqualTo(Role.CUSTOM);
+  }
+
   // ---- status
 
   @Test
@@ -523,7 +617,7 @@ class UserManagementIT {
 
   @Test
   void theRequestDoesNotPrintThePassword() {
-    assertThat(new UserRequest("سارة", "sara", TEMPORARY, Role.VIEWER, null))
+    assertThat(new UserRequest("سارة", "sara", TEMPORARY, Role.VIEWER, null, null))
         .hasToString("UserRequest[username=sara]");
   }
 
@@ -590,7 +684,22 @@ class UserManagementIT {
   }
 
   private ResultActions update(long id, String body) throws Exception {
-    return send(put("/api/users/{id}", id), owner, body);
+    return update(id, body, seen(id));
+  }
+
+  private ResultActions update(long id, String body, String seen) throws Exception {
+    return update(id, owner, body, seen);
+  }
+
+  private ResultActions update(long id, Cookie actor, String body, String seen) throws Exception {
+    Map<String, Object> edit = new HashMap<>(JsonPath.<Map<String, Object>>read(body, "$"));
+    edit.put("updatedAt", seen);
+    return send(put("/api/users/{id}", id), actor, new JsonMapper().writeValueAsString(edit));
+  }
+
+  /** The moment in the row, which the list gives to the form. */
+  private String seen(long id) {
+    return users.findById(id).map(User::getUpdatedAt).orElse(Instant.EPOCH).toString();
   }
 
   private ResultActions setActive(long id, boolean active) throws Exception {

@@ -14,6 +14,7 @@ const khaled: Customer = {
   active: true,
   invoiceCount: 1,
   remaining: '320.000',
+  updatedAt: '2026-12-27T08:00:00.123456Z',
 }
 const omar: Customer = {
   id: 7,
@@ -23,6 +24,7 @@ const omar: Customer = {
   active: false,
   invoiceCount: 0,
   remaining: '0.000',
+  updatedAt: '2026-12-26T08:00:00Z',
 }
 const hiba: Customer = { ...omar, id: 6, fullName: 'هبة ناصر', active: true }
 const admin: CurrentUser = {
@@ -195,9 +197,77 @@ it('edits a customer', async () => {
     {
       method: 'PUT',
       path: '/api/customers/1',
-      body: { fullName: 'خالد النمر', phone: '0790000103', address: null, confirmed: [] },
+      body: {
+        fullName: 'خالد النمر',
+        phone: '0790000103',
+        address: null,
+        confirmed: [],
+        updatedAt: khaled.updatedAt,
+      },
     },
   ])
+})
+
+const CHANGED = 'عدّل مستخدم آخر بيانات هذا الزبون بعد أن فتحتها، ولم يُحفظ تعديلك.'
+/** Someone else moved him to another address. Every edit from an older moment is refused. */
+function changedByOthers() {
+  const current = {
+    fullName: khaled.fullName,
+    phone: khaled.phone,
+    address: 'صويلح',
+    updatedAt: '2026-12-27T09:00:00Z',
+  }
+  changeAnswer = () =>
+    (sent.at(-1)!.body as Customer).updatedAt === current.updatedAt
+      ? savedAnswer()
+      : Response.json(
+          { code: 'CUSTOMER_CHANGED', detail: CHANGED, data: { current } },
+          { status: 409 },
+        )
+}
+
+it('keeps a refused edit, shows what is saved now, and then saves on purpose', async () => {
+  changedByOthers()
+  await open()
+  await click('تعديل خالد النمر')
+  await userEvent.clear(field('رقم الهاتف'))
+  await userEvent.type(field('رقم الهاتف'), '0780000999')
+  await save()
+  const message = await screen.findByText(CHANGED)
+  expect(message.closest('[tabindex]')).toHaveFocus()
+  expect(field('رقم الهاتف')).toHaveValue('0780000999')
+  const lines = within(message.closest('[role=alert]')!).getAllByRole('listitem')
+  expect(lines.map((line) => line.textContent)).toEqual([
+    'رقم الهاتف: المحفوظ الآن 079 000 0103، وفي نموذجك 078 000 0999',
+    'العنوان: المحفوظ الآن صويلح، وفي نموذجك ماركا',
+  ])
+  // Neither Enter on the message nor the rest of a double click saves it unread
+  await userEvent.keyboard('{Enter}')
+  fireEvent.click(button('حفظ ما في النموذج'), { detail: 2 })
+  await act(async () => {})
+  expect(sent).toHaveLength(1)
+
+  await click('حفظ ما في النموذج')
+  expect(await screen.findByText('حُفظ تعديل خالد النمر')).toBeInTheDocument()
+  expect(sent[1].body).toMatchObject({
+    phone: '0780000999',
+    address: 'ماركا',
+    updatedAt: '2026-12-27T09:00:00Z',
+  })
+})
+
+it('takes the saved values instead of the typed ones', async () => {
+  changedByOthers()
+  await open()
+  await click('تعديل خالد النمر')
+  await userEvent.type(field('اسم الزبون'), ' الكبير')
+  await save()
+  await screen.findByText(CHANGED)
+  await click('أخذ البيانات المحفوظة')
+  expect(field('اسم الزبون')).toHaveValue('خالد النمر')
+  expect(field('اسم الزبون')).toHaveFocus()
+  expect(field('العنوان (اختياري)')).toHaveValue('صويلح')
+  expect(screen.getByText('ما في نموذجك يطابق المحفوظ الآن.')).toBeInTheDocument()
 })
 
 it('asks before it saves a repeated phone', async () => {

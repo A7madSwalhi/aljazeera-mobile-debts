@@ -20,10 +20,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.aljazeera.debts.TestcontainersConfiguration;
 import com.aljazeera.debts.auth.CurrentUser;
 import com.aljazeera.debts.users.Role;
+import com.jayway.jsonpath.JsonPath;
 import jakarta.persistence.EntityManagerFactory;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -69,6 +71,7 @@ class ProductIT {
 
   @Autowired private MockMvc mvc;
   @Autowired private ProductRepository products;
+  @Autowired private CategoryRepository categories;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private TransactionTemplate tx;
   @Autowired private EntityManagerFactory entityManagerFactory;
@@ -117,7 +120,7 @@ class ProductIT {
 
     search("categoryId", "" + cards)
         .andExpect(jsonPath("$.total").value(1))
-        .andExpect(jsonPath("$.items[0]").value(aMapWithSize(10)))
+        .andExpect(jsonPath("$.items[0]").value(aMapWithSize(11)))
         .andExpect(jsonPath("$.items[0].id").value(card))
         .andExpect(jsonPath("$.items[0].name").value("بطاقة ٥"))
         .andExpect(jsonPath("$.items[0].categoryId").value(cards))
@@ -390,7 +393,7 @@ class ProductIT {
   void aNewProductIsSavedAndLogged() throws Exception {
     create(request("  شاحن   سريع ", chargers, " Anker ", "٦٢٥١ ٠٠١", null, "٩٫٥"))
         .andExpect(status().isCreated())
-        .andExpect(jsonPath("$").value(aMapWithSize(1)))
+        .andExpect(jsonPath("$").value(aMapWithSize(2)))
         .andExpect(jsonPath("$.id").value(idOf("شاحن سريع")));
 
     long id = idOf("شاحن سريع");
@@ -428,7 +431,7 @@ class ProductIT {
 
   @Test
   void allTheMistakesAreShownTogether() throws Exception {
-    ProductRequest empty = new ProductRequest(null, null, null, null, null, null);
+    ProductRequest empty = new ProductRequest(null, null, null, null, null, null, null);
     refused(
         create(empty),
         Map.of(
@@ -559,8 +562,7 @@ class ProductIT {
     List<Map<String, Object>> before = invoiceRows(invoice);
     assertThat(before).hasSize(1);
 
-    update(id, request("شاحن جديد", cards, "Zain", "99", "5", "40"))
-        .andExpect(status().isNoContent());
+    update(id, request("شاحن جديد", cards, "Zain", "99", "5", "40")).andExpect(status().isOk());
     changeStatus(id, false).andExpect(status().isNoContent());
 
     assertThat(row(id)).isEqualTo("شاحن جديد|" + cards + "|Zain|99|5.000|40.000|false");
@@ -582,18 +584,95 @@ class ProductIT {
   void aNewPriceIsLoggedAloneAndOnce() throws Exception {
     long id = insert(chargers, "شاحن", "Anker", "6251", null, "25", true);
     ProductRequest request = request("شاحن", chargers, "Anker", "6251", null, "24.5");
-    update(id, request).andExpect(status().isNoContent()).andExpect(content().string(""));
+    update(id, request).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id));
     // A second click
-    update(id, request).andExpect(status().isNoContent());
+    update(id, request).andExpect(status().isOk());
     assertThat(logs(id))
         .containsExactly("UPDATE {\"defaultPrice\": \"25.000\"} {\"defaultPrice\": \"24.500\"}");
+  }
+
+  /** #145: both opened the same product. */
+  @Test
+  void ofTwoEditsAtOnceTheSecondErasesNothing() throws Exception {
+    long id = insert(chargers, "شاحن", null, null, null, "5", true);
+    String seen = seen(id);
+    assertThat(
+            together(
+                products::lockTable,
+                List.of(
+                    () -> code(update(id, request("شاحن", chargers, null, null, null, "6"), seen)),
+                    () ->
+                        code(
+                            update(
+                                id, request("شاحن", chargers, "Anker", null, null, "5"), seen)))))
+        .containsExactlyInAnyOrder(200, 409);
+    assertThat(row(id))
+        .isIn(
+            "شاحن|" + chargers + "|null|null|null|6.000|true",
+            "شاحن|" + chargers + "|Anker|null|null|5.000|true");
+    assertThat(logs(id)).hasSize(1);
+  }
+
+  @Test
+  void aRefusedEditShowsThePresentValuesAndIsThenSavedOnPurpose() throws Exception {
+    long id = insert(chargers, "شاحن", null, null, null, "5", true);
+    String seen = seen(id);
+    update(id, request("شاحن", chargers, "Anker", null, null, "6"), seen)
+        .andExpect(status().isOk());
+    ProductRequest mine = request("شاحن", chargers, null, null, null, "7");
+
+    String refusal =
+        update(id, mine, seen)
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("PRODUCT_CHANGED"))
+            .andExpect(jsonPath("$.data.current.brand").value("Anker"))
+            .andExpect(jsonPath("$.data.current.defaultPrice").value("6.000"))
+            .andExpect(jsonPath("$.data.current.categoryId").value(chargers))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    assertThat(row(id)).isEqualTo("شاحن|" + chargers + "|Anker|null|null|6.000|true");
+
+    update(id, mine, JsonPath.read(refusal, "$.data.current.updatedAt")).andExpect(status().isOk());
+    assertThat(row(id)).isEqualTo("شاحن|" + chargers + "|null|null|null|7.000|true");
+  }
+
+  /** The answer to the first was lost. */
+  @Test
+  void theSameEditAgainSucceeds() throws Exception {
+    long id = insert(chargers, "شاحن", null, null, null, "5", true);
+    String seen = seen(id);
+    for (String price : List.of("6", "6.000")) {
+      update(id, request("شاحن", chargers, null, null, null, price), seen)
+          .andExpect(status().isOk());
+    }
+    assertThat(logs(id)).hasSize(1);
+  }
+
+  /** It changes no field that the request sends. ProductImageIT has the same for a photo. */
+  @Test
+  void theStatusIsNotAnEdit() throws Exception {
+    long id = insert(chargers, "شاحن", null, null, null, "5", true);
+    String seen = seen(id);
+    changeStatus(id, false).andExpect(status().isNoContent());
+    update(id, request("شاحن", chargers, null, null, null, "6"), seen).andExpect(status().isOk());
+    assertThat(row(id)).endsWith("|6.000|false");
+  }
+
+  @Test
+  void anEditWithoutWhatTheUserSawIsMalformed() throws Exception {
+    long id = insert(chargers, "شاحن", null, null, null, "5", true);
+    update(id, request("شاحن", chargers, null, null, null, "6"), null)
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
+    assertThat(row(id)).contains("|5.000|");
   }
 
   /** The column is empty outside the card categories (database.md), and the log keeps the value. */
   @Test
   void outsideACardCategoryThereIsNoFaceValue() throws Exception {
     long id = insert(cards, "بطاقة", null, null, "5", "7", true);
-    update(id, request("بطاقة", chargers, null, null, "5", "7")).andExpect(status().isNoContent());
+    update(id, request("بطاقة", chargers, null, null, "5", "7")).andExpect(status().isOk());
     assertThat(row(id)).isEqualTo("بطاقة|" + chargers + "|null|null|null|7.000|true");
     assertThat(logs(id))
         .containsExactly(
@@ -650,7 +729,7 @@ class ProductIT {
                   waitUntilBlocked(1);
                   return code(removeCategory(chargers));
                 }));
-    assertThat(answers).containsExactly(204, 422);
+    assertThat(answers).containsExactly(200, 422);
     assertThat(row(id)).contains("|" + chargers + "|");
   }
 
@@ -674,7 +753,7 @@ class ProductIT {
     }
     try (ExecutorService threads = Executors.newFixedThreadPool(8)) {
       for (Future<Integer> answer : threads.invokeAll(work, 60, TimeUnit.SECONDS)) {
-        assertThat(answer.get()).isIn(201, 204, 404, 422);
+        assertThat(answer.get()).isIn(200, 201, 204, 404, 409, 422);
       }
     }
   }
@@ -689,7 +768,7 @@ class ProductIT {
                 List.of(
                     () -> code(update(id, request("شاحن", chargers, null, null, null, "6"))),
                     () -> code(changeStatus(id, false)))))
-        .containsExactly(204, 204);
+        .containsExactly(200, 204);
     assertThat(row(id)).isEqualTo("شاحن|" + chargers + "|null|null|null|6.000|false");
     assertThat(logs(id)).hasSize(2);
   }
@@ -824,7 +903,7 @@ class ProductIT {
       String barcode,
       String faceValue,
       String defaultPrice) {
-    return new ProductRequest(name, categoryId, brand, barcode, faceValue, defaultPrice);
+    return new ProductRequest(name, categoryId, brand, barcode, faceValue, defaultPrice, null);
   }
 
   private ResultActions search(String... parameters) throws Exception {
@@ -890,8 +969,27 @@ class ProductIT {
     return send(post("/api/products"), json(request));
   }
 
+  /** From the values as they are now. */
   private ResultActions update(long id, ProductRequest request) throws Exception {
-    return send(put("/api/products/{id}", id), json(request));
+    return update(id, request, seen(id));
+  }
+
+  private ResultActions update(long id, ProductRequest request, String seen) throws Exception {
+    Map<String, Object> edit =
+        new HashMap<>(JsonPath.<Map<String, Object>>read(json(request), "$"));
+    edit.put("updatedAt", seen);
+    return send(put("/api/products/{id}", id), json(edit));
+  }
+
+  /** The moment that the list gives to the form. */
+  private String seen(long id) throws Exception {
+    String name =
+        jdbc.queryForList("SELECT name FROM products WHERE id = ?", String.class, id).stream()
+            .findFirst()
+            .orElse("-");
+    String list = search("q", name).andReturn().getResponse().getContentAsString();
+    List<String> found = JsonPath.read(list, "$.items[?(@.id == %d)].updatedAt".formatted(id));
+    return found.isEmpty() ? Instant.EPOCH.toString() : found.getFirst();
   }
 
   private ResultActions changeStatus(long id, boolean active) throws Exception {
@@ -899,7 +997,9 @@ class ProductIT {
   }
 
   private ResultActions renameCategory(long id, boolean card) throws Exception {
-    return send(put("/api/categories/{id}", id), json(new CategoryRequest("تصنيف " + id, card)));
+    Instant seen = categories.findById(id).orElseThrow().getUpdatedAt();
+    return send(
+        put("/api/categories/{id}", id), json(new CategoryRequest("تصنيف " + id, card, seen)));
   }
 
   private ResultActions removeCategory(long id) throws Exception {

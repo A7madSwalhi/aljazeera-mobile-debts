@@ -1,9 +1,17 @@
 name: aljazeera-debts
 
+# دون حد تكبر السجلات حتى تملأ قرص الجهاز. لكل حاوية 50 ميجابايت على الأكثر، ويُحذف الأقدم وحده
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
 services:
   db:
     image: postgres:18-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_DB: debts
       POSTGRES_USER: debts
@@ -21,6 +29,7 @@ services:
     image: ${APP_IMAGE:-aljazeera-mobile-debts:local}
     build: .
     restart: unless-stopped
+    logging: *logging
     depends_on:
       db:
         condition: service_healthy
